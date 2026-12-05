@@ -699,17 +699,17 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                     }
                 }
             }
-            Message::Close(_) => {
-                if !killed_by_user {
-                    if let Some(rec) = rec_arc.take() {
-                        store.orphan(rec).await;
-                    }
-                }
-                break;
-            }
+            Message::Close(_) => break,
             _ => {}
         }
     }
+
+    // Finish unregistering the old connection before publishing an orphan.
+    // Otherwise a reconnect could adopt and re-register its sink while the
+    // disconnecting connection is still about to unregister the same Arc.
+    store.unregister_broadcast_sink(&ws_sink).await;
+    store.unregister_companion(&ws_sink).await;
+    store.unregister_observer(&ws_sink).await;
 
     if let Some(rec) = rec_arc.take() {
         if !killed_by_user {
@@ -721,10 +721,6 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
             store.unregister(&rec.session_id).await;
         }
     }
-
-    store.unregister_broadcast_sink(&ws_sink).await;
-    store.unregister_companion(&ws_sink).await;
-    store.unregister_observer(&ws_sink).await;
 
     Ok(())
 }
