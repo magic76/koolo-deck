@@ -15,17 +15,13 @@
 
   let terminalCmd = $state('claude --model sonnet');
   let projectRoot = $state('');
-  let petEnabled = $state(false);
-  let notchHelperEnabled = $state(true);
   let curLang = $state<LocalePref>('auto');
 
   const s = $derived($strings);
   void $effectiveLocale;
 
   onMount(() => {
-    chrome.storage.local.get(['terminalCmd', 'startCmd', 'projectRoot', 'petEnabled', 'notchHelperEnabled', 'appLang'], (r) => {
-      petEnabled = r.petEnabled === true;
-      notchHelperEnabled = r.notchHelperEnabled !== false;
+    chrome.storage.local.get(['terminalCmd', 'startCmd', 'projectRoot', 'appLang'], (r) => {
       terminalCmd = (r.startCmd as string) || (r.terminalCmd as string) || 'claude --model sonnet';
       projectRoot = (r.projectRoot as string) || '';
       curLang = (r.appLang as LocalePref) || 'auto';
@@ -66,30 +62,6 @@
   function showWelcome(): void {
     window.dispatchEvent(new CustomEvent('welcome-show-walkthrough'));
   }
-
-  function onPetToggle(): void {
-    chrome.storage.local.set({ petEnabled });
-    const w = window as unknown as { crewDeckAPI?: { settingsPatchState?(p: Record<string, unknown>): void } };
-    w.crewDeckAPI?.settingsPatchState?.({ petEnabled });
-    restartCrewNotch();
-  }
-
-  function onNotchHelperToggle(): void {
-    chrome.storage.local.set({ notchHelperEnabled });
-    const w = window as unknown as { crewDeckAPI?: { settingsPatchState?(p: Record<string, unknown>): void } };
-    w.crewDeckAPI?.settingsPatchState?.({ notchHelperEnabled });
-    restartCrewNotch();
-  }
-
-  function restartCrewNotch(): void {
-    const anyEnabled = notchHelperEnabled || petEnabled;
-    if (anyEnabled) {
-      fetch('http://127.0.0.1:18317/enable', { method: 'POST' }).catch(() => {});
-    } else {
-      fetch('http://127.0.0.1:18317/disable', { method: 'POST' }).catch(() => {});
-    }
-  }
-
 
 </script>
 
@@ -146,34 +118,6 @@
     </div>
     <div class="settings-hint">
       {s.pane.general.agentRolesHint}
-    </div>
-  </div>
-
-  <div class="settings-section pane-section">
-    <h3>{s.pane.general.dynamicIslandTitle}</h3>
-    <div class="settings-row">
-      <label class="toggle-switch">
-        <input type="checkbox" bind:checked={notchHelperEnabled} onchange={onNotchHelperToggle} />
-        <span class="toggle-track"><span class="toggle-knob"></span></span>
-        <span class="toggle-label">{s.pane.general.dynamicIslandToggle}</span>
-      </label>
-      <div class="settings-hint">
-        {s.pane.general.dynamicIslandHint}
-      </div>
-    </div>
-  </div>
-
-  <div class="settings-section pane-section">
-    <h3>{s.pane.general.desktopPetTitle}</h3>
-    <div class="settings-row">
-      <label class="toggle-switch">
-        <input type="checkbox" bind:checked={petEnabled} onchange={onPetToggle} />
-        <span class="toggle-track"><span class="toggle-knob"></span></span>
-        <span class="toggle-label">{s.pane.general.desktopPetToggle}</span>
-      </label>
-      <div class="settings-hint">
-        {s.pane.general.desktopPetHint}
-      </div>
     </div>
   </div>
 

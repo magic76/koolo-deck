@@ -109,14 +109,6 @@ async fn run(addr: SocketAddr) -> anyhow::Result<()> {
     // P3 Layer 2: transcript poller. Layer 1 (PTY scan) is in spawn_pump.
     tokio::spawn(context::start_context_poller(store.clone()));
     tokio::spawn(hook::start_hook_receiver(store.clone()));
-    // Auto-spawn CrewNotch on app start if state.json has pet/notch enabled.
-    // Without this, the notch/pet stays dead until the user toggles the
-    // setting — even though the setting is persisted as "on".
-    tokio::spawn(async move {
-        // Small delay so hook receiver :18317 is up before CrewNotch polls it.
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        let _ = hook::handle_enable_notch().await;
-    });
     tokio::spawn(version_check::start_version_check_poller(
         store.clone(),
         env!("CARGO_PKG_VERSION").to_string(),
@@ -238,7 +230,7 @@ pub async fn build_crew_state_snapshot(store: &SessionStore) -> Value {
             "assistantMessage": if assistant_msg.is_empty() { Value::Null } else { json!(assistant_msg) },
         }));
     }
-    json!({ "type": "crew_state", "roles": roles, "permissions": crate::ws_hub::hook::pending_permissions_json().await })
+    json!({ "type": "crew_state", "roles": roles, "permissions": [] })
 }
 
 pub async fn emit_to_renderers(store: &SessionStore, event: &str, payload: Value) {

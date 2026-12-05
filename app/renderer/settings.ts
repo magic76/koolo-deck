@@ -4,7 +4,7 @@
 // owns only:
 //
 //   * Re-exports of RoleConfig / loadAgentRoles / saveAgentRoles /
-//     effectiveSystemContext / applyInitialOfficeButtonVisibility so
+//     effectiveSystemContext so
 //     roles.ts / mood.ts / memory-viewer.ts keep compiling until they
 //     migrate. When those migrate, the shim goes.
 //
@@ -27,7 +27,6 @@ export {
   loadAgentRoles,
   saveAgentRoles,
   effectiveSystemContext,
-  applyInitialOfficeButtonVisibility,
 } from './islands/settings/store.js';
 
 // ---- External trigger wiring --------------------------------------------

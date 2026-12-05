@@ -1,8 +1,7 @@
 <!--
-  Codex CLI hooks installer. Three hooks ship together:
+  Codex CLI hooks installer. Two hooks ship together:
     - Stop: stamps lastStopAt on each turn end for cleaner idle detect
     - SessionStart: seeds crew-deck session id into the new Codex session
-    - PermissionRequest: surfaces permission prompts in Crew Deck's approval UI
   Codex enforces a trust gate — on first launch after install the user
   must open Codex and run /hooks to approve crew-deck's hooks. Skip
   state (codex not installed) is informational, not an error.
