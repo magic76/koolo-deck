@@ -589,12 +589,6 @@ body {
   padding: 0;
   justify-content: center;
 }
-#terminal-top-bar > .top-bar-feedback-link {
-  flex-basis: auto;
-  min-width: 0;
-  width: auto;
-  padding: 0 10px;
-}
 #terminal-top-bar > button,
 #terminal-top-bar #grid-config > button {
   flex: 0 0 26px;
@@ -602,10 +596,6 @@ body {
   height: 26px;
   padding: 0;
   justify-content: center;
-}
-#terminal-top-bar > .top-bar-feedback-link {
-  flex: 0 0 auto;
-  width: auto;
 }
 #terminal-top-bar button:hover {
   background: var(--accent-soft);
@@ -616,30 +606,6 @@ body {
   background: var(--accent-soft);
   color: var(--accent);
 }
-/* Feedback link — anchor (opens GHE issues in system browser), styled
-   as a yellow CTA in the top-bar icon cluster. Wider than the pure
-   icon buttons: padded + carries a "Feedback" label. */
-#terminal-top-bar .top-bar-feedback-link {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 10px;
-  border-radius: var(--radius-sm);
-  color: var(--warning);
-  text-decoration: none;
-  cursor: pointer;
-  font-size: 11px;
-  font-weight: 500;
-  transition: all 0.15s ease;
-}
-#terminal-top-bar .top-bar-feedback-link:hover {
-  background: color-mix(in srgb, var(--warning) 16%, transparent);
-  color: var(--warning);
-}
-#terminal-top-bar .top-bar-feedback-link svg { width: 14px; height: 14px; }
-#terminal-top-bar .top-bar-feedback-link .feedback-label { line-height: 1; }
-
 /* Terminal panes start BELOW the top bar. */
 #terminal-container:not(.grid-mode) .term-instance {
   position: absolute;

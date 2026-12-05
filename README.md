@@ -11,8 +11,7 @@ that captures page context for your AI.
 
 ### 1. Get the app
 
-Download the latest `.dmg` from Releases, drag **Crew Deck** into
-Applications, open it. First launch will:
+Build the app locally using the instructions below. Open the generated bundle ZIP, install **Crew Deck** into Applications, and launch it. First launch will:
 
 1. Start the embedded pty-server on `localhost:18316`.
 2. Deploy `mcp-bridge.cjs` to `~/Library/Application Support/Crew Deck/mcp/`.
@@ -203,3 +202,7 @@ koolo-deck/
   pack.sh            Local Tauri app + bundle ZIP (Apple Silicon)
   AGENTS.md          Shared crew memory (read by agents at runtime)
 ```
+
+## Local-only distribution
+
+No hosted updater, usage telemetry or remote configuration sharing is bundled. Build with `./pack.sh` on Apple Silicon macOS and manually install the resulting app. Workspace settings can still be exported and imported locally in Settings.

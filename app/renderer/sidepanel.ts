@@ -30,7 +30,6 @@ import { pendingCount } from './islands/consensus/store';
 import { theme, applyThemeToDom } from './stores/theme.js';
 import { initCrewPanel } from './crew.js';
 import { initDiagnostics } from './diagnostics.js';
-import VersionChip from './islands/version-chip/VersionChip.svelte';
 import { initNewPlanModal } from './new-plan.js';
 import { initDigest } from './digest.js';
 import { initTasks } from './tasks.js';
@@ -131,13 +130,6 @@ initDiagnostics();
   if (target) {
     try { mount(AgentSidebar, { target }); }
     catch (e) { console.error('[sidepanel] AgentSidebar mount failed:', e); }
-  }
-}
-{
-  const target = document.getElementById('version-chip-mount');
-  if (target) {
-    try { mount(VersionChip, { target }); }
-    catch (e) { console.error('[sidepanel] VersionChip mount failed:', e); }
   }
 }
 // Plans — Svelte island (feat/renderer-svelte, s9). Mounted BEFORE

@@ -3,7 +3,7 @@
 set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
-  echo 'Local bundle helper currently supports Apple Silicon macOS only. See scripts/release.sh for the existing Intel build procedure (do not run it for local-only builds).' >&2
+  echo 'Local bundle helper currently supports Apple Silicon macOS only.' >&2
   exit 1
 fi
 cd "$PROJECT_DIR/src-tauri"

@@ -27,16 +27,9 @@
       {#each strings.help.features as f}
         <li>
           <b>{f.label}</b> — {@html f.desc}
-          {#if f.wiki}<a href={f.wiki} target="_blank" rel="noopener">wiki</a>{/if}
         </li>
       {/each}
     </ul>
-  </div>
-
-  <div class="settings-section pane-section">
-    <a href="https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki" target="_blank" rel="noopener" class="wiki-link">
-      {strings.help.wikiLink} →
-    </a>
   </div>
 
   <div class="settings-section pane-section">
@@ -152,21 +145,6 @@ JSON config to add under "mcpServers":
   }
   .help-list a:hover {
     text-decoration: underline;
-  }
-  .wiki-link {
-    display: block;
-    font-size: 13px;
-    color: var(--accent);
-    text-decoration: none;
-    padding: 8px 12px;
-    background: var(--panel, rgba(24,24,27,.6));
-    border: 1px solid var(--border, rgba(255,255,255,.1));
-    border-radius: 6px;
-    text-align: center;
-  }
-  .wiki-link:hover {
-    text-decoration: underline;
-    border-color: var(--accent);
   }
   .help-desc {
     font-size: 13px;

@@ -1,14 +1,13 @@
 // Crew Bridge — MAIN world half.
 //
 // Runs in the page's MAIN world so it can write `window.__crewBridge`
-// directly, which is the surface Growth Lens (and anyone else on the
-// allowed origins) feature-detects. MAIN-world content scripts cannot
+// directly, which is the surface local development pages feature-detect. MAIN-world content scripts cannot
 // use chrome.runtime, so this script talks to its ISOLATED-world
 // sibling (crew-bridge-isolated.ts) via window.postMessage, which in
 // turn relays to the background service worker.
 //
 // Why split? An earlier single-file design tried to inject the MAIN
-// surface via `<script textContent=...>` from ISOLATED. Growth Lens's
+// surface via `<script textContent=...>` from ISOLATED. A page's
 // CSP blocks inline scripts (script-src 'self', no 'unsafe-inline'),
 // so the inject silently no-opped. Declaring this as its own content
 // script with `"world": "MAIN"` in the manifest sidesteps CSP entirely —

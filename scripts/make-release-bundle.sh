@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # make-release-bundle.sh — wrap Tauri's built .app + Gatekeeper helpers
-# into a user-facing "bundle zip" suitable for upload to the installer repo.
+# into a user-facing "bundle zip" suitable for local installation.
 #
 # Input  (from `cargo tauri build`):
 #   src-tauri/target/release/bundle/macos/Crew Deck.app/
@@ -18,9 +18,6 @@
 # The bundle zip is what users download. Unzipping gives them a folder with
 # the app + setup helpers side-by-side; first-run.command handles the
 # quarantine flag that every browser-downloaded .zip triggers on macOS.
-# Bundle name is lowercase/hyphenated (URL-safe) to match ASSET_SLUG in
-# src-tauri/src/ws_hub/auto_download.rs — the GHE fallback URL builds from
-# this exact name.
 
 set -e
 

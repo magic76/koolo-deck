@@ -11,9 +11,8 @@ type HelpSection = 'quickStart' | 'features' | 'troubleshooting';
 
 interface HelpStrings {
   sectionTitle: (s: HelpSection) => string;
-  wikiLink: string;
   quickStart: string[];
-  features: { label: string; desc: string; wiki?: string }[];
+  features: { label: string; desc: string }[];
 }
 
 interface PaneMetaEntry {
@@ -63,7 +62,6 @@ interface TooltipStrings {
   browseMemory: string;
   dailyDigest: string;
   watchOffice: string;
-  sendFeedback: string;
   chatMode: string;
   askCrewAi: string;
   layoutConfig: string;
@@ -426,28 +424,6 @@ interface PaneStrings {
     notInstalledHint: string;
   };
   system: {
-    updateTitle: string;
-    downloadedTitle: (v: string) => string;
-    restartNowBtn: string;
-    downloadedHint: string;
-    failedTitle: string;
-    dismissBtn: string;
-    updatesTitle: string;
-    checkingBtn: string;
-    checkNowBtn: string;
-    downloadBtn: string;
-    currentLabel: string;
-    latestLabel: string;
-    updateAvailableLabel: string;
-    upToDateLabel: string;
-    autoDownloadingLabel: string;
-    downloadedReadyLabel: (v: string) => string;
-    autoDownloadHint: string;
-    checkingLatestLabel: string;
-    downloadingLabel: string;
-    installingLabel: string;
-    restartingLabel: string;
-    failedLabel: string;
     prereqTitle: string;
     openingBtn: string;
     installXcodeBtn: string;
@@ -555,7 +531,6 @@ const en: Strings = {
     sectionTitle: (s) => s === 'quickStart' ? 'Quick Start'
       : s === 'features' ? 'Features'
       : 'Troubleshooting',
-    wikiLink: 'Full docs → wiki',
     quickStart: [
       '`+` sidebar → pick role → **Start** — spawn agent (Claude Code by default)',
       'Type in the terminal — that\'s the conversation',
@@ -563,14 +538,12 @@ const en: Strings = {
       '`handoff(to, summary)` — manager dispatches a task to a worker; worker calls `report_done` when done',
     ],
     features: [
-      { label: 'Memory', desc: 'Knowledge that survives across sessions.<br>`remember()` writes, `recall()` reads — four scopes: role / shared / crew-role / crew-shared.<br>e.g. save "BE returns A not B" as a gotcha; the next agent reads it automatically, no re-explaining.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Memory' },
-      { label: 'Plans', desc: 'Manager splits work into steps, dispatches to multiple workers, tracks progress.<br>Each step can carry a `verify` hook running `npm test` to catch self-report blind spots.<br>e.g. a 5-step migration fanned out to 3 workers in parallel — see who\'s stuck at a glance.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Plans' },
+      { label: 'Memory', desc: 'Knowledge that survives across sessions.<br>`remember()` writes, `recall()` reads — four scopes: role / shared / crew-role / crew-shared.<br>e.g. save "BE returns A not B" as a gotcha; the next agent reads it automatically, no re-explaining.' },
+      { label: 'Plans', desc: 'Manager splits work into steps, dispatches to multiple workers, tracks progress.<br>Each step can carry a `verify` hook running `npm test` to catch self-report blind spots.<br>e.g. a 5-step migration fanned out to 3 workers in parallel — see who\'s stuck at a glance.' },
       { label: 'Cmd+K palette', desc: 'Quick role switch or message dispatch.<br>Cmd+K opens it, type to filter by role / tag / cwd; Send mode uses `to <role> <msg>` without switching focus.<br>e.g. ask worker-B about progress while watching worker-A, no need to switch over.' },
       { label: 'switch_model', desc: 'Swap model mid-session without losing conversation history.<br>Use the sidebar switcher or the agent\'s `switch_model` tool.<br>e.g. explore on Sonnet to save cost, switch to Opus to wrap up with precision.' },
       { label: 'Desktop pet / CrewNotch', desc: 'A menu-bar pet mirroring every role\'s live status.<br>Enable at Settings → General → Desktop pet — a Swift menu-bar app.<br>e.g. running another app fullscreen, glance at the notch to see which agent is stuck.' },
-      { label: 'Chrome Extension', desc: 'Lets an agent drive the browser and inspect the page you\'re looking at.<br>`inspect_react` reads props/hooks, `mock_api` intercepts fetch, draw a box to get `file:line`.<br>e.g. say "this button is too small", draw a box, the agent edits the source directly.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Chrome-Extension' },
-      { label: 'Auto-update', desc: 'Checks for new versions and downloads in the background.<br>Checks on boot + every 4h; `Restart now` swaps the bundle in one click.<br>e.g. no manual reinstall — the new build arrives on its own, one click to switch.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Auto-Update' },
-      { label: 'Config Sync', desc: 'Push your role/team config to a GHE Pages viewer you can share.<br>Run `bash ~/koolo-deck/scripts/push-config.sh`.<br>e.g. teammates copy your setup from the viewer in one go, or back it up when changing machines.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Config-Sync' },
+      { label: 'Chrome Extension', desc: 'Lets an agent drive the browser and inspect the page you\'re looking at.<br>`inspect_react` reads props/hooks, `mock_api` intercepts fetch, draw a box to get `file:line`.<br>e.g. say "this button is too small", draw a box, the agent edits the source directly.' },
     ],
   },
   settings: {
@@ -616,7 +589,7 @@ const en: Strings = {
       'notifications':  { title: 'Notifications', sub: 'Sound and Telegram delivery' },
       'advanced':       { title: 'Commands', sub: 'Worker defaults, context bar, statusline' },
       'hooks':          { title: 'Hooks', sub: 'Claude Code and Codex CLI hook bridges' },
-      'system':         { title: 'System', sub: 'Updates, memory, diagnostics' },
+      'system':         { title: 'System', sub: 'Memory, diagnostics' },
       'workspace-io':   { title: 'Workspace I/O', sub: 'Export and import workspace settings' },
       'help':           { title: 'Help', sub: 'Feature guide / 功能手冊' },
     },
@@ -666,7 +639,6 @@ const en: Strings = {
     browseMemory: 'Browse agent memory files',
     dailyDigest: "Daily digest (today's team activity)",
     watchOffice: 'Watch agents in the office',
-    sendFeedback: 'Send feedback / report a bug',
     chatMode: 'Chat mode (hide terminals, focus on messages)',
   askCrewAi: 'Ask Crew Deck AI',
     layoutConfig: 'Layout config',
@@ -856,28 +828,6 @@ const en: Strings = {
       notInstalledHint: 'No Claude statusline detected. Install Crew Deck\'s minimal statusline so Claude Code reports its context % on every turn — the sidebar agent card reads that and shows the bar. Distinct from the Opencode Context Bar (which does the same for opencode agents).',
     },
     system: {
-      updateTitle: '↻ Update',
-      downloadedTitle: (v) => `✓ Downloaded v${v}`,
-      restartNowBtn: 'Restart now',
-      downloadedHint: 'Update ready. Click <strong>Restart now</strong> to swap the app and relaunch. All running agents will be killed; sessions resume on next launch.',
-      failedTitle: '✗ Update failed',
-      dismissBtn: 'Dismiss',
-      updatesTitle: 'Updates',
-      checkingBtn: 'Checking…',
-      checkNowBtn: 'Check now',
-      downloadBtn: 'Download',
-      currentLabel: 'Current:',
-      latestLabel: 'Latest:',
-      updateAvailableLabel: '↑ update available',
-      upToDateLabel: '✓ up to date',
-      autoDownloadingLabel: 'Auto-downloading…',
-      downloadedReadyLabel: (v) => `v${v} downloaded and ready.`,
-      autoDownloadHint: 'Will auto-download in background when a new version is detected.',
-      checkingLatestLabel: 'Checking latest version…',
-      downloadingLabel: 'Downloading…',
-      installingLabel: 'Installing…',
-      restartingLabel: 'Restarting…',
-      failedLabel: 'Failed',
       prereqTitle: '⚠ Prerequisites',
       openingBtn: 'Opening…',
       installXcodeBtn: 'Install Xcode CLI Tools',
@@ -1107,7 +1057,6 @@ const zhTW: Strings = {
     sectionTitle: (s) => s === 'quickStart' ? '30 秒上手'
       : s === 'features' ? '常用功能'
       : '出問題',
-    wikiLink: '完整文件 → wiki',
     quickStart: [
       '`+` sidebar → 選 role → **Start** — spawn agent（預設 Claude Code）',
       '在 terminal 直接打字 — 那就是對話',
@@ -1115,14 +1064,12 @@ const zhTW: Strings = {
       '`handoff(to, summary)` — manager 派工給 worker；worker 做完呼叫 `report_done`',
     ],
     features: [
-      { label: 'Memory', desc: '記住跨 session 不掉的知識。<br>`remember()` 寫、`recall()` 讀，四種 scope：role / shared / crew-role / crew-shared。<br>例：把「BE 回 A 不回 B」存成 gotcha，下個 agent 開工自動讀到，不用你重講。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Memory' },
-      { label: 'Plans', desc: 'manager 拆工作成步驟、派給多個 worker、追蹤進度。<br>每步驟可帶 `verify` hook 跑 `npm test`，防 worker 自評盲點。<br>例：一次遷移拆 5 步給 3 個 worker 並行，誰卡住一眼看到。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Plans' },
+      { label: 'Memory', desc: '記住跨 session 不掉的知識。<br>`remember()` 寫、`recall()` 讀，四種 scope：role / shared / crew-role / crew-shared。<br>例：把「BE 回 A 不回 B」存成 gotcha，下個 agent 開工自動讀到，不用你重講。' },
+      { label: 'Plans', desc: 'manager 拆工作成步驟、派給多個 worker、追蹤進度。<br>每步驟可帶 `verify` hook 跑 `npm test`，防 worker 自評盲點。<br>例：一次遷移拆 5 步給 3 個 worker 並行，誰卡住一眼看到。' },
       { label: 'Cmd+K palette', desc: '快速切 role 或傳訊。<br>Cmd+K 開、打字過濾 role / tag / cwd，Send mode 用 `to <role> <msg>` 不切 focus 直接傳。<br>例：盯 worker-A 時想問 worker-B 進度，不用切過去。' },
       { label: 'switch_model', desc: 'session 中換 model，不丟對話 history。<br>側欄切換器或 agent `switch_model` 都行。<br>例：探索階段用 Sonnet 省錢、收尾用 Opus 補精度。' },
       { label: 'Desktop pet / CrewNotch', desc: 'menu-bar 小寵，鏡像所有 role 的即時狀態。<br>Settings → General → Desktop pet 開啟，Swift 寫的 menu-bar app。<br>例：全螢幕跑別的 app 時，瞄一眼 notch 就知道哪個 agent 卡住。' },
-      { label: 'Chrome Extension', desc: '讓 agent 操作瀏覽器、查改你正在看的頁面。<br>`inspect_react` 讀 props/hooks、`mock_api` 攔 fetch、畫框拿 `file:line`。<br>例：你說「這按鈕太小」畫個框，agent 直接改到源碼。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Chrome-Extension' },
-      { label: 'Auto-update', desc: '自動檢查新版、背景下載。<br>boot + 每 4h 檢查，`Restart now` 一鍵換版。<br>例：你不用手動重裝，新版自己到、點一下就切過去。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Auto-Update' },
-      { label: 'Config Sync', desc: '把角色/團隊設定推到 GHE Pages，生成可分享 viewer。<br>跑 `bash ~/koolo-deck/scripts/push-config.sh`。<br>例：團隊成員照 viewer 一鍵複製你的設定，或換機器時備份。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Config-Sync' },
+      { label: 'Chrome Extension', desc: '讓 agent 操作瀏覽器、查改你正在看的頁面。<br>`inspect_react` 讀 props/hooks、`mock_api` 攔 fetch、畫框拿 `file:line`。<br>例：你說「這按鈕太小」畫個框，agent 直接改到源碼。' },
     ],
   },
   settings: {
@@ -1167,7 +1114,7 @@ const zhTW: Strings = {
       'notifications':  { title: '通知', sub: '音效與 Telegram 推送' },
       'advanced':       { title: '指令', sub: 'Worker 預設、context bar、statusline' },
       'hooks':          { title: 'Hooks', sub: 'Claude Code 與 Codex CLI hook 橋接' },
-      'system':         { title: '系統', sub: '更新、記憶、診斷' },
+      'system':         { title: '系統', sub: '記憶、診斷' },
       'workspace-io':   { title: 'Workspace I/O', sub: '匯出與匯入 workspace 設定' },
       'help':           { title: '說明', sub: '功能手冊 / 功能手冊' },
     },
@@ -1217,7 +1164,6 @@ const zhTW: Strings = {
     browseMemory: '瀏覽 agent 記憶檔',
     dailyDigest: '每日摘要（今日團隊動態）',
     watchOffice: '看 agent 在辦公室',
-    sendFeedback: '回報問題 / 送 feedback',
     chatMode: 'Chat 模式（隱藏 terminal，專注訊息）',
   askCrewAi: '問 Crew Deck AI',
     layoutConfig: '版面設定',
@@ -1407,28 +1353,6 @@ const zhTW: Strings = {
       notInstalledHint: '未偵測到 Claude statusline。安裝 Crew Deck 的精簡 statusline，讓 Claude Code 在每個 turn 回報 context % — 側欄 agent 卡片讀取後顯示進度條。與 Opencode Context Bar（為 opencode agent 做同樣的事）不同。',
     },
     system: {
-      updateTitle: '↻ 更新',
-      downloadedTitle: (v) => `✓ 已下載 v${v}`,
-      restartNowBtn: '立即重啟',
-      downloadedHint: '更新就緒。點擊 <strong>立即重啟</strong> 來替換 app 並重新啟動。所有執行中的 agent 會被終止；session 在下次啟動時恢復。',
-      failedTitle: '✗ 更新失敗',
-      dismissBtn: '關閉',
-      updatesTitle: '更新',
-      checkingBtn: '檢查中…',
-      checkNowBtn: '立即檢查',
-      downloadBtn: '下載',
-      currentLabel: '目前：',
-      latestLabel: '最新：',
-      updateAvailableLabel: '↑ 有更新',
-      upToDateLabel: '✓ 已是最新',
-      autoDownloadingLabel: '自動下載中…',
-      downloadedReadyLabel: (v) => `v${v} 已下載就緒。`,
-      autoDownloadHint: '偵測到新版本時會在背景下載。',
-      checkingLatestLabel: '檢查最新版本中…',
-      downloadingLabel: '下載中…',
-      installingLabel: '安裝中…',
-      restartingLabel: '重啟中…',
-      failedLabel: '失敗',
       prereqTitle: '⚠ 先決條件',
       openingBtn: '開啟中…',
       installXcodeBtn: '安裝 Xcode CLI Tools',
@@ -1657,7 +1581,6 @@ const vn: Strings = {
     sectionTitle: (s) => s === 'quickStart' ? 'Bắt đầu trong 30 giây'
       : s === 'features' ? 'Tính năng chính'
       : 'Xử lý sự cố',
-    wikiLink: 'Tài liệu đầy đủ → wiki',
     quickStart: [
       '`+` ở sidebar → chọn role → **Start** — khởi tạo agent (mặc định Claude Code)',
       'Gõ trực tiếp trong terminal — đó chính là cuộc trò chuyện',
@@ -1665,14 +1588,12 @@ const vn: Strings = {
       '`handoff(to, summary)` — manager giao việc cho worker; worker gọi `report_done` khi xong',
     ],
     features: [
-      { label: 'Memory', desc: 'Kiến thức tồn tại qua các session.<br>`remember()` ghi, `recall()` đọc — bốn scope: role / shared / crew-role / crew-shared.<br>vd: lưu "BE trả A không trả B" làm gotcha; agent sau tự đọc, không cần giải thích lại.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Memory' },
-      { label: 'Plans', desc: 'Manager chia việc thành bước, giao cho nhiều worker, theo dõi tiến độ.<br>Mỗi bước có thể gắn `verify` hook chạy `npm test` để chặn tự báo cáo sai.<br>vd: một migration 5 bước chia 3 worker song song — nhìn một cái biết ai kẹt.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Plans' },
+      { label: 'Memory', desc: 'Kiến thức tồn tại qua các session.<br>`remember()` ghi, `recall()` đọc — bốn scope: role / shared / crew-role / crew-shared.<br>vd: lưu "BE trả A không trả B" làm gotcha; agent sau tự đọc, không cần giải thích lại.' },
+      { label: 'Plans', desc: 'Manager chia việc thành bước, giao cho nhiều worker, theo dõi tiến độ.<br>Mỗi bước có thể gắn `verify` hook chạy `npm test` để chặn tự báo cáo sai.<br>vd: một migration 5 bước chia 3 worker song song — nhìn một cái biết ai kẹt.' },
       { label: 'Cmd+K palette', desc: 'Chuyển role hoặc gửi tin nhanh.<br>Cmd+K mở, gõ lọc role / tag / cwd; Send mode dùng `to <role> <msg>` không chuyển focus.<br>vd: hỏi worker-B tiến độ khi đang theo dõi worker-A, không cần chuyển qua.' },
       { label: 'switch_model', desc: 'Đổi model giữa session mà không mất lịch sử trò chuyện.<br>Dùng bộ chuyển sidebar hoặc `switch_model` của agent.<br>vd: khám phá bằng Sonnet tiết kiệm, đổi sang Opus khi hoàn tất cho chính xác.' },
       { label: 'Desktop pet / CrewNotch', desc: 'Thú cưng menu-bar phản chiếu trạng thái live của mọi role.<br>Bật ở Settings → General → Desktop pet — app Swift trên menu-bar.<br>vd: chạy app khác toàn màn hình, liếc notch biết agent nào kẹt.' },
-      { label: 'Chrome Extension', desc: 'Cho agent điều khiển trình duyệt, xem/sửa trang bạn đang mở.<br>`inspect_react` đọc props/hooks, `mock_api` chặn fetch, vẽ khung lấy `file:line`.<br>vd: nói "nút này nhỏ quá", vẽ khung, agent sửa luôn ở mã nguồn.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Chrome-Extension' },
-      { label: 'Auto-update', desc: 'Tự kiểm tra bản mới, tải nền.<br>Kiểm tra khi mở + mỗi 4h; `Restart now` đổi bundle một click.<br>vd: không cần cài lại thủ công — bản mới tự đến, một click là chuyển.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Auto-Update' },
-      { label: 'Config Sync', desc: 'Đẩy cấu hình role/team lên GHE Pages thành viewer có thể chia sẻ.<br>Chạy `bash ~/koolo-deck/scripts/push-config.sh`.<br>vd: đồng nghiệp copy thiết lập của bạn từ viewer một lần, hoặc sao lưu khi đổi máy.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Config-Sync' },
+      { label: 'Chrome Extension', desc: 'Cho agent điều khiển trình duyệt, xem/sửa trang bạn đang mở.<br>`inspect_react` đọc props/hooks, `mock_api` chặn fetch, vẽ khung lấy `file:line`.<br>vd: nói "nút này nhỏ quá", vẽ khung, agent sửa luôn ở mã nguồn.' },
     ],
   },
   settings: {
@@ -1717,7 +1638,7 @@ const vn: Strings = {
       'notifications':  { title: 'Thông báo', sub: 'Âm thanh và thông báo Telegram' },
       'advanced':       { title: 'Lệnh', sub: 'Mặc định worker, context bar, statusline' },
       'hooks':          { title: 'Hooks', sub: 'Cầu nối hook Claude Code và Codex CLI' },
-      'system':         { title: 'Hệ thống', sub: 'Cập nhật, bộ nhớ, chẩn đoán' },
+      'system':         { title: 'Hệ thống', sub: 'Bộ nhớ, chẩn đoán' },
       'workspace-io':   { title: 'Workspace I/O', sub: 'Xuất và nhập cài đặt workspace' },
       'help':           { title: 'Trợ giúp', sub: 'Hướng dẫn tính năng / 功能手冊' },
     },
@@ -1767,7 +1688,6 @@ const vn: Strings = {
     browseMemory: 'Duyệt file bộ nhớ agent',
     dailyDigest: 'Tóm tắt hàng ngày (hoạt động team hôm nay)',
     watchOffice: 'Xem agent trong văn phòng',
-    sendFeedback: 'Gửi phản hồi / báo lỗi',
     chatMode: 'Chế độ chat (ẩn terminal, tập trung tin nhắn)',
   askCrewAi: 'Hỏi Crew Deck AI',
     layoutConfig: 'Cấu hình bố cục',
@@ -1958,28 +1878,6 @@ const vn: Strings = {
       notInstalledHint: 'Không phát hiện Claude statusline. Cài statusline tối giản của Crew Deck để Claude Code báo context % mỗi turn — thẻ agent sidebar đọc và hiện thanh. Khác với Opencode Context Bar (làm tương tự cho agent opencode).',
     },
     system: {
-      updateTitle: '↻ Cập nhật',
-      downloadedTitle: (v) => `✓ Đã tải v${v}`,
-      restartNowBtn: 'Khởi động lại ngay',
-      downloadedHint: 'Cập nhật sẵn sàng. Nhấn <strong>Khởi động lại ngay</strong> để đổi app và khởi động lại. Mọi agent đang chạy sẽ bị kill; session tiếp tục khi khởi động lại.',
-      failedTitle: '✗ Cập nhật thất bại',
-      dismissBtn: 'Bỏ qua',
-      updatesTitle: 'Cập nhật',
-      checkingBtn: 'Đang kiểm tra…',
-      checkNowBtn: 'Kiểm tra ngay',
-      downloadBtn: 'Tải xuống',
-      currentLabel: 'Hiện tại:',
-      latestLabel: 'Mới nhất:',
-      updateAvailableLabel: '↑ có cập nhật',
-      upToDateLabel: '✓ đã mới nhất',
-      autoDownloadingLabel: 'Đang tự tải…',
-      downloadedReadyLabel: (v) => `v${v} đã tải và sẵn sàng.`,
-      autoDownloadHint: 'Sẽ tự tải nền khi phát hiện phiên bản mới.',
-      checkingLatestLabel: 'Đang kiểm tra phiên bản mới nhất…',
-      downloadingLabel: 'Đang tải…',
-      installingLabel: 'Đang cài…',
-      restartingLabel: 'Đang khởi động lại…',
-      failedLabel: 'Thất bại',
       prereqTitle: '⚠ Điều kiện tiên quyết',
       openingBtn: 'Đang mở…',
       installXcodeBtn: 'Cài Xcode CLI Tools',
@@ -2209,7 +2107,6 @@ const zhCN: Strings = {
     sectionTitle: (s) => s === 'quickStart' ? '30 秒上手'
       : s === 'features' ? '常用功能'
       : '出问题',
-    wikiLink: '完整文档 → wiki',
     quickStart: [
       '`+` sidebar → 选 role → **Start** — 生成 agent（默认 Claude Code）',
       '在 terminal 直接打字 — 那就是对话',
@@ -2217,14 +2114,12 @@ const zhCN: Strings = {
       '`handoff(to, summary)` — manager 派工给 worker；worker 做完调用 `report_done`',
     ],
     features: [
-      { label: 'Memory', desc: '记住跨 session 不丢的知识。<br>`remember()` 写、`recall()` 读，四种 scope：role / shared / crew-role / crew-shared。<br>例：把「BE 回 A 不回 B」存成 gotcha，下个 agent 开工自动读到，不用你重讲。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Memory' },
-      { label: 'Plans', desc: 'manager 拆工作成步骤、派给多个 worker、跟踪进度。<br>每步骤可带 `verify` hook 跑 `npm test`，防 worker 自评盲点。<br>例：一次迁移拆 5 步给 3 个 worker 并行，谁卡住一眼看到。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Plans' },
+      { label: 'Memory', desc: '记住跨 session 不丢的知识。<br>`remember()` 写、`recall()` 读，四种 scope：role / shared / crew-role / crew-shared。<br>例：把「BE 回 A 不回 B」存成 gotcha，下个 agent 开工自动读到，不用你重讲。' },
+      { label: 'Plans', desc: 'manager 拆工作成步骤、派给多个 worker、跟踪进度。<br>每步骤可带 `verify` hook 跑 `npm test`，防 worker 自评盲点。<br>例：一次迁移拆 5 步给 3 个 worker 并行，谁卡住一眼看到。' },
       { label: 'Cmd+K palette', desc: '快速切 role 或传讯。<br>Cmd+K 打开、打字过滤 role / tag / cwd，Send mode 用 `to <role> <msg>` 不切 focus 直接传。<br>例：盯 worker-A 时想问 worker-B 进度，不用切过去。' },
       { label: 'switch_model', desc: 'session 中换 model，不丢对话 history。<br>侧栏切换器或 agent `switch_model` 都行。<br>例：探索阶段用 Sonnet 省钱、收尾用 Opus 补精度。' },
       { label: 'Desktop pet / CrewNotch', desc: 'menu-bar 小宠，镜像所有 role 的实时状态。<br>Settings → General → Desktop pet 开启，Swift 写的 menu-bar app。<br>例：全屏跑别的 app 时，瞄一眼 notch 就知道哪个 agent 卡住。' },
-      { label: 'Chrome Extension', desc: '让 agent 操作浏览器、查改你正在看的页面。<br>`inspect_react` 读 props/hooks、`mock_api` 拦 fetch、画框拿 `file:line`。<br>例：你说「这按钮太小」画个框，agent 直接改到源码。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Chrome-Extension' },
-      { label: 'Auto-update', desc: '自动检查新版、后台下载。<br>boot + 每 4h 检查，`Restart now` 一键换版。<br>例：你不用手动重装，新版自己到、点一下就切过去。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Auto-Update' },
-      { label: 'Config Sync', desc: '把角色/团队设置推到 GHE Pages，生成可分享 viewer。<br>跑 `bash ~/koolo-deck/scripts/push-config.sh`。<br>例：团队成员照 viewer 一键复制你的设置，或换机器时备份。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Config-Sync' },
+      { label: 'Chrome Extension', desc: '让 agent 操作浏览器、查改你正在看的页面。<br>`inspect_react` 读 props/hooks、`mock_api` 拦 fetch、画框拿 `file:line`。<br>例：你说「这按钮太小」画个框，agent 直接改到源码。' },
     ],
   },
   settings: {
@@ -2269,7 +2164,7 @@ const zhCN: Strings = {
       'notifications':  { title: '通知', sub: '音效與 Telegram 推送' },
       'advanced':       { title: '命令', sub: 'Worker 默认、context bar、statusline' },
       'hooks':          { title: 'Hooks', sub: 'Claude Code 与 Codex CLI hook 桥接' },
-      'system':         { title: '系统', sub: '更新、记忆、诊断' },
+      'system':         { title: '系统', sub: '记忆、诊断' },
       'workspace-io':   { title: 'Workspace I/O', sub: '导出与导入 workspace 设置' },
       'help':           { title: '帮助', sub: '功能手册 / 功能手冊' },
     },
@@ -2319,7 +2214,6 @@ const zhCN: Strings = {
     browseMemory: '浏览 agent 记忆档',
     dailyDigest: '每日摘要（今日团队动态）',
     watchOffice: '看 agent 在办公室',
-    sendFeedback: '回报问题 / 送 feedback',
     chatMode: 'Chat 模式（隐藏 terminal，专注讯息）',
   askCrewAi: '问 Crew Deck AI',
     layoutConfig: '版面设定',
@@ -2509,28 +2403,6 @@ const zhCN: Strings = {
       notInstalledHint: '未检测到 Claude statusline。安装 Crew Deck 的精简 statusline，让 Claude Code 在每个 turn 回报 context % — 侧栏 agent 卡片读取后显示进度条。与 Opencode Context Bar（为 opencode agent 做同样的事）不同。',
     },
     system: {
-      updateTitle: '↻ 更新',
-      downloadedTitle: (v) => `✓ 已下载 v${v}`,
-      restartNowBtn: '立即重启',
-      downloadedHint: '更新就绪。点击 <strong>立即重启</strong> 来替换 app 并重新启动。所有运行中的 agent 会被终止；session 在下次启动时恢复。',
-      failedTitle: '✗ 更新失败',
-      dismissBtn: '关闭',
-      updatesTitle: '更新',
-      checkingBtn: '检查中…',
-      checkNowBtn: '立即检查',
-      downloadBtn: '下载',
-      currentLabel: '当前：',
-      latestLabel: '最新：',
-      updateAvailableLabel: '↑ 有更新',
-      upToDateLabel: '✓ 已是最新',
-      autoDownloadingLabel: '自动下载中…',
-      downloadedReadyLabel: (v) => `v${v} 已下载就绪。`,
-      autoDownloadHint: '检测到新版本时会在后台下载。',
-      checkingLatestLabel: '检查最新版本中…',
-      downloadingLabel: '下载中…',
-      installingLabel: '安装中…',
-      restartingLabel: '重启中…',
-      failedLabel: '失败',
       prereqTitle: '⚠ 先决条件',
       openingBtn: '打开中…',
       installXcodeBtn: '安装 Xcode CLI Tools',
