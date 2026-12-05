@@ -397,7 +397,7 @@ pub fn telegram_test(args: Value) -> Result<Value, String> {
             ("chat_id".to_string(), chat),
             (
                 "text".to_string(),
-                "Crew Deck — Telegram channel test".to_string(),
+                "Koolo Deck — Telegram channel test".to_string(),
             ),
         ],
     )

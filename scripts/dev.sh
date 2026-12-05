@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start Crew Deck dev mode.
+# Start Koolo Deck dev mode.
 # 1. Always builds UI (vite build → dist/) — no diff-checking; the cost
 #    of a missed build is a silent stale-binary regression.
 # 2. Always builds Rust binary (cargo build) — same reason.

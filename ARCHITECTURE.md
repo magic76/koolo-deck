@@ -2,7 +2,7 @@
 
 ## Overview
 
-Crew Deck is an Electron desktop app. The renderer is a multi-terminal
+Koolo Deck is an Electron desktop app. The renderer is a multi-terminal
 workspace; the main process hosts `pty-server` as an in-process library.
 A single WebSocket hub (`localhost:18316`) fans out to three client kinds:
 
@@ -259,7 +259,7 @@ All registered as the `crew` MCP server; ~30 tools in four families.
    don't while `WORKERS` is declared. The ws lives there, the SW does
    the `chrome.tabs` work on demand.
 7. **Explicit tab binding, not focus guessing.** `sessionAutoTab` maps a
-   Crew Deck session to a tab once the user has annotated from that
+   Koolo Deck session to a tab once the user has annotated from that
    tab — decouples MCP routing from "which Chrome window is frontmost".
 8. **TeamGroup vs tag grouping.** Two coexisting models: a `TeamGroup`
    is an explicit user-named bucket of roles with a leader; tags are

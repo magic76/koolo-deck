@@ -1,10 +1,10 @@
 #!/bin/bash
 #
-# Crew Deck — first-run helper
+# Koolo Deck — first-run helper
 #
 # macOS Gatekeeper blocks unsigned apps downloaded from a browser with
 # "…is damaged and can't be opened". This script:
-#   1. Removes the quarantine flag from Crew Deck.app (the real fix)
+#   1. Removes the quarantine flag from Koolo Deck.app (the real fix)
 #   2. Moves it into /Applications if you launched from elsewhere
 #   3. Launches the app so you don't need to hunt for it afterwards
 #
@@ -14,21 +14,21 @@
 set -e
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
-APP_SRC="$SCRIPT_DIR/Crew Deck.app"
-APP_DST="/Applications/Crew Deck.app"
+APP_SRC="$SCRIPT_DIR/Koolo Deck.app"
+APP_DST="/Applications/Koolo Deck.app"
 
 echo ""
 echo "=========================================="
-echo "  Crew Deck — first-run setup"
+echo "  Koolo Deck — first-run setup"
 echo "=========================================="
 echo ""
 
 if [ ! -d "$APP_SRC" ]; then
-  echo "❌ Can't find 'Crew Deck.app' next to this script."
+  echo "❌ Can't find 'Koolo Deck.app' next to this script."
   echo "   Expected at: $APP_SRC"
   echo ""
   echo "   Make sure you unzipped the whole download and this .command file"
-  echo "   sits alongside Crew Deck.app."
+  echo "   sits alongside Koolo Deck.app."
   echo ""
   read -p "Press return to close..." _
   exit 1
@@ -44,7 +44,7 @@ echo ""
 # tidy and lets subsequent launches find a stable path.
 if [ "$APP_SRC" != "$APP_DST" ]; then
   if [ -d "$APP_DST" ]; then
-    echo "📦 /Applications/Crew Deck.app already exists."
+    echo "📦 /Applications/Koolo Deck.app already exists."
     read -p "   Replace it? [y/N] " REPLY
     if [[ "$REPLY" =~ ^[Yy]$ ]]; then
       rm -rf "$APP_DST"
@@ -64,7 +64,7 @@ if [ "$APP_SRC" != "$APP_DST" ]; then
 fi
 
 echo ""
-echo "🚀 Launching Crew Deck..."
+echo "🚀 Launching Koolo Deck..."
 open "$APP_DST"
 echo ""
 echo "✅ All set. You can close this Terminal window."

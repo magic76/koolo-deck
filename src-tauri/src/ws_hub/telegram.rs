@@ -3,7 +3,7 @@ use std::{sync::Arc, time::{Duration, SystemTime, UNIX_EPOCH}};
 use serde_json::{json, Value};
 use crate::ws_hub::{handlers::messaging, session::SessionStore};
 
-const HELP: &str = "Crew Deck\n/help — commands\n/agents or /status — agent status\n/send ROLE MESSAGE — message a running agent\nUse explicit commands in this private chat.";
+const HELP: &str = "Koolo Deck\n/help — commands\n/agents or /status — agent status\n/send ROLE MESSAGE — message a running agent\nUse explicit commands in this private chat.";
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Config { token: String, chat: i64 }

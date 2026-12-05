@@ -16,7 +16,7 @@ async function boot() {
   w.__crewDeckBrowserTest = true;
   if (!w.chrome) w.chrome = {};
   w.chrome.storage = storage;
-  document.title = 'Crew Deck — Browser verification';
+  document.title = 'Koolo Deck — Browser verification';
   const notice = document.createElement('div');
   notice.textContent = 'BROWSER TEST · isolated state · native desktop APIs unavailable';
   notice.style.cssText = 'position:fixed;bottom:0;right:0;z-index:9999;padding:4px 8px;background:#573c09;color:#fff;font:11px system-ui;pointer-events:none';

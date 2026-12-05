@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Restart Crew Deck (Tauri dev build).
+# Restart Koolo Deck (Tauri dev build).
 # Kill → wait port free → spawn → wait port bound. No fixed sleep.
 set -uo pipefail
 
@@ -16,7 +16,7 @@ step() { echo "[restart] $*"; }
 step "1/3 killing app + CrewNotch…"
 pkill -9 -f "target/debug/app" 2>/dev/null || true
 pkill -9 -f "target/release/app" 2>/dev/null || true
-pkill -9 -f "Crew Deck.app/Contents/MacOS/app" 2>/dev/null || true
+pkill -9 -f "Koolo Deck.app/Contents/MacOS/app" 2>/dev/null || true
 pkill -9 -f CrewNotch 2>/dev/null || true
 
 step "2/3 waiting for :18316 to release…"

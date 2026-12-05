@@ -100,7 +100,7 @@ Result:
 Interpretation:
 
 - Codex does not forward arbitrary shell env vars into this stdio MCP child by default.
-- Explicit `env_vars` whitelisting is required for Crew Deck's session-ID env design.
+- Explicit `env_vars` whitelisting is required for Koolo Deck's session-ID env design.
 
 ## Test 2: bridge lifecycle
 
@@ -181,7 +181,7 @@ The proposed design in `docs/codex-integration-analysis.md` still works and does
 
 Recommended implementation stance:
 
-- Introduce a Crew Deck-owned generic env var such as `CREW_DECK_SESSION_ID`
+- Introduce a Koolo Deck-owned generic env var such as `CREW_DECK_SESSION_ID`
 - Keep `CLAUDE_SESSION_ID` only as a Claude-compat fallback
 - For Codex MCP registration, always emit:
 

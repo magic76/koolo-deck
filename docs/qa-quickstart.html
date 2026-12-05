@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Crew Deck 使用指南</title>
+<title>Koolo Deck 使用指南</title>
 <style>
 /* ── Reset & Base ── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -583,7 +583,7 @@ strong { color: var(--text-heading); }
 
 <!-- ── Sidebar ── -->
 <aside class="sidebar">
-  <div class="sidebar-title">Crew Deck 指南</div>
+  <div class="sidebar-title">Koolo Deck 指南</div>
   <nav>
     <a href="#install" class="section-head">1. 安裝</a>
     <a href="#install-app">Electron App</a>
@@ -636,9 +636,9 @@ strong { color: var(--text-heading); }
 
   <!-- Hero -->
   <header class="hero">
-    <h1>Crew Deck 使用指南</h1>
+    <h1>Koolo Deck 使用指南</h1>
     <p class="subtitle">
-      Crew Deck 是一個多 Agent 終端工作空間，搭配 Chrome Companion 擴充套件，<br>
+      Koolo Deck 是一個多 Agent 終端工作空間，搭配 Chrome Companion 擴充套件，<br>
       讓 AI Agent 能操作瀏覽器、協作完成開發與測試任務。<br>
       本指南涵蓋安裝、瀏覽器操作、多 Agent 協作、開發流程、Memory 管理與 Telegram 通知設定。
     </p>
@@ -710,7 +710,7 @@ strong { color: var(--text-heading); }
   <div class="flow-diagram">
     <div class="flow-node">
       <span class="flow-icon">&#x1F4BB;</span>
-      Crew Deck App
+      Koolo Deck App
       <span class="flow-label">Electron 桌面應用</span>
     </div>
     <span class="flow-arrow">&#10132;</span>
@@ -728,7 +728,7 @@ strong { color: var(--text-heading); }
   </div>
 
   <details id="install-app" open>
-    <summary>1.1 安裝 Crew Deck (Electron App)</summary>
+    <summary>1.1 安裝 Koolo Deck (Electron App)</summary>
     <div class="details-body">
       <ol class="step-list">
         <li data-step="1" style="--i:0">從 Releases 頁面下載最新 <code>.dmg</code>。</li>
@@ -749,15 +749,15 @@ strong { color: var(--text-heading); }
     <div class="details-body">
       <p>Companion 讓 agent 能操作瀏覽器 &mdash; 截圖、填表單、點元素、抓 console error、攔截 API。</p>
       <ol class="step-list">
-        <li data-step="1" style="--i:0">打開 Crew Deck &rarr; Settings &rarr; Integrations。</li>
+        <li data-step="1" style="--i:0">打開 Koolo Deck &rarr; Settings &rarr; Integrations。</li>
         <li data-step="2" style="--i:1">點 <strong>Copy to folder...</strong> 選一個固定位置（如 <code>~/Documents/crew-deck-ext</code>）。</li>
         <li data-step="3" style="--i:2">Chrome 開 <code>chrome://extensions</code> &rarr; 開啟右上角 <strong>Developer mode</strong>。</li>
         <li data-step="4" style="--i:3">點 <strong>Load unpacked</strong> &rarr; 選剛才的資料夾。</li>
-        <li data-step="5" style="--i:4">把 Crew Deck 圖示釘選到 Chrome 工具列。</li>
+        <li data-step="5" style="--i:4">把 Koolo Deck 圖示釘選到 Chrome 工具列。</li>
       </ol>
       <div class="callout callout-tip">
         <span class="callout-icon">&#x1F4A1;</span>
-        <span>日後 app 更新會自動同步 extension 檔案，回 <code>chrome://extensions</code> 點 Crew Deck 卡片上的 <strong>&#x21BA; reload</strong> 即可。</span>
+        <span>日後 app 更新會自動同步 extension 檔案，回 <code>chrome://extensions</code> 點 Koolo Deck 卡片上的 <strong>&#x21BA; reload</strong> 即可。</span>
       </div>
     </div>
   </details>
@@ -766,7 +766,7 @@ strong { color: var(--text-heading); }
     <summary>1.3 建立終端 + 角色設定</summary>
     <div class="details-body">
       <ol class="step-list">
-        <li data-step="1" style="--i:0">在 Crew Deck 側邊欄點 <strong>+</strong> 新增終端。</li>
+        <li data-step="1" style="--i:0">在 Koolo Deck 側邊欄點 <strong>+</strong> 新增終端。</li>
         <li data-step="2" style="--i:1">點 <strong>Start</strong> 啟動 CLI（預設 <code>claude</code>）。</li>
         <li data-step="3" style="--i:2">上方角色輸入框填角色名稱，例如 <code>fe</code>、<code>qa</code>、<code>be</code>。</li>
       </ol>
@@ -793,7 +793,7 @@ strong { color: var(--text-heading); }
   <details id="companion-panel" open>
     <summary>2.1 Companion Panel 基本操作</summary>
     <div class="details-body">
-      <p>在 Chrome 任意頁面點工具列上的 <strong>Crew Deck 圖示</strong> &rarr; 頁面上方會出現浮動面板（Shadow DOM，不受頁面 CSS 影響）。</p>
+      <p>在 Chrome 任意頁面點工具列上的 <strong>Koolo Deck 圖示</strong> &rarr; 頁面上方會出現浮動面板（Shadow DOM，不受頁面 CSS 影響）。</p>
 
       <span class="panel-label">Toolbar（頂部可拖曳列）</span>
       <div class="component-row">
@@ -1100,7 +1100,7 @@ strong { color: var(--text-heading); }
   <details id="cmdk">
     <summary>3.2 Cmd+K 快速切換 + &quot;to &lt;role&gt; &lt;message&gt;&quot; 傳訊</summary>
     <div class="details-body">
-      <p>在 Crew Deck 按 <strong>Cmd+K</strong>（macOS）或 <strong>Ctrl+K</strong>（其他平台）打開 Command Palette：</p>
+      <p>在 Koolo Deck 按 <strong>Cmd+K</strong>（macOS）或 <strong>Ctrl+K</strong>（其他平台）打開 Command Palette：</p>
       <ul>
         <li>輸入角色名稱快速切換終端</li>
         <li>輸入 <code>to &lt;role&gt; &lt;message&gt;</code> 直接傳訊息給另一個 agent</li>
@@ -1316,7 +1316,7 @@ git status / git diff 看一下目前的改動
   <details id="hot-reload">
     <summary>4.3 Hot-reload（annotation-handlers、dispatch）</summary>
     <div class="details-body">
-      <p>Crew Deck 的 pty-server 支援部分模組的 hot-reload，修改後不需要重啟整個 app：</p>
+      <p>Koolo Deck 的 pty-server 支援部分模組的 hot-reload，修改後不需要重啟整個 app：</p>
       <ul>
         <li><strong>annotation-handlers</strong> &mdash; Companion 面板送出的 annotation 處理邏輯，修改後自動重新載入</li>
         <li><strong>dispatch handlers</strong> &mdash; handoff/message 的路由邏輯</li>
@@ -1324,7 +1324,7 @@ git status / git diff 看一下目前的改動
 
       <div class="callout callout-tip">
         <span class="callout-icon">&#x1F4A1;</span>
-        <span>如果 hot-reload 沒生效，在 Crew Deck 選單裡用 <strong>Reload</strong> (Cmd+R) 重載 renderer，或直接重啟 app。</span>
+        <span>如果 hot-reload 沒生效，在 Koolo Deck 選單裡用 <strong>Reload</strong> (Cmd+R) 重載 renderer，或直接重啟 app。</span>
       </div>
     </div>
   </details>
@@ -1332,7 +1332,7 @@ git status / git diff 看一下目前的改動
   <details id="daemon">
     <summary>4.4 Daemon 模式 + 重啟不中斷</summary>
     <div class="details-body">
-      <p>Crew Deck 的 pty-server 在背景以 daemon 模式運行。即使關閉主視窗：</p>
+      <p>Koolo Deck 的 pty-server 在背景以 daemon 模式運行。即使關閉主視窗：</p>
       <ul>
         <li>WebSocket hub 持續運行</li>
         <li>所有終端的 PTY session 保持不中斷</li>
@@ -1426,7 +1426,7 @@ git status / git diff 看一下目前的改動
   <details id="memory-viewer">
     <summary>5.3 Memory Viewer（By Role 視圖）</summary>
     <div class="details-body">
-      <p>在 Crew Deck 側邊欄可以看到 <strong>Memory Viewer</strong>，按角色分組顯示所有 memory 條目。</p>
+      <p>在 Koolo Deck 側邊欄可以看到 <strong>Memory Viewer</strong>，按角色分組顯示所有 memory 條目。</p>
       <ul>
         <li>點擊角色名稱展開該角色的所有記憶</li>
         <li>可以看到 category、scope、內容</li>
@@ -1463,14 +1463,14 @@ git status / git diff 看一下目前的改動
   <!-- ═══════════════════════════════════════════ -->
   <h2 id="telegram"><span class="emoji">&#x1F4F1;</span> 6. Telegram 通知</h2>
 
-  <p>Crew Deck 可透過 Telegram Bot 將 agent 發給使用者的通知送到手機。這是單向通知：Telegram 上的回覆不會送回 agent。</p>
+  <p>Koolo Deck 可透過 Telegram Bot 將 agent 發給使用者的通知送到手機。這是單向通知：Telegram 上的回覆不會送回 agent。</p>
 
   <details id="telegram-config" open>
     <summary>6.1 設定 Telegram Bot</summary>
     <div class="details-body">
       <ol>
         <li>在 Telegram 搜尋 <code>@BotFather</code>，執行 <code>/newbot</code> 並取得 Bot Token。</li>
-        <li>傳訊給新 bot，回到 Crew Deck 的 Settings → Notifications → Telegram。</li>
+        <li>傳訊給新 bot，回到 Koolo Deck 的 Settings → Notifications → Telegram。</li>
         <li>貼上 Bot Token，按 <b>Auto-detect</b> 填入 Chat ID，勾選 Enabled 後按 Save。</li>
         <li>按 <b>Send test ping</b> 確認手機收到訊息。</li>
       </ol>
@@ -1602,7 +1602,7 @@ git status / git diff 看一下目前的改動
     <tbody>
       <tr>
         <td>Extension 顯示 Disconnected</td>
-        <td>確認 Crew Deck app 有在跑（<code>ws://localhost:18316</code> 可連）</td>
+        <td>確認 Koolo Deck app 有在跑（<code>ws://localhost:18316</code> 可連）</td>
       </tr>
       <tr>
         <td>Agent 回 <code>"No active tab"</code></td>
