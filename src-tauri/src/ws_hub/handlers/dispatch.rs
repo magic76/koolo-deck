@@ -118,6 +118,10 @@ async fn handle_handoff(
         .trim();
     let meta = params.get("meta").and_then(Value::as_object);
 
+    // Validate the configured destination before waiting for either binding.
+    if crate::ws_hub::role_config(to_role).is_none() {
+        return Err(format!("recipient role '{to_role}' is not configured"));
+    }
     let from_role = store.wait_for_bound_role(caller_session).await?;
     if from_role == to_role {
         return Err("cannot handoff to yourself".into());
@@ -284,7 +288,7 @@ async fn handle_handoff(
         "kind": "handoff",
         "taskId": task_id,
     });
-    super::messaging::publish_message(store, &handoff_msg).await?;
+    let history_warning = super::messaging::publish_message(store, &handoff_msg).await?;
 
     crate::ws_hub::emit_to_renderers(
         store,
@@ -299,7 +303,10 @@ async fn handle_handoff(
     .await;
 
     Ok(
-        json!({ "ok": true, "to": to_role, "from": from_role, "taskId": task_id, "bytes": text.len(), "retried": retried }),
+        super::messaging::with_history_warning(
+            json!({ "ok": true, "to": to_role, "from": from_role, "taskId": task_id, "bytes": text.len(), "retried": retried }),
+            history_warning,
+        ),
     )
 }
 
@@ -356,6 +363,25 @@ async fn handle_report_done(
                 None => String::new(),
             }
         }
+    };
+
+    // Resolve and validate before dedup, verification, dispatch mutations or inbox writes.
+    // Preserve the existing unsolicited-report behavior only when no task ID exists.
+    let dispatcher = if resolved_task_id.is_empty() {
+        "crew".to_string()
+    } else {
+        let entries = store.dispatch_map.lock().await;
+        let entry = entries.get(&resolved_task_id)
+            .ok_or_else(|| format!("unknown taskId '{resolved_task_id}'"))?;
+        if entry.worker_role != role {
+            return Err(format!("taskId '{resolved_task_id}' is not assigned to role '{role}'"));
+        }
+        entry.dispatcher_role.clone()
+    };
+    let test_target = if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() {
+        Some(store.find_by_role(&dispatcher).await.ok_or("report dispatcher has no live terminal")?)
+    } else {
+        None
     };
 
     let attempt = match params.get("attempt").and_then(Value::as_u64) {
@@ -462,6 +488,11 @@ async fn handle_report_done(
         }
     }
 
+    // The browser test uses a real PTY. Do not enqueue a failed delivery.
+    if let Some(target) = test_target {
+        target.pty.write_test_message(&format!("[report from {role}] {summary}")).await.map_err(|e| e.to_string())?;
+    }
+
     if !resolved_task_id.is_empty() {
         let mut dmap = store.dispatch_map.lock().await;
         if let Some(entry) = dmap.get_mut(&resolved_task_id) {
@@ -497,12 +528,6 @@ async fn handle_report_done(
         "taskId": if resolved_task_id.is_empty() { Value::Null } else { json!(resolved_task_id) },
     });
     store.msg_state.inbox.lock().await.push(event.clone());
-    let dispatcher = dispatcher_for_task(store, &resolved_task_id).await.unwrap_or_else(|| "crew".to_string());
-    // Deliver the report to the real dispatcher test PTY as well as the inbox/log.
-    if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() {
-        let target = store.find_by_role(&dispatcher).await.ok_or("report dispatcher has no live terminal")?;
-        target.pty.write_test_message(&format!("[report from {role}] {summary}")).await.map_err(|e| e.to_string())?;
-    }
     let report_msg = json!({
         "id": store.msg_state.next_id().await,
         "from": role,
@@ -516,7 +541,7 @@ async fn handle_report_done(
         "taskId": if resolved_task_id.is_empty() { Value::Null } else { json!(resolved_task_id) },
         "status": if status == "failed" { "failed" } else { "done" },
     });
-    super::messaging::publish_message(store, &report_msg).await?;
+    let history_warning = super::messaging::publish_message(store, &report_msg).await?;
     store.broadcast_json(&json!({
         "type": "task_completion",
         "taskId": if resolved_task_id.is_empty() { Value::Null } else { json!(resolved_task_id) },
@@ -542,7 +567,10 @@ async fn handle_report_done(
     }
 
     Ok(
-        json!({ "ok": true, "role": role, "queued": true, "taskId": if resolved_task_id.is_empty() { Value::Null } else { json!(resolved_task_id) }, "status": status, "attempt": attempt }),
+        super::messaging::with_history_warning(
+            json!({ "ok": true, "role": role, "queued": true, "taskId": if resolved_task_id.is_empty() { Value::Null } else { json!(resolved_task_id) }, "status": status, "attempt": attempt }),
+            history_warning,
+        ),
     )
 }
 
@@ -707,18 +735,6 @@ async fn latest_dispatch_task(from_role: &str, to_role: &str, store: &SessionSto
         }
     }
     task_id
-}
-
-async fn dispatcher_for_task(store: &SessionStore, task_id: &str) -> Option<String> {
-    if task_id.is_empty() {
-        return None;
-    }
-    store
-        .dispatch_map
-        .lock()
-        .await
-        .get(task_id)
-        .map(|entry| entry.dispatcher_role.clone())
 }
 
 async fn update_plan_step(store: &SessionStore, plan_id: &str, step_id: &str, patch: Value) {

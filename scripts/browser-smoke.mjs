@@ -28,7 +28,7 @@ async function until(check, label, ms = 60000) {
 }
 const shellQuote = s => "'" + s.replaceAll("'", "'\\''") + "'";
 const script = resolve(root, 'scripts/browser-smoke-mcp.mjs');
-const mcp = (tool, args) => 'node ' + shellQuote(script) + ' ' + shellQuote(tool) + ' ' + shellQuote(JSON.stringify(args));
+const mcp = (tool, args, expectation) => 'node ' + shellQuote(script) + ' ' + shellQuote(tool) + ' ' + shellQuote(JSON.stringify(args)) + (expectation ? ' ' + shellQuote(JSON.stringify(expectation)) : '');
 try {
   await until(async () => {
     const r = await fetch(url, { signal: AbortSignal.timeout(3000) });
@@ -158,8 +158,61 @@ try {
   await write('testb', mcp('report_done', {role:'testb',taskId:secondId,summary:'REPORT_AFTER_RELOAD'}));
   await until(async () => await rows.count() === 6 && (await screen('testa')).includes('REPORT_AFTER_RELOAD'), 'post-reconnect report broadcast');
   await assertHandoffFilter(4);
+
+  // Error responses must be fast, explicit and side-effect free.
+  async function expectMcp(role, tool, args, expectation) {
+    await write(role, mcp(tool, args, expectation));
+    await until(async () => {
+      const output = await screen(role);
+      assert.ok(!output.includes('DECK_EXPECT_FAIL_' + expectation.label), 'MCP assertion failed: ' + expectation.label);
+      return output.includes('DECK_EXPECT_PASS_' + expectation.label);
+    }, 'MCP assertion ' + expectation.label, 15000);
+  }
+  await expectMcp('testa', 'handoff', {to:'nobody',summary:'NO_SUCH_ROLE'}, {
+    label:'UNKNOWN_ROLE',error:"recipient role 'nobody' is not configured",maxMs:1000,
+  });
+  await expectMcp('testb', 'report_done', {role:'testb',taskId:'unknown-smoke-task',summary:'UNKNOWN_REPORT'}, {
+    label:'UNKNOWN_TASK',error:'unknown taskId',
+  });
+  await expectMcp('testa', 'check_inbox', {cursor:0}, {
+    label:'INBOX_CLEAN',absentSummary:'UNKNOWN_REPORT',
+  });
+  assert.equal(await rows.count(), 6, 'rejected calls do not create history rows');
+
+  // Force a real filesystem open failure in the isolated HOME, even as root.
+  // A regular file in place of the log directory is guaranteed to fail.
+  await write('testa', 'mv "$HOME/.crew-deck/messages" "$HOME/.crew-deck/messages.smoke-backup" && : > "$HOME/.crew-deck/messages" && printf "%s%s\\n" HISTORY_ BLOCKED');
+  await until(async () => (await screen('testa')).includes('HISTORY_BLOCKED'), 'history fault installed');
+  const faultArgs = {to:'testb',summary:'HISTORY_FAULT_DELIVERY'};
+  await expectMcp('testa', 'handoff', faultArgs, {label:'HISTORY_WARNING',warning:true});
+  await until(async () => (await screen('testb')).includes('HISTORY_FAULT_DELIVERY'), 'delivered despite history failure');
+  await expectMcp('testa', 'handoff', faultArgs, {label:'HISTORY_DEDUP',deduplicated:true});
+  assert.equal((await screen('testb')).split('HISTORY_FAULT_DELIVERY').length - 1, 1, 'history failure must not duplicate PTY delivery');
+  await write('testa', 'rm "$HOME/.crew-deck/messages" && mv "$HOME/.crew-deck/messages.smoke-backup" "$HOME/.crew-deck/messages" && printf "%s%s\\n" HISTORY_ RESTORED');
+  await until(async () => (await screen('testa')).includes('HISTORY_RESTORED'), 'history restored');
+
   await page.locator('.crew-tab[data-tab="tasks"]').click();
   await until(async () => (await page.locator('#tasks-body').innerText()).includes('not supported in browser verification mode'), 'honest Activity fallback');
+  assert.equal(await page.locator('#tasks-body .tasks-error').count(), 0);
+  assert.equal(await page.locator('#tasks-body [role="status"]').count(), 1);
+
+  // Exercise the real role editor twice; blur-triggered saves must not
+  // replace the form while the next field is being edited.
+  await page.evaluate(async () => (await import('/roles.ts')).openRolesView('settings'));
+  for (const name of ['smoke-form-a','smoke-form-b']) {
+    await page.locator('#btn-roles-new').click();
+    const roleInput = page.locator('#roles-form .roles-name-input');
+    await until(async () => (await roleInput.inputValue()).startsWith('role'), 'new role form rendered');
+    await roleInput.fill(name);
+    const cwdInput = page.locator('#roles-form .roles-cwd-row input');
+    await cwdInput.fill('/tmp');
+    await roleInput.focus();
+    await until(async () => await page.evaluate(async ({name}) => {
+      const { loadAgentRoles } = await import('/islands/settings/store.ts');
+      return (await loadAgentRoles()).some(r => r.role === name && r.cwd === '/tmp');
+    }, {name}), 'role name and cwd persisted');
+    assert.equal(await cwdInput.inputValue(), '/tmp');
+  }
   console.log('DECK_BROWSER_SMOKE_PASS round ' + round);
 } catch (error) {
   if (page) {

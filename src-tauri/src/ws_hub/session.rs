@@ -23,6 +23,17 @@ pub const GRACE_PERIOD: Duration = Duration::from_secs(60);
 pub const MAX_REPLAY_LINES: usize = 2000;
 pub const MAX_BUFFER_CHUNKS: usize = 2000;
 pub const MAX_BUFFER_BYTES: usize = 50 * 1024 * 1024;
+const ROLE_BIND_TIMEOUT_MS: u64 = 5_000;
+const ROLE_BIND_POLL: Duration = Duration::from_millis(50);
+
+fn role_bind_timeout() -> Duration {
+    let ms = std::env::var("CREW_DECK_ROLE_BIND_TIMEOUT_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .unwrap_or(ROLE_BIND_TIMEOUT_MS);
+    Duration::from_millis(ms.min(60_000))
+}
 
 pub const TERM_RESET: &str =
     "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1015l\x1b[0m";
@@ -324,7 +335,8 @@ impl SessionStore {
     // the active role, destination or caller-supplied role.
     pub async fn wait_for_bound_role(&self, session_id: &str) -> Result<String, String> {
         if session_id.is_empty() { return Err("sender has no session ID".into()); }
-        tokio::time::timeout(Duration::from_secs(5), async {
+        let timeout = role_bind_timeout();
+        tokio::time::timeout(timeout, async {
             loop {
                 if let Some(rec) = self.find(session_id).await {
                     let role = rec.role.lock().await.clone();
@@ -333,22 +345,24 @@ impl SessionStore {
                         if bound { return role; }
                     }
                 }
-                tokio::time::sleep(Duration::from_millis(50)).await;
+                tokio::time::sleep(ROLE_BIND_POLL).await;
             }
-        }).await.map_err(|_| "sender role binding timed out (5s); verify the session is live".into())
+        }).await.map_err(|_| format!("sender role binding timed out ({}ms); verify the session is live", timeout.as_millis()))
     }
 
     pub async fn wait_for_live_role(&self, role: &str) -> Result<Arc<TerminalRecord>, String> {
         if role.is_empty() { return Err("recipient role is required".into()); }
-        tokio::time::timeout(Duration::from_secs(5), async {
+        // A fresh budget begins here, independently of the sender wait.
+        let timeout = role_bind_timeout();
+        tokio::time::timeout(timeout, async {
             loop {
                 if let Some(rec) = self.find_by_role(role).await {
                     let matches = rec.role.lock().await.as_str() == role;
                     if matches { return rec; }
                 }
-                tokio::time::sleep(Duration::from_millis(50)).await;
+                tokio::time::sleep(ROLE_BIND_POLL).await;
             }
-        }).await.map_err(|_| format!("recipient role '{role}' binding timed out (5s)"))
+        }).await.map_err(|_| format!("recipient role '{role}' binding timed out ({}ms)", timeout.as_millis()))
     }
 
     // Hot buffer push with eviction: drop oldest chunks until BOTH

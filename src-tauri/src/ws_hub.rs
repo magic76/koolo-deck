@@ -38,7 +38,7 @@ pub fn start_command_from_config(config: Option<&Value>) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
-pub fn start_command_for_role(role: &str) -> Option<String> {
+pub(super) fn role_config(role: &str) -> Option<Value> {
     let path = dirs::home_dir()?.join(".crew-deck/state.json");
     let state = std::fs::read_to_string(path).ok()?;
     let value = serde_json::from_str::<Value>(&state).ok()?;
@@ -46,14 +46,15 @@ pub fn start_command_for_role(role: &str) -> Option<String> {
         .get("agentRoles")?
         .as_array()?
         .iter()
-        .find_map(|entry| {
-            let matches_role = entry.get("name").and_then(Value::as_str) == Some(role)
-                || entry.get("role").and_then(Value::as_str) == Some(role);
-            if !matches_role {
-                return None;
-            }
-            start_command_from_config(Some(entry))
+        .find(|entry| {
+            entry.get("name").and_then(Value::as_str) == Some(role)
+                || entry.get("role").and_then(Value::as_str) == Some(role)
         })
+        .cloned()
+}
+
+pub fn start_command_for_role(role: &str) -> Option<String> {
+    start_command_from_config(role_config(role).as_ref())
 }
 
 /// Global handle to the ws_hub SessionStore, set once in run().

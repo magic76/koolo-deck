@@ -523,7 +523,7 @@ async function loadAndRender() {
   if (currentView === 'activity') {
     if (!api?.tasksActivity) {
       body.innerHTML = (window as any).__crewDeckBrowserTest
-        ? '<div class="tasks-error">Activity is not supported in browser verification mode. Use Messages to inspect the live event log.</div>'
+        ? '<div class="tasks-empty" role="status">Activity is not supported in browser verification mode. Use Messages to inspect the live event log.</div>'
         : '<div class="tasks-error">tasks:activity IPC not available.</div>';
       return;
     }

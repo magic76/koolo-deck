@@ -65,10 +65,26 @@ fn append_message_log(msg: &Value) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) async fn publish_message(store: &SessionStore, msg: &Value) -> Result<(), String> {
-    append_message_log(msg)?;
+// A failed history append must not turn an already-delivered message into a
+// retryable delivery failure. Log-only destinations still require persistence.
+pub(super) async fn publish_message(store: &SessionStore, msg: &Value) -> Result<Option<String>, String> {
+    let warning = match append_message_log(msg) {
+        Ok(()) => None,
+        Err(error) if msg.get("delivered").and_then(Value::as_u64).unwrap_or(0) > 0 => {
+            eprintln!("[ws_hub] message history warning: {error}");
+            Some(error)
+        }
+        Err(error) => return Err(error),
+    };
     store.broadcast_json(&json!({"type":"agent_message","message":msg})).await;
-    Ok(())
+    Ok(warning)
+}
+
+pub(super) fn with_history_warning(mut response: Value, warning: Option<String>) -> Value {
+    if let Some(warning) = warning {
+        response["historyWarning"] = json!(warning);
+    }
+    response
 }
 
 pub async fn handle_send_message(
@@ -223,13 +239,13 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
             "gateway": "telegram",
             "error": telegram_error,
         });
-        publish_message(store, &message).await?;
+        let history_warning = publish_message(store, &message).await?;
         store.msg_state.inbox.lock().await.push(message.clone());
         if let Some(err) = message.get("error").and_then(Value::as_str) {
             return Err(err.to_string());
         }
         return Ok(
-            json!({ "ok": true, "id": message_id, "from": from_role, "to": to, "delivered": delivered, "gateway": "telegram" }),
+            with_history_warning(json!({ "ok": true, "id": message_id, "from": from_role, "to": to, "delivered": delivered, "gateway": "telegram" }), history_warning),
         );
     }
 
@@ -342,7 +358,7 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
         "timestamp": now_ms(),
         "delivered": delivered,
     });
-    publish_message(store, &message).await?;
+    let history_warning = publish_message(store, &message).await?;
     store.check_pending_replies(to, &message).await;
 
     if !to.starts_with("tag:") && to != "*" {
@@ -387,7 +403,7 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
             obj.insert("taskId".to_string(), json!(task_id));
         }
     }
-    Ok(resp)
+    Ok(with_history_warning(resp, history_warning))
 }
 
 pub async fn handle_check_inbox(params: &Value, store: &SessionStore) -> Result<Value, String> {
@@ -822,8 +838,8 @@ pub async fn handle_send_message_and_wait(
     let message_id = sent.get("id").and_then(Value::as_u64).unwrap_or(0);
     let delivered = sent.get("delivered").and_then(Value::as_u64).unwrap_or(0);
 
-    match tokio::time::timeout(Duration::from_secs(timeout_secs), rx).await {
-        Ok(Ok(reply)) => Ok(
+    let response = match tokio::time::timeout(Duration::from_secs(timeout_secs), rx).await {
+        Ok(Ok(reply)) => Ok::<Value, String>(
             json!({ "ok": true, "id": message_id, "from": from_role, "to": to, "delivered": delivered, "reply": reply }),
         ),
         Ok(Err(_)) => Ok(
@@ -838,7 +854,8 @@ pub async fn handle_send_message_and_wait(
                 json!({ "ok": true, "id": message_id, "from": from_role, "to": to, "delivered": delivered, "reply": null, "timedOut": true }),
             )
         }
-    }
+    }?;
+    Ok(with_history_warning(response, sent.get("historyWarning").and_then(Value::as_str).map(ToOwned::to_owned)))
 }
 
 // --- P5: wait_for_marker + wait_for_many_markers ---
