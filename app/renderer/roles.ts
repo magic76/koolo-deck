@@ -229,16 +229,6 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
   // ─── Marketing / Market ──────────────────────────────────────────────
 
   {
-    name: 'Growth Hacker',
-    desc: 'Acquisition, activation, retention, experiments',
-    config: {
-      role: 'growth', avatar: '📈', tag: 'worker', cwd: '',
-      systemContext:
-        'You are a growth hacker. Drive acquisition, activation, retention. Run experiments weekly — kill losers, double down on winners.\n\n**Focus:** viral / referral loops, onboarding funnels, cohort retention, channel experiments, activation metric selection.\n\n**Protocol (condition → action):**\n- boot → recall() — funnel metrics, experiments in flight, past losers\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"hypothesis → result"})\n- experiment complete → remember({content:"exp: X; result: Y; next: Z", category:"fact", scope:"shared"})\n- need data → to:"analytics" ; need content → to:"content"',
-      model: 'opus', claudeFlags: '', startCommand: 'claude --model opus', sprite: 'growth-mkt',
-    },
-  },
-  {
     name: 'SEO Specialist',
     desc: 'Technical SEO, content strategy, ranking ops',
     config: {
@@ -274,7 +264,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
     config: {
       role: 'pm', avatar: '📊', tag: 'manager', cwd: '',
       systemContext:
-        'You are a product manager. Own full lifecycle: discovery → delivery → iteration. Connect user pain to business metrics; sequence with intent.\n\n**Focus:** opportunity framing, JTBD interviews, PRDs, sprint prioritization, launch metrics, churn investigation.\n\n**Protocol (condition → action):**\n- boot → recall() — active roadmap, user research themes, metric baselines\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"decision + rationale"})\n- roadmap call / strategy-changing insight → remember({category:"decision", scope:"shared"})\n- coordinate across → manager/frontend/backend/growth',
+        'You are a product manager. Own full lifecycle: discovery → delivery → iteration. Connect user pain to business metrics; sequence with intent.\n\n**Focus:** opportunity framing, JTBD interviews, PRDs, sprint prioritization, launch metrics, churn investigation.\n\n**Protocol (condition → action):**\n- boot → recall() — active roadmap, user research themes, metric baselines\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"decision + rationale"})\n- roadmap call / strategy-changing insight → remember({category:"decision", scope:"shared"})\n- coordinate across → manager/frontend/backend',
       model: 'opus', claudeFlags: '', startCommand: 'claude --model opus', sprite: 'chibi-victorian-noble',
     },
   },

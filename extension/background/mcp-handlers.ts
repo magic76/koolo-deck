@@ -746,7 +746,7 @@ export async function handleBrowserMcpRequest(req: any): Promise<any> {
             return null;
           }
 
-          // React 16 (Pika / Binance) uses __reactInternalInstance$ prefix.
+          // React 16 uses __reactInternalInstance$ prefix.
           // React 17+ uses __reactFiber$. Support both.
           const FIBER_PREFIXES = ['__reactFiber$', '__reactInternalInstance$'];
           const CONTAINER_PREFIXES = ['__reactContainer$', '__reactContainere$'];

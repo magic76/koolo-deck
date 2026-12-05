@@ -1366,7 +1366,7 @@ function connectTerminalWs(inst: TerminalInstance) {
     // a crashed pty-server caused every terminal to fire a fresh
     // WebSocket every 2s indefinitely; with N=7 terminals × forever,
     // each failed handshake allocated ws buffers + logged to console,
-    // and the unbounded console-message + WS-buffer growth ballooned
+    // and the unbounded console-message + WS-buffer size ballooned
     // the Electron renderer + the iTerm2 tab running `npm run dev`
     // until the OS ran out of application memory.
     const attempts = (inst._wsReconnectAttempts = (inst._wsReconnectAttempts || 0) + 1);
