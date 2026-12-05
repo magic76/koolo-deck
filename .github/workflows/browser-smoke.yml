@@ -1,0 +1,55 @@
+name: Linux browser smoke
+
+on:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'src-tauri/**'
+      - 'scripts/browser-test.sh'
+      - 'scripts/browser-smoke*.mjs'
+      - '.github/workflows/browser-smoke.yml'
+      - '.npmrc'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+          cache: npm
+          cache-dependency-path: |
+            app/package-lock.json
+            app/renderer/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Tauri Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev build-essential pkg-config curl wget file
+      - name: Install isolated Playwright
+        run: |
+          npm install --prefix "$RUNNER_TEMP/deck-playwright" --no-save --no-package-lock --registry=https://registry.npmjs.org/ playwright@1.51.1
+          node "$RUNNER_TEMP/deck-playwright/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Browser storage adapter
+        run: node --experimental-strip-types --test app/renderer/browser-test/storage.test.mjs
+      - name: Real browser and MCP end-to-end
+        run: |
+          export DECK_PLAYWRIGHT_MODULE="$RUNNER_TEMP/deck-playwright/node_modules/playwright"
+          node scripts/browser-smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-smoke-failure
+          path: browser-smoke-failure.png
+          if-no-files-found: ignore
