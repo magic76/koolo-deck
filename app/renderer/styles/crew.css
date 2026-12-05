@@ -1,0 +1,254 @@
+/* Crew right-side panel — always-on container hosting Plans / Task Timeline /
+   Conversations as tabs. Sits inside #terminal-body between the terminal
+   container and the window edge. Resizable via the ::before drag handle on
+   #crew-panel; collapsed to a thin spine via body.crew-collapsed. */
+
+#crew-panel {
+  --crew-panel-width: 340px;
+  width: var(--crew-panel-width);
+  min-width: 220px;
+  max-width: 640px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border-left: 1px solid var(--border);
+  position: relative;
+  overflow: hidden;
+}
+
+/* Collapsed: hide the panel entirely. The restore control lives in the
+   top bar (#btn-crew-restore) instead of a vertical spine, so the layout
+   matches the grid-toggle cluster. */
+body.crew-collapsed #crew-panel {
+  width: 0;
+  min-width: 0;
+  max-width: 0;
+  border-left: none;
+}
+
+/* Drag handle on the left edge — cursor hint + 4px hit area. The actual
+   mousedown wiring lives in crew.ts (registers on the ::before region via
+   a transparent overlay element). */
+#crew-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 4px;
+  cursor: ew-resize;
+  z-index: 2;
+}
+#crew-resizer:hover,
+body.crew-resizing #crew-resizer {
+  background: rgba(100, 150, 255, 0.3);
+}
+body.crew-collapsed #crew-resizer { display: none; }
+
+/* Header = tab bar + collapse toggle. */
+#crew-header {
+  display: flex;
+  align-items: stretch;
+  background: var(--bg-elev-1);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  height: 32px;
+}
+
+#crew-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#crew-tabs::-webkit-scrollbar { display: none; }
+
+.crew-tab {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.1s, background 0.1s;
+}
+.crew-tab:hover { color: var(--fg); background: var(--bg-elev-1); }
+.crew-tab.active {
+  color: var(--fg);
+  background: var(--bg);
+  border-bottom: 2px solid var(--accent);
+}
+.crew-tab-icon { font-size: 13px; }
+.crew-tab-label {}
+.crew-tab-count {
+  font-size: 10px;
+  color: var(--fg-faint);
+  background: var(--bg-elev-2);
+  border-radius: 8px;
+  padding: 1px 5px;
+  min-width: 16px;
+  text-align: center;
+}
+.crew-tab.active .crew-tab-count {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+#btn-crew-collapse {
+  flex-shrink: 0;
+  width: 28px;
+  background: transparent;
+  border: none;
+  border-left: 1px solid var(--border);
+  color: var(--fg-muted);
+  cursor: pointer;
+  font-size: 14px;
+}
+#btn-crew-collapse:hover { color: var(--fg); background: var(--bg-elev-1); }
+
+/* Collapsed: whole panel is hidden (width:0), so nothing inside renders.
+   Restore happens via #btn-crew-restore in the top bar. */
+body.crew-collapsed #crew-header,
+body.crew-collapsed #crew-content { display: none; }
+
+/* Restore button: lives in #terminal-top-bar, only shown while collapsed.
+   Styled to match #grid-config-toggle for a consistent cluster. */
+#btn-crew-restore { display: none; }
+body.crew-collapsed #btn-crew-restore {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-elev-2);
+  border: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
+  color: var(--fg-muted);
+  font-size: 14px;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+body.crew-collapsed #btn-crew-restore:hover { background: color-mix(in srgb, var(--fg) 8%, var(--bg-elev-2)); color: var(--fg); }
+
+#crew-content {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.crew-tab-pane {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.crew-tab-pane.hidden { display: none !important; }
+#crew-consensus-pane { overflow-y: auto; }
+
+/* Responsive: auto-collapse on narrow screens so terminal stays usable.
+   Overridable — once collapsed here, body.crew-collapsed sticks until the
+   user toggles manually. */
+@media (max-width: 1200px) {
+  body:not(.crew-forced-open) #crew-panel {
+    width: 0;
+    min-width: 0;
+    border-left: none;
+  }
+  body:not(.crew-forced-open) #crew-header,
+  body:not(.crew-forced-open) #crew-content { display: none; }
+  body:not(.crew-forced-open) #crew-resizer { display: none; }
+  body:not(.crew-forced-open) #btn-crew-restore {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-elev-2);
+    border: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
+    color: var(--fg-muted);
+    font-size: 14px;
+    width: 26px;
+    height: 26px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+}
+
+/* Compact plan card — narrower panel needs collapsed-by-default plan cards.
+   The expanded version is still used when user clicks the chevron. */
+#crew-plans-content .plan-card.crew-collapsed .plan-steps,
+#crew-plans-content .plan-card.crew-collapsed .plan-actions {
+  display: none;
+}
+#crew-plans-content .plan-card .plan-card-toggle {
+  background: transparent;
+  border: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0 6px;
+}
+#crew-plans-content .plan-card .plan-card-toggle:hover { color: var(--fg); }
+
+/* Vertical layout: crew panel below terminal, sidebar stays left. */
+body.crew-layout-vertical #terminal-body {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: 1fr auto;
+}
+body.crew-layout-vertical #agent-sidebar {
+  grid-row: 1 / -1;
+}
+body.crew-layout-vertical #workspace-main {
+  grid-column: 2;
+  grid-row: 1 / -1;
+}
+body.crew-layout-vertical #workspace-content {
+  flex-direction: column;
+}
+body.crew-layout-vertical #terminal-container {
+  flex: 1;
+  min-height: 0;
+}
+body.crew-layout-vertical #crew-panel {
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: unset;
+  max-width: unset;
+  height: var(--crew-panel-width);
+  min-height: 150px;
+  max-height: 50vh;
+  border-left: none;
+  border-top: 1px solid var(--border);
+}
+body.crew-layout-vertical #crew-resizer {
+  top: 0; left: 0; right: 0;
+  bottom: unset;
+  width: 100%; height: 4px;
+  cursor: ns-resize;
+}
+body.crew-layout-vertical.crew-collapsed #crew-panel {
+  height: 28px;
+  min-height: 28px;
+  max-height: 28px;
+}
+
+/* Layout toggle button — subtle, matches collapse button */
+#btn-crew-layout {
+  background: transparent;
+  border: none;
+  color: var(--fg-faint);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 4px 6px;
+  line-height: 1;
+}
+#btn-crew-layout:hover {
+  color: var(--fg);
+}

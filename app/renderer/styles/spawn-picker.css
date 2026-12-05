@@ -1,0 +1,164 @@
+/* ========== Spawn Picker Modal ========== */
+#spawn-picker-modal {
+  position: fixed; inset: 0; z-index: 10001;
+  display: flex; align-items: center; justify-content: center;
+}
+#spawn-picker-modal.hidden { display: none; }
+#spawn-picker-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,0.7); backdrop-filter: blur(2px); }
+#spawn-picker-panel {
+  position: relative; background: var(--bg); border: 1px solid var(--border);
+  border-radius: 8px; padding: 12px;
+  width: min(560px, 94%);
+  max-height: 80vh; display: flex; flex-direction: column;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+}
+#spawn-picker-header {
+  display: flex; justify-content: space-between; align-items: center;
+  color: var(--fg); font-size: 13px; font-weight: 600; margin-bottom: 8px;
+}
+#btn-close-spawn-picker {
+  background: transparent; border: none; color: var(--fg-muted); font-size: 20px;
+  line-height: 1; cursor: pointer; padding: 0 4px;
+}
+#btn-close-spawn-picker:hover { color: var(--fg); }
+/* 2-column grid — role list gets long when you have a lot of roles. Group
+ * headers span both columns so the section structure stays readable. */
+#spawn-picker-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 6px;
+  margin-bottom: 8px;
+  overflow-y: auto; flex: 1 1 auto; min-height: 0;
+  scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fg) 20%, transparent) transparent;
+}
+#spawn-picker-list::-webkit-scrollbar { width: 2px; }
+#spawn-picker-list::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--fg) 20%, transparent); border-radius: 2px; }
+.spawn-group-header {
+  grid-column: 1 / -1;  /* span both columns so sections stay readable */
+  font-size: 10px; font-weight: 700; letter-spacing: 0.08em;
+  color: var(--fg-faint); text-transform: uppercase; padding: 6px 4px 2px;
+  border-top: 1px solid var(--border); margin-top: 2px;
+}
+.spawn-group-header:first-child { border-top: none; margin-top: 0; padding-top: 2px; }
+.spawn-role-item {
+  display: flex; gap: 8px; align-items: center;
+  padding: 8px 10px; background: var(--bg-elev-1); border: 1px solid var(--border);
+  border-radius: 4px; cursor: pointer; color: var(--fg);
+  transition: background 0.1s;
+  min-width: 0;  /* let children respect grid cell width for truncation */
+}
+.spawn-role-item:hover { background: var(--accent-soft); border-color: var(--accent); }
+.spawn-role-item.disabled { opacity: 0.4; cursor: not-allowed; }
+.spawn-role-avatar { font-size: 20px; flex: 0 0 auto; }
+.spawn-role-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.spawn-role-info {
+  font-size: 11px; color: var(--fg-muted); margin-left: auto;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  max-width: 55%;  /* keep the role name visible even with a long cwd */
+}
+.spawn-picker-actions {
+  display: flex; gap: 6px; margin-top: 8px;
+}
+.spawn-picker-actions button {
+  flex: 1; padding: 6px; background: var(--bg-elev-1); border: 1px solid var(--border);
+  border-radius: 4px; color: var(--fg-muted); cursor: pointer; font-size: 12px;
+}
+.spawn-picker-actions button:hover { background: var(--bg-elev-2); color: var(--fg); }
+#btn-spawn-new-role { background: color-mix(in srgb, var(--success) 18%, transparent); border-color: var(--success); color: var(--success); }
+#btn-spawn-new-role:hover { background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
+
+/* Agent card — status dot colors by activity */
+.agent-card-status.working { background: var(--accent-soft); box-shadow: 0 0 4px var(--accent-soft); }
+.agent-card-status.thinking { background: color-mix(in srgb, var(--warning) 18%, transparent); }
+.agent-card-status.idle { background: var(--fg-faint); }
+.agent-card-status.done { background: var(--accent-soft); }
+
+/* Task preview */
+.agent-card-task {
+  font-size: 9px;
+  color: var(--fg-muted);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
+  max-width: 100%;  /* belt-and-suspenders: ellipsis kicks in inside parent bounds */
+  min-width: 0;
+  padding: 0 2px;
+  margin-top: 2px;
+  font-style: italic;
+  box-sizing: border-box;
+}
+.agent-card-subagents {
+  width: 100%;
+  padding: 0 2px;
+  margin-top: 2px;
+}
+.subagent-row {
+  font-size: 9px;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* Context % bar — softer restyle: rounded ends, subtler track, smoother
+ * warn/danger palette. Original was hard-cornered (radius 2px) and used
+ * color-mix tints that washed out on dark surfaces. Gradient fill + glow
+ * added so low-percentage bars (<50%) stay visible against the dark sidebar. */
+.agent-card-context {
+  width: 80px;
+  height: 10px;
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fg) 6%, transparent);
+  border-radius: 5px;
+  margin-top: 4px;
+  position: relative;
+  overflow: hidden;
+}
+.agent-ctx-bar {
+  height: 100%;
+  background: linear-gradient(90deg, #3db89f, #7af0d2);
+  border-radius: 4px;
+  box-shadow: 0 0 6px rgba(78, 201, 176, 0.5), inset 0 1px 0 color-mix(in srgb, var(--fg) 25%, transparent);
+  transition: width 0.2s ease;
+}
+.agent-ctx-bar.warn   {
+  background: linear-gradient(90deg, #d9b85a, #f5dd8a);
+  box-shadow: 0 0 6px rgba(226, 200, 109, 0.5), inset 0 1px 0 color-mix(in srgb, var(--fg) 25%, transparent);
+}
+.agent-ctx-bar.danger {
+  background: linear-gradient(90deg, #d45563, #ff97a0);
+  box-shadow: 0 0 8px rgba(224, 108, 117, 0.6), inset 0 1px 0 color-mix(in srgb, var(--fg) 25%, transparent);
+}
+
+/* Stale: shown after boot/restore for terminals the user hasn't typed in
+ * yet. The number + bar reflect the value that arrived from whichever
+ * source fired first (statusline marker or poller), which can race with a
+ * resumed session's old last-turn usage and mislead at a glance. Dim +
+ * washed-out palette flags "don't fully trust this until you interact";
+ * first keystroke clears the flag. */
+.agent-card-context.stale {
+  opacity: 0.45;
+}
+.agent-card-context.stale .agent-ctx-bar { filter: grayscale(0.6); }
+.agent-card-context.stale .agent-ctx-text { font-style: italic; }
+.agent-ctx-text {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 9px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: color-mix(in srgb, var(--fg) 85%, transparent);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+}
+.agent-ctx-size {
+  opacity: 0.75;
+  font-weight: 400;
+  margin-left: 2px;
+}
+.agent-ctx-size.warn  { color: var(--warning); opacity: 1; }
+.agent-ctx-size.danger { color: var(--danger); opacity: 1; }
+

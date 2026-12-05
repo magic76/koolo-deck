@@ -1,0 +1,699 @@
+// Memory handlers — replaces pty-server/handlers/memory.ts.
+//
+// remember: append entry to scope-routed file (role/private, shared/AGENTS.md,
+//   crew-shared, crew-role). Format: `- YYYY-MM-DD HH:MM by:<role> [category] content`
+// recall: read AGENTS.md + private role .md + crew shared/roles + auto-memory
+//   dir, apply keyword line filter, return joined sections.
+//
+// Scope routing (mirrors TS):
+//   role       → <privateCwd>/.claude/memory/<role>.md
+//   shared     → <sharedCwd>/AGENTS.md
+//   crew-shared → ~/.claude/crew/shared/<projectSlug>.md
+//   crew-role   → ~/.claude/crew/roles/<role>.md
+
+use std::fs;
+use std::io::Write;
+use std::path::PathBuf;
+
+use serde::Serialize;
+use serde_json::{json, Value};
+
+use crate::ws_hub::memory_search::search_auto_memory;
+use crate::ws_hub::session::SessionStore;
+
+fn home() -> PathBuf {
+    dirs::home_dir().unwrap_or_else(|| PathBuf::from("/tmp"))
+}
+
+fn expand_tilde(p: &str) -> PathBuf {
+    if let Some(rest) = p.strip_prefix("~/") {
+        home().join(rest)
+    } else if p == "~" {
+        home()
+    } else {
+        PathBuf::from(p)
+    }
+}
+
+fn project_slug(cwd: &str) -> String {
+    let base = std::path::Path::new(cwd)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("project");
+    base.to_string()
+}
+
+// Claude Code auto-memory slug: replace BOTH slashes AND dots with dashes.
+fn auto_mem_slug(cwd: &str) -> String {
+    cwd.replace(['/', '.'], "-")
+}
+
+fn read_or_empty(path: &PathBuf) -> String {
+    fs::read_to_string(path).unwrap_or_default()
+}
+
+fn now_date_time_minute() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let date = days_to_date_key((secs / 86400) as i64);
+    let minutes_of_day = (secs / 60) % (24 * 60);
+    format!(
+        "{date} {:02}:{:02}",
+        minutes_of_day / 60,
+        minutes_of_day % 60
+    )
+}
+
+fn days_to_date_key(days: i64) -> String {
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+fn record_hit(path: &PathBuf, role: &str) {
+    let hits_path = home().join(".crew-deck/memory-hits.json");
+    let mut root = fs::read_to_string(&hits_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
+    let key = path.display().to_string();
+    let now = format!("{}:00.000Z", now_date_time_minute().replace(' ', "T"));
+    let entry = root
+        .entry(key)
+        .or_insert_with(|| json!({ "hits": 0, "lastHit": now, "roles": [] }));
+    let hits = entry.get("hits").and_then(Value::as_u64).unwrap_or(0) + 1;
+    let mut roles = entry
+        .get("roles")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if !roles.iter().any(|value| value.as_str() == Some(role)) {
+        roles.push(json!(role));
+    }
+    *entry = json!({ "hits": hits, "lastHit": now, "roles": roles });
+    if let Some(parent) = hits_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(hits_path, Value::Object(root).to_string());
+}
+
+fn filter_keyword(text: &str, keyword: &str) -> String {
+    if keyword.is_empty() {
+        return text.to_string();
+    }
+    let kw = keyword.to_lowercase();
+    text.lines()
+        .filter(|line| line.to_lowercase().contains(&kw))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn header_for(scope: &str, role: &str, slug: &str) -> String {
+    match scope {
+        "shared" => "# Project memory (shared)\n\nAppended automatically via the `remember` MCP tool. Edit manually to curate.\n\n".into(),
+        "role" => format!("# {role} memory\n\nAppended automatically via the `remember` MCP tool by the {role} agent. Survives across sessions.\n\n"),
+        "crew-shared" => format!("# {slug} — cross-project shared memory\n\nDecisions, conventions, and gotchas from the {slug} project. Loaded by every agent's `recall()` so this knowledge carries across projects.\n\n"),
+        _ => format!("# {role} — Crew cross-project role memory\n\nThis role's own accumulated know-how across every project it works on. Loaded whenever {role} calls `recall()`, regardless of cwd.\n\n"),
+    }
+}
+
+pub async fn handle(
+    type_: &str,
+    params: &Value,
+    caller_session: &str,
+    store: &SessionStore,
+) -> Result<Value, String> {
+    if type_ == "memory_audit" {
+        return handle_memory_audit().await;
+    }
+
+    let caller_role = resolve_caller_role(caller_session, store).await?;
+    if caller_role.is_empty() {
+        return Err("caller has no role assigned — set a role first".into());
+    }
+
+    if type_ == "remember" {
+        handle_remember(params, &caller_role, caller_session, store).await
+    } else if type_ == "recall" {
+        handle_recall(params, &caller_role, caller_session, store).await
+    } else {
+        Err(format!("memory: unknown type {type_}"))
+    }
+}
+
+async fn resolve_caller_role(caller_session: &str, store: &SessionStore) -> Result<String, String> {
+    if caller_session.is_empty() {
+        return Ok(String::new());
+    }
+    let rec = store.find(caller_session).await;
+    Ok(match rec {
+        Some(r) => r.role.lock().await.clone(),
+        None => String::new(),
+    })
+}
+
+async fn handle_remember(
+    params: &Value,
+    caller_role: &str,
+    caller_session: &str,
+    store: &SessionStore,
+) -> Result<Value, String> {
+    let content = params
+        .get("content")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    if content.is_empty() {
+        return Err("content is required".into());
+    }
+    let category = params
+        .get("category")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    let raw_scope = params
+        .get("scope")
+        .and_then(|v| v.as_str())
+        .unwrap_or("role");
+    let scope = match raw_scope {
+        "shared" => "shared",
+        "crew-shared" => "crew-shared",
+        "crew-role" => "crew-role",
+        _ => "role",
+    };
+
+    let (private_cwd, shared_cwd) = resolve_cwds(caller_session, store).await;
+    let crew_shared_dir = home().join(".claude/crew/shared");
+    let crew_roles_dir = home().join(".claude/crew/roles");
+    let crew_shared_slug = project_slug(&shared_cwd.display().to_string());
+
+    let file = match scope {
+        "shared" => PathBuf::from(&shared_cwd).join("AGENTS.md"),
+        "role" => PathBuf::from(&private_cwd)
+            .join(".claude/memory")
+            .join(format!("{caller_role}.md")),
+        "crew-shared" => crew_shared_dir.join(format!("{crew_shared_slug}.md")),
+        _ => crew_roles_dir.join(format!("{caller_role}.md")),
+    };
+
+    if let Some(parent) = file.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if !file.exists() {
+        let header = header_for(scope, caller_role, &crew_shared_slug);
+        fs::write(&file, header).map_err(|e| format!("failed to write memory: {e}"))?;
+    }
+
+    let tag = if category.is_empty() {
+        String::new()
+    } else {
+        format!("[{category}] ")
+    };
+    let ts = now_date_time_minute();
+    let by_tag = format!("by:{caller_role} ");
+    let entry = format!("- {ts} {by_tag}{tag}{content}\n");
+
+    let mut f = fs::OpenOptions::new()
+        .append(true)
+        .open(&file)
+        .map_err(|e| format!("failed to open memory: {e}"))?;
+    f.write_all(entry.as_bytes())
+        .map_err(|e| format!("failed to write memory: {e}"))?;
+
+    Ok(
+        json!({ "ok": true, "file": file.display().to_string(), "scope": scope, "role": caller_role }),
+    )
+}
+
+async fn handle_recall(
+    params: &Value,
+    caller_role: &str,
+    caller_session: &str,
+    store: &SessionStore,
+) -> Result<Value, String> {
+    let keyword = params
+        .get("keyword")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+    let query = params
+        .get("query")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let top_k = params
+        .get("topK")
+        .and_then(Value::as_u64)
+        .unwrap_or(5)
+        .clamp(1, 20) as usize;
+    let (private_cwd, shared_cwd) = resolve_cwds(caller_session, store).await;
+
+    let mut sections: Vec<String> = Vec::new();
+
+    // Handover note
+    let handover_path = home()
+        .join(".crew-deck/handover")
+        .join(format!("{caller_role}.md"));
+    let handover = read_or_empty(&handover_path);
+    if !handover.is_empty() {
+        record_hit(&handover_path, caller_role);
+        sections.push(format!(
+            "=== HANDOVER from previous session (read then delete {} when absorbed) ===\n{}",
+            handover_path.display(),
+            filter_keyword(&handover, &keyword)
+        ));
+    }
+
+    // AGENTS.md (shared)
+    let shared_path = PathBuf::from(&shared_cwd).join("AGENTS.md");
+    let shared = read_or_empty(&shared_path);
+    if !shared.is_empty() {
+        record_hit(&shared_path, caller_role);
+        sections.push(format!(
+            "=== AGENTS.md (shared) ===\n{}",
+            filter_keyword(&shared, &keyword)
+        ));
+    }
+
+    // Private role memory
+    let priv_path = PathBuf::from(&private_cwd)
+        .join(".claude/memory")
+        .join(format!("{caller_role}.md"));
+    let priv_mem = read_or_empty(&priv_path);
+    if !priv_mem.is_empty() {
+        record_hit(&priv_path, caller_role);
+        sections.push(format!(
+            "=== .claude/memory/{caller_role}.md (private) ===\n{}",
+            filter_keyword(&priv_mem, &keyword)
+        ));
+    }
+
+    // Crew shared
+    let crew_shared_dir = home().join(".claude/crew/shared");
+    if crew_shared_dir.is_dir() {
+        if let Ok(entries) = fs::read_dir(&crew_shared_dir) {
+            let mut names: Vec<_> = entries
+                .filter_map(|e| e.ok())
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|n| n.ends_with(".md"))
+                .collect();
+            names.sort();
+            for name in names {
+                let fp = crew_shared_dir.join(&name);
+                let body = read_or_empty(&fp);
+                if !body.is_empty() {
+                    record_hit(&fp, caller_role);
+                    sections.push(format!(
+                        "=== ~/.claude/crew/shared/{name} (crew cross-project shared) ===\n{}",
+                        filter_keyword(&body, &keyword)
+                    ));
+                }
+            }
+        }
+    }
+
+    // Crew role
+    let crew_role_path = home()
+        .join(".claude/crew/roles")
+        .join(format!("{caller_role}.md"));
+    let crew_role = read_or_empty(&crew_role_path);
+    if !crew_role.is_empty() {
+        record_hit(&crew_role_path, caller_role);
+        sections.push(format!(
+            "=== ~/.claude/crew/roles/{caller_role}.md (crew cross-project role) ===\n{}",
+            filter_keyword(&crew_role, &keyword)
+        ));
+    }
+
+    // Auto-memory dir (Claude Code's own memory)
+    let slug = auto_mem_slug(&private_cwd.display().to_string());
+    let auto_mem_dir = home().join(".claude/projects").join(&slug).join("memory");
+    let mut search_meta = Value::Null;
+    if auto_mem_dir.is_dir() {
+        let chosen_names = if query.is_empty() {
+            let mut names = fs::read_dir(&auto_mem_dir)
+                .ok()
+                .into_iter()
+                .flat_map(|entries| entries.filter_map(|e| e.ok()))
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|name| name.ends_with(".md") && name != "MEMORY.md")
+                .collect::<Vec<_>>();
+            names.sort();
+            search_meta = json!({ "query": "", "topK": top_k, "matchedCount": names.len(), "matchedFiles": [], "fallback": "no-query" });
+            names
+        } else {
+            let hits = search_auto_memory(&auto_mem_dir, &query, top_k);
+            let mut names = hits
+                .iter()
+                .map(|hit| hit.entry.file.clone())
+                .collect::<Vec<_>>();
+            let own = format!("{caller_role}.md");
+            if auto_mem_dir.join(&own).exists() && !names.iter().any(|name| name == &own) {
+                names.push(own);
+            }
+            search_meta = json!({
+                "query": query,
+                "topK": top_k,
+                "matchedCount": hits.len(),
+                "matchedFiles": hits.iter().map(|hit| json!({ "file": hit.entry.file, "score": (hit.score * 1000.0).round() / 1000.0 })).collect::<Vec<_>>(),
+                "fallback": if hits.is_empty() { json!("no-matches") } else { Value::Null },
+            });
+            names
+        };
+        for name in chosen_names {
+            let fp = auto_mem_dir.join(&name);
+            let body = read_or_empty(&fp);
+            if body.is_empty() {
+                continue;
+            }
+            record_hit(&fp, caller_role);
+            let is_own = name == format!("{caller_role}.md");
+            let label = if is_own {
+                format!("auto-memory {name} (private to {caller_role})")
+            } else {
+                format!("auto-memory {name} (project-shared in {slug})")
+            };
+            sections.push(format!(
+                "=== {label} ===\n{}",
+                filter_keyword(&body, &keyword)
+            ));
+        }
+    }
+
+    let body = if sections.is_empty() {
+        "(no memory yet for this role.\n\nFirst-run tip: document your OWN expertise so peers can discover it via get_peers(). Example:\n  remember({ content: \"Specialty: <what I'm good at, key facts, current focus>\", category: \"fact\" })\nThen save decisions / gotchas / patterns as you work.)".into()
+    } else {
+        sections.join("\n\n")
+    };
+
+    Ok(json!({
+        "role": caller_role,
+        "cwd": private_cwd.display().to_string(),
+        "keyword": if keyword.is_empty() { Value::Null } else { json!(keyword) },
+        "query": if query.is_empty() { Value::Null } else { json!(query) },
+        "content": body,
+        "search": search_meta,
+    }))
+}
+
+async fn resolve_cwds(caller_session: &str, store: &SessionStore) -> (PathBuf, PathBuf) {
+    let home_dir = home();
+    let cwd = match store.find(caller_session).await {
+        Some(rec) => {
+            let raw = rec.cwd.lock().await.clone();
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                home_dir.clone()
+            } else {
+                expand_tilde(trimmed)
+            }
+        }
+        None => home_dir.clone(),
+    };
+    (cwd.clone(), cwd)
+}
+
+#[derive(Clone)]
+struct HitInfo {
+    hits: u64,
+    roles: Vec<String>,
+}
+
+#[derive(Clone)]
+struct AuditEntry {
+    path: String,
+    project: String,
+    size_bytes: u64,
+    age_days: i64,
+    hits: u64,
+    hit_roles: Vec<String>,
+    content_hash: String,
+}
+
+#[derive(Serialize)]
+struct NeverHitEntry {
+    path: String,
+    project: String,
+    #[serde(rename = "ageDays")]
+    age_days: i64,
+    size: u64,
+}
+
+#[derive(Serialize)]
+struct DuplicateGroup {
+    hash: String,
+    files: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct TopHitEntry {
+    path: String,
+    hits: u64,
+    roles: Vec<String>,
+}
+
+fn load_hits() -> std::collections::HashMap<String, HitInfo> {
+    let path = home().join(".crew-deck/memory-hits.json");
+    let raw = match fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(_) => return std::collections::HashMap::new(),
+    };
+    let parsed: Value = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(_) => return std::collections::HashMap::new(),
+    };
+    let mut hits = std::collections::HashMap::new();
+    let Some(obj) = parsed.as_object() else {
+        return hits;
+    };
+    for (path, value) in obj {
+        if let Some(hit_count) = value.as_u64() {
+            hits.insert(
+                path.clone(),
+                HitInfo {
+                    hits: hit_count,
+                    roles: Vec::new(),
+                },
+            );
+            continue;
+        }
+        let Some(record) = value.as_object() else {
+            continue;
+        };
+        let roles = record
+            .get("roles")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|role| role.as_str().map(String::from))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        hits.insert(
+            path.clone(),
+            HitInfo {
+                hits: record.get("hits").and_then(|v| v.as_u64()).unwrap_or(0),
+                roles,
+            },
+        );
+    }
+    hits
+}
+
+fn scan_audit_file(
+    entries: &mut Vec<AuditEntry>,
+    fp: PathBuf,
+    project: &str,
+    _scope: &str,
+    hits: &std::collections::HashMap<String, HitInfo>,
+    now: std::time::SystemTime,
+) {
+    let metadata = match fs::metadata(&fp) {
+        Ok(m) if m.is_file() => m,
+        Ok(_) | Err(_) => return,
+    };
+    let content = match fs::read(&fp) {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    let modified = metadata.modified().unwrap_or(std::time::UNIX_EPOCH);
+    let age_days = match now.duration_since(modified) {
+        Ok(duration) => (duration.as_millis() / 86_400_000) as i64,
+        Err(err) => -((err.duration().as_millis() / 86_400_000) as i64),
+    };
+    let digest = format!("{:x}", md5::compute(&content));
+    let path = fp.display().to_string();
+    let hit = hits.get(&path);
+    entries.push(AuditEntry {
+        path,
+        project: project.to_string(),
+        size_bytes: metadata.len(),
+        age_days,
+        hits: hit.map(|info| info.hits).unwrap_or(0),
+        hit_roles: hit.map(|info| info.roles.clone()).unwrap_or_default(),
+        content_hash: digest.chars().take(12).collect(),
+    });
+}
+
+async fn handle_memory_audit() -> Result<Value, String> {
+    let home_dir = home();
+    let projects_dir = home_dir.join(".claude/projects");
+    let crew_shared_dir = home_dir.join(".claude/crew/shared");
+    let crew_roles_dir = home_dir.join(".claude/crew/roles");
+    let hits = load_hits();
+    let now = std::time::SystemTime::now();
+
+    let mut entries: Vec<AuditEntry> = Vec::new();
+
+    if let Ok(projects) = fs::read_dir(&projects_dir) {
+        for project in projects.flatten() {
+            let slug = project.file_name().to_string_lossy().to_string();
+            let mem_dir = project.path().join("memory");
+            let Ok(files) = fs::read_dir(mem_dir) else {
+                continue;
+            };
+            for file in files.flatten() {
+                let name = file.file_name().to_string_lossy().to_string();
+                if !name.ends_with(".md") || name == "MEMORY.md" {
+                    continue;
+                }
+                scan_audit_file(&mut entries, file.path(), &slug, "auto-memory", &hits, now);
+            }
+        }
+    }
+
+    if let Ok(files) = fs::read_dir(&crew_shared_dir) {
+        for file in files.flatten() {
+            let name = file.file_name().to_string_lossy().to_string();
+            if name.ends_with(".md") {
+                scan_audit_file(
+                    &mut entries,
+                    file.path(),
+                    "crew-shared",
+                    "crew-shared",
+                    &hits,
+                    now,
+                );
+            }
+        }
+    }
+
+    if let Ok(files) = fs::read_dir(&crew_roles_dir) {
+        for file in files.flatten() {
+            let name = file.file_name().to_string_lossy().to_string();
+            if name.ends_with(".md") {
+                scan_audit_file(
+                    &mut entries,
+                    file.path(),
+                    "crew-roles",
+                    "crew-role",
+                    &hits,
+                    now,
+                );
+            }
+        }
+    }
+
+    let total_files = entries.len();
+    let total_bytes: u64 = entries.iter().map(|entry| entry.size_bytes).sum();
+    let never_hit: Vec<NeverHitEntry> = entries
+        .iter()
+        .filter(|entry| entry.hits == 0)
+        .map(|entry| NeverHitEntry {
+            path: entry.path.clone(),
+            project: entry.project.clone(),
+            age_days: entry.age_days,
+            size: entry.size_bytes,
+        })
+        .collect();
+    let stale_count = entries.iter().filter(|entry| entry.age_days > 30).count();
+
+    let mut hash_groups: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+    for entry in &entries {
+        hash_groups
+            .entry(entry.content_hash.clone())
+            .or_default()
+            .push(entry.path.clone());
+    }
+    let duplicates: Vec<DuplicateGroup> = hash_groups
+        .into_iter()
+        .filter(|(_, files)| files.len() > 1)
+        .map(|(hash, files)| DuplicateGroup { hash, files })
+        .collect();
+
+    let mut by_project: serde_json::Map<String, Value> = serde_json::Map::new();
+    for entry in &entries {
+        let existing = by_project
+            .get(&entry.project)
+            .cloned()
+            .unwrap_or_else(|| json!({ "count": 0, "bytes": 0 }));
+        let count = existing.get("count").and_then(|v| v.as_u64()).unwrap_or(0) + 1;
+        let bytes = existing.get("bytes").and_then(|v| v.as_u64()).unwrap_or(0) + entry.size_bytes;
+        by_project.insert(
+            entry.project.clone(),
+            json!({ "count": count, "bytes": bytes }),
+        );
+    }
+
+    let mut age_buckets = json!({ "<7d": 0, "7-30d": 0, "30-90d": 0, ">90d": 0 });
+    for entry in &entries {
+        let key = if entry.age_days < 7 {
+            "<7d"
+        } else if entry.age_days < 30 {
+            "7-30d"
+        } else if entry.age_days < 90 {
+            "30-90d"
+        } else {
+            ">90d"
+        };
+        let current = age_buckets.get(key).and_then(|v| v.as_u64()).unwrap_or(0);
+        age_buckets[key] = json!(current + 1);
+    }
+
+    let mut top_entries: Vec<AuditEntry> = entries
+        .iter()
+        .filter(|entry| entry.hits > 0)
+        .cloned()
+        .collect();
+    top_entries.sort_by(|left, right| right.hits.cmp(&left.hits));
+    let top_hit: Vec<TopHitEntry> = top_entries
+        .into_iter()
+        .take(10)
+        .map(|entry| TopHitEntry {
+            path: entry.path,
+            hits: entry.hits,
+            roles: entry.hit_roles,
+        })
+        .collect();
+
+    Ok(json!({
+        "summary": {
+            "totalFiles": total_files,
+            "totalBytes": total_bytes,
+            "totalKB": (total_bytes as f64 / 1024.0).round() as u64,
+            "neverHitCount": never_hit.len(),
+            "neverHitPct": if total_files == 0 { 0 } else { ((never_hit.len() as f64 / total_files as f64) * 100.0).round() as u64 },
+            "staleCount": stale_count,
+            "duplicateGroups": duplicates.len(),
+        },
+        "byProject": Value::Object(by_project),
+        "ageBuckets": age_buckets,
+        "neverHit": never_hit,
+        "duplicates": duplicates,
+        "topHit": top_hit,
+    }))
+}

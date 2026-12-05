@@ -1,0 +1,27 @@
+{
+  "name": "crew-deck-app-renderer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit && svelte-check --tsconfig ./tsconfig.json"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^5.1.1",
+    "@types/chrome": "^0.0.287",
+    "@xterm/addon-unicode11": "0.10.0-beta.291",
+    "svelte": "^5.55.5",
+    "svelte-check": "^4.4.8",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "0.12.0-beta.291",
+    "@xterm/addon-search": "0.17.0-beta.291",
+    "@xterm/addon-webgl": "0.20.0-beta.290",
+    "@xterm/xterm": "6.1.0-beta.291",
+    "echarts": "^6.1.0"
+  }
+}

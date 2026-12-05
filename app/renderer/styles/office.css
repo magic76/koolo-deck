@@ -1,0 +1,408 @@
+/* ========== Office Observation (floating top-right, non-blocking) ========== */
+#office-modal.hidden {
+    display: none;
+}
+/* No backdrop — office floats as a side-widget that doesn't block main UI. */
+#office-backdrop {
+    display: none;
+}
+
+#office-panel {
+    position: fixed;
+    top: 48px;
+    right: 10px;
+    background: var(--bg-elev-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    z-index: 250;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+    overflow: hidden;
+    /* Room is 300×240 at zoom 1.2 → 360×288 visual. Plus 10px margin each
+     side and 2px border = 384px. Round up for breathing room. */
+    width: 388px;
+}
+#office-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    background: var(--bg-elev-2);
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--fg);
+    cursor: grab;
+    user-select: none;
+}
+#office-header.dragging {
+    cursor: grabbing;
+}
+#office-header button {
+    background: none;
+    border: none;
+    color: var(--fg-muted);
+    font-size: 18px;
+    cursor: pointer;
+}
+#office-header button:hover {
+    color: var(--fg);
+}
+
+/* Room tabs — one per Team (plus "All" and optional "Others"). Appears
+ * between the header and the room when there's more than one room. */
+#office-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 4px 6px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-elev-1);
+    max-width: 100%;
+}
+.office-tab {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--fg-muted);
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.office-tab:hover {
+    border-color: var(--accent);
+    color: var(--fg);
+}
+.office-tab.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--fg);
+}
+
+/* The room itself: 300×240 (slightly smaller for the floating panel). */
+#office-room {
+    position: relative;
+    width: 300px;
+    height: 240px;
+    margin: 10px auto;
+    background: transparent;
+    overflow: hidden;
+    border-radius: 6px;
+    image-rendering: pixelated;
+    zoom: 1.2;
+}
+
+/* Wooden wall (top strip): repeats the Sprout Lands wall tile. A decorative
+   window sits in the top-center; agents can walk in front of it. */
+#office-wall {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 60px;
+    background-image: url("../assets/scene/office-wall-tile.png");
+    background-repeat: repeat;
+    background-size: 32px 32px; /* 2x upscale so pixel grain matches sprite scale */
+    image-rendering: pixelated;
+    border-bottom: 2px solid #3a2618;
+}
+
+/* Decorative window on the back wall */
+#office-window {
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 48px;
+    height: 48px;
+    background-image: url("../assets/scene/office-window.png");
+    background-repeat: no-repeat;
+    background-size: 96px 96px;
+    image-rendering: pixelated;
+    pointer-events: none;
+    z-index: 1;
+}
+
+/* Wooden floor: thin plank stripes */
+#office-floor {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 60px;
+    bottom: 0;
+    background:
+        linear-gradient(
+            to right,
+            rgba(255, 255, 255, 0.03) 0px,
+            rgba(255, 255, 255, 0.03) 1px,
+            transparent 1px,
+            transparent 20px
+        ),
+        repeating-linear-gradient(
+            to bottom,
+            #6b4a2a 0px,
+            #6b4a2a 18px,
+            #5a3e24 18px,
+            #5a3e24 19px,
+            #6b4a2a 19px,
+            #6b4a2a 36px,
+            #543821 36px,
+            #543821 37px
+        );
+}
+
+#office-agents {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 5; /* above wall/window/clock/decorations */
+}
+
+/* Clock on the wall — shows real time, updates every minute */
+#office-clock {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 2px 8px;
+    background: #3a5050;
+    border: 1px solid #1a2222;
+    border-radius: 10px;
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 10px;
+    color: #9cd3c4;
+    letter-spacing: 1px;
+    z-index: 2;
+}
+
+/* Coffee machine — wall-mounted top-left, above leader row. Agents walk to
+   the lane below it to grab coffee without overlapping any character slot. */
+#office-coffee {
+    position: absolute;
+    left: 4px;
+    top: 20px; /* sits on the wall */
+    width: 22px;
+    height: 30px;
+    font-size: 18px;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 3;
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
+    pointer-events: none;
+}
+
+/* Decorative sunflower — stands on the floor on the right side, tall stem
+   reaches up to the wall. Replaces the old 🪴 emoji. */
+#office-plant {
+    position: absolute;
+    right: 6px;
+    top: 18px; /* stem starts in the wall area */
+    width: 16px;
+    height: 48px;
+    background-image: url("../assets/scene/office-plant.png");
+    background-repeat: no-repeat;
+    background-size: 16px 48px; /* 1x — match sprite native so full flower shows */
+    image-rendering: pixelated;
+    z-index: 3;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+    pointer-events: none;
+}
+
+/* Berry bushes — green pair against the left wall, balancing the right-side
+   sunflower. Sprite is 32x16 native (two round bushes), displayed 1x. */
+#office-bush {
+    position: absolute;
+    left: 8px;
+    top: 78px; /* on the floor just below coffee lane */
+    width: 32px;
+    height: 16px;
+    background-image: url("../assets/scene/office-bush.png");
+    background-repeat: no-repeat;
+    background-size: 32px 16px;
+    image-rendering: pixelated;
+    z-index: 3;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+    pointer-events: none;
+}
+
+/* Chest in the opposite corner (file cabinet metaphor). 16x16 upscaled to 24x24. */
+#office-chest {
+    position: absolute;
+    left: 4px;
+    bottom: 4px;
+    width: 24px;
+    height: 24px;
+    background-image: url("../assets/scene/office-chest.png");
+    background-repeat: no-repeat;
+    background-size: 24px 24px;
+    image-rendering: pixelated;
+    z-index: 3;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+    pointer-events: none;
+}
+
+/* Desks: small flat-top rectangles beneath agents */
+.office-desk {
+    position: absolute;
+    background: linear-gradient(to bottom, #8a5a2a 0%, #6a4220 100%);
+    border-top: 2px solid #a37a4a;
+    border-radius: 2px 2px 0 0;
+    box-shadow:
+        0 2px 0 #3e2810 inset,
+        0 3px 6px rgba(0, 0, 0, 0.35);
+    pointer-events: none;
+}
+
+/* Agent wrapper */
+.office-agent {
+    position: absolute;
+    width: 32px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    cursor: pointer;
+    pointer-events: auto;
+    transition: filter 0.15s;
+}
+.office-agent:hover {
+    filter: brightness(1.25);
+}
+.office-agent.active::before {
+    content: "";
+    position: absolute;
+    top: -3px;
+    left: -3px;
+    right: -3px;
+    bottom: -3px;
+    border: 1.5px solid var(--success);
+    border-radius: 4px;
+    pointer-events: none;
+}
+
+/* Sprite inside office — agents always stand. When idle they do a slow
+   in-place walk cycle on row 0 (standing) instead of the cross-legged sit
+   on row 1. Working/thinking keep the shared brisker walk cycles. */
+.office-sprite.idle {
+    animation: avatar-walk 2.4s steps(6) infinite;
+    filter: brightness(0.92);
+}
+
+.office-agent-label {
+    font-size: 9px;
+    color: var(--fg);
+    text-shadow:
+        1px 1px 0 var(--bg),
+        -1px 1px 0 var(--bg),
+        1px -1px 0 var(--bg),
+        -1px -1px 0 var(--bg);
+    margin-top: -2px;
+    font-weight: 600;
+    white-space: nowrap;
+    text-align: center;
+}
+
+/* Thought bubble over an agent in the office */
+.office-thought {
+    position: absolute;
+    top: -8px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 14px;
+    pointer-events: none;
+    animation: office-thought-float 2.2s ease-out forwards;
+    z-index: 40;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+}
+@keyframes office-thought-float {
+    0% {
+        transform: translate(-50%, 4px) scale(0);
+        opacity: 0;
+    }
+    15% {
+        transform: translate(-50%, -4px) scale(1.15);
+        opacity: 1;
+    }
+    85% {
+        transform: translate(-50%, -8px) scale(1);
+        opacity: 1;
+    }
+    100% {
+        transform: translate(-50%, -14px) scale(0.9);
+        opacity: 0;
+    }
+}
+
+/* In-room traveler clone */
+.office-traveler {
+    position: absolute !important;
+    z-index: 50;
+    transition: transform 1.1s cubic-bezier(0.4, 0, 0.3, 1);
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
+    will-change: transform;
+    pointer-events: none;
+}
+.office-traveler-bubble {
+    position: absolute !important;
+    z-index: 51;
+    transition: transform 1.1s cubic-bezier(0.4, 0, 0.3, 1);
+    pointer-events: none;
+    animation: traveler-bubble-fade 2.4s ease-out forwards;
+}
+/* When the bubble carries a summary (not just "→") it needs to look
+ * like a speech balloon — wider, framed, readable. The fallback arrow
+ * stays unframed so it reads as a pure directional cue. */
+.office-traveler-bubble.has-summary {
+    max-width: 200px;
+    padding: 3px 8px;
+    border-radius: 10px;
+    background: rgba(30, 30, 30, 0.88);
+    color: var(--fg);
+    font-size: 10px;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+    border: 1px solid var(--border);
+}
+
+/* Discussion bubble — stays visible during the whole discussion window,
+   so no auto-fade keyframe. JS controls opacity + position manually. */
+.office-discussion-bubble {
+    position: absolute !important;
+    z-index: 51;
+    pointer-events: none;
+    font-size: 14px;
+    transition: opacity 0.35s linear;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
+}
+
+/* Custom title / nickname — floats above the sprite's head as a "crown"
+ * label. Absolute-positioned so it doesn't push the sprite down; the
+ * parent .office-agent is relatively positioned already. Italic + lower
+ * font so it reads as flavour text and doesn't compete with the role
+ * nameplate. Pointer-events none so clicks fall through to the sprite. */
+.office-agent-title {
+    position: absolute;
+    bottom: calc(100% - 6px); /* sits just above the sprite's top edge */
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 8px;
+    line-height: 1.1;
+    color: #ffd8a8;
+    font-style: italic;
+    text-shadow:
+        1px 1px 0 var(--bg),
+        -1px 1px 0 var(--bg),
+        1px -1px 0 var(--bg),
+        -1px -1px 0 var(--bg);
+    max-width: 80px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
+    pointer-events: none;
+    z-index: 6;
+}

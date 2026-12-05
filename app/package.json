@@ -1,0 +1,22 @@
+{
+  "name": "crew-deck-app",
+  "version": "0.9.64",
+  "description": "Crew Deck — multi-agent AI terminal workspace (Tauri app)",
+  "private": true,
+  "scripts": {
+    "build:app-ui": "cd renderer && npm run build",
+    "dev:app-ui": "cd renderer && npx vite --port 5173 --strictPort",
+    "build:extension": "cd ../extension && npm run build",
+    "build": "npm run build:app-ui && npm run build:extension"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.287",
+    "@types/node": "^20.0.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^5.7.0"
+  },
+  "dependencies": {
+    "@xterm/addon-serialize": "^0.14.0",
+    "ws": "^8.20.1"
+  }
+}

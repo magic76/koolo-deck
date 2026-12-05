@@ -1,0 +1,132 @@
+/* Hover UIUX layer — reusable hover tokens + utility classes.
+ *
+ * Isolated from base.css so this can land without touching shared wiring.
+ * All --hover-* tokens are defined here (dark in :root, light in
+ * :root[data-theme="light]) matching base.css's theme selector scheme.
+ *
+ * Design rules (conservative, per handoff):
+ * - No new tooltips, no layout shifts, no raw redesign.
+ * - Tokens mirror the most common hover declarations already in
+ *   agent-sidebar.css / settings.css / roles.css, so adopting sites can
+ *   swap hardcoded values for these vars without visual change.
+ * - --hover-transition matches the 0.15s speed used across the codebase
+ *   (see base.css transitions: `transition: border-color 0.15s` etc).
+ *
+ * Adopt later by grepping `:hover` blocks in the shared CSS and replacing
+ * literal `var(--bg-elev-2)` / `var(--accent-soft)` / `opacity: 0.85` with
+ * the --hover-* vars. This file is self-contained; removing it (and the
+ * one @import line in sidepanel.css) reverts cleanly.
+ */
+
+:root {
+  /* Hover backgrounds — dim tiers. */
+  --hover-bg: var(--bg-elev-2);              /* most common hover bg (9 uses) */
+  --hover-bg-strong: color-mix(in srgb, var(--fg) 4%, transparent); /* denser */
+  --hover-bg-accent: var(--accent-soft);      /* accent-tinted hover (5 uses) */
+  --hover-bg-active: color-mix(in srgb, var(--accent) 16%, transparent);
+
+  /* Hover foregrounds. */
+  --hover-fg: var(--fg);                       /* brighten to full fg (3 uses) */
+  --hover-fg-muted: var(--fg-muted);
+  --hover-fg-danger: var(--danger);            /* destructive hover (5 uses) */
+  --hover-fg-accent: var(--accent);            /* accent link hover */
+
+  /* Hover borders. */
+  --hover-border: color-mix(in srgb, var(--fg) 14%, transparent);
+  --hover-border-accent: color-mix(in srgb, var(--accent) 40%, transparent);
+
+  /* Hover opacity for icon-only controls (subtle dim, no color swap). */
+  --hover-opacity: 0.85;
+  --hover-opacity-pressed: 0.7;
+
+  /* Transition speed — matches base.css convention (0.15s). */
+  --hover-transition: 0.15s ease;
+}
+
+:root[data-theme='light'] {
+  /* Light theme: --bg-elev-2 is lighter, so hover-bg needs more contrast.
+   * color-mix over --fg gives a darker tint (foreground is dark in light
+   * theme), which reads as "slightly darker" — the light-mode hover cue. */
+  --hover-bg: color-mix(in srgb, var(--fg) 6%, transparent);
+  --hover-bg-strong: color-mix(in srgb, var(--fg) 10%, transparent);
+  --hover-bg-accent: var(--accent-soft);
+  --hover-bg-active: color-mix(in srgb, var(--accent) 18%, transparent);
+
+  --hover-fg: var(--fg);
+  --hover-fg-muted: var(--fg-muted);
+  --hover-fg-danger: var(--danger);
+  --hover-fg-accent: var(--accent);
+
+  --hover-border: color-mix(in srgb, var(--fg) 16%, transparent);
+  --hover-border-accent: color-mix(in srgb, var(--accent) 45%, transparent);
+
+  --hover-opacity: 0.85;
+  --hover-opacity-pressed: 0.7;
+
+  --hover-transition: 0.15s ease;
+}
+
+/* Utility classes — opt-in hover affordances for new components only.
+ * Existing components keep their inline :hover rules until adopted.
+ * These do NOT add tooltips or change layout; they only swap bg/fg/border
+ * or dim opacity, so behavior stays conservative. */
+
+/* Default surface hover: row/card that brightens its background on hover. */
+.hover-surface {
+  transition: background var(--hover-transition), border-color var(--hover-transition);
+}
+.hover-surface:hover {
+  background: var(--hover-bg);
+  border-color: var(--hover-border);
+}
+
+/* Stronger surface hover for primary interactive rows. */
+.hover-surface-strong:hover {
+  background: var(--hover-bg-strong);
+}
+
+/* Accent-tinted hover for selectable items (model options, list items). */
+.hover-accent {
+  transition: background var(--hover-transition), color var(--hover-transition);
+}
+.hover-accent:hover {
+  background: var(--hover-bg-accent);
+  color: var(--hover-fg-accent);
+}
+
+/* Icon-only control — dims on hover instead of swapping colors. */
+.hover-dim {
+  transition: opacity var(--hover-transition);
+}
+.hover-dim:hover {
+  opacity: var(--hover-opacity);
+}
+.hover-dim:active {
+  opacity: var(--hover-opacity-pressed);
+}
+
+/* Destructive control — danger fg on hover. */
+.hover-danger {
+  transition: color var(--hover-transition), background var(--hover-transition);
+}
+.hover-danger:hover {
+  color: var(--hover-fg-danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+/* Link-style hover — underline + accent, no bg change. */
+.hover-link {
+  transition: color var(--hover-transition);
+}
+.hover-link:hover {
+  color: var(--hover-fg-accent);
+  text-decoration: underline;
+}
+
+/* Focus-visible parity — keyboard users get the same hover cue.
+ * Browsers that don't support :focus-visible skip this harmlessly. */
+.hover-surface:focus-visible,
+.hover-accent:focus-visible {
+  outline: 2px solid var(--hover-border-accent);
+  outline-offset: -2px;
+}

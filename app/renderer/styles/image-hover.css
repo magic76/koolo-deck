@@ -1,0 +1,38 @@
+/* Floating preview for `[Image #N]` hover, rendered into document.body.
+ * See image-hover.ts. */
+.image-hover-overlay {
+  position: fixed;
+  z-index: 2147483000;              /* above xterm WebGL canvas */
+  max-width: 480px;
+  max-height: 400px;
+  padding: 6px;
+  background: rgba(28, 28, 30, 0.96);
+  border: 1px solid color-mix(in srgb, var(--fg) 15%, transparent);
+  border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  backdrop-filter: blur(8px);
+}
+
+.image-hover-img {
+  display: block;
+  max-width: 468px;
+  max-height: 360px;
+  width: auto;
+  height: auto;
+  border-radius: 4px;
+  background:
+    linear-gradient(45deg, var(--bg-elev-2) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--bg-elev-2) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--bg-elev-2) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--bg-elev-2) 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+}
+
+.image-hover-meta {
+  margin-top: 6px;
+  font: 11px/1.4 'SF Mono', Menlo, monospace;
+  color: var(--fg-muted);
+  text-align: center;
+}

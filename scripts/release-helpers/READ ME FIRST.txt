@@ -1,0 +1,64 @@
+CREW DECK — FIRST-RUN INSTRUCTIONS
+===================================
+
+If you just unzipped this and tried to open "Crew Deck.app" by
+double-clicking, you probably saw:
+
+  "Crew Deck" is damaged and can't be opened. You should move it to
+  the Trash.
+
+This is NOT actually damage. It's macOS Gatekeeper blocking any app
+that (a) was downloaded via a browser and (b) isn't signed with an
+Apple Developer certificate. Crew Deck is shipped unsigned because
+we haven't purchased a developer ID yet.
+
+There's nothing wrong with the app — you just need to clear the
+"quarantine" flag that the browser attached when it saved the zip.
+
+
+EASIEST FIX — double-click first-run.command
+---------------------------------------------
+
+In the same folder as this README, there's a file called
+"first-run.command". Double-click it. A Terminal window will open
+and it will:
+
+  1. Remove the quarantine flag from Crew Deck.app
+  2. Move it into /Applications (if it isn't already there)
+  3. Launch the app
+
+You only need to do this once per download. After that, Crew Deck
+opens normally like any other Mac app.
+
+If double-click does nothing, right-click on first-run.command →
+Open With → Terminal.app.
+
+
+MANUAL FIX — if you prefer the command line
+--------------------------------------------
+
+Open Terminal.app and run:
+
+    xattr -d com.apple.quarantine "/Applications/Crew Deck.app"
+    open "/Applications/Crew Deck.app"
+
+(Make sure Crew Deck.app is already in /Applications first — drag
+it there from the zip.)
+
+
+WHY NOT JUST SIGN THE APP?
+--------------------------
+
+We plan to eventually. Apple Developer membership is US$99/year plus
+CI config for code-signing. For now we ship unsigned and add 15
+seconds of setup friction. If it becomes a common support question,
+we'll prioritize signing.
+
+
+UPGRADING FROM A PREVIOUS VERSION
+---------------------------------
+
+Your existing role configs, memory, tasks, and Telegram settings live in
+~/.crew-deck/ and ~/.claude/crew/ — these are NOT inside the .app
+bundle, so upgrading is a drop-in replace. Just run first-run.command
+on the new version.

@@ -1,0 +1,38 @@
+{
+    "$schema": "https://schema.tauri.app/config/2",
+    "productName": "Crew Deck",
+    "version": "0.9.64",
+    "identifier": "com.crewdeck",
+    "build": {
+        "frontendDist": "../app/renderer/dist",
+        "beforeBuildCommand": {
+            "script": "npm --prefix app run build:app-ui",
+            "cwd": "../"
+        }
+    },
+    "app": {
+        "withGlobalTauri": true,
+        "macOSPrivateApi": true,
+        "windows": [],
+        "security": {
+            "csp": null
+        }
+    },
+    "bundle": {
+        "active": true,
+        "targets": ["app"],
+        "icon": [
+            "icons/32x32.png",
+            "icons/128x128.png",
+            "icons/128x128@2x.png",
+            "icons/icon.icns",
+            "icons/icon.ico"
+        ],
+        "resources": [
+            "../app/resources/crew-statusline.cjs"
+        ],
+        "externalBin": [
+            "binaries/mcp_proxy"
+        ]
+    }
+}

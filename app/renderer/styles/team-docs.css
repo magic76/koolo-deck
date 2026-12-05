@@ -1,0 +1,267 @@
+/* Team Docs view (main area) */
+#team-docs-view {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background: var(--bg);
+    color: var(--fg);
+}
+#team-docs-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border, rgba(255,255,255,0.08));
+    flex-shrink: 0;
+}
+#team-docs-header > span#team-docs-title {
+    font-weight: 600;
+    font-size: 13px;
+    flex: 1;
+}
+#team-docs-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+#team-docs-header-actions select,
+#team-docs-header-actions button {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.1);
+    background: rgba(255,255,255,0.06);
+    color: var(--fg);
+    cursor: pointer;
+}
+#team-docs-manage-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    background: rgba(0,0,0,0.15);
+    flex-shrink: 0;
+}
+#team-docs-manage-bar input {
+    flex: 1;
+    background: rgba(0,0,0,0.3);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 4px;
+    color: var(--fg);
+    padding: 3px 6px;
+    font-size: 11px;
+}
+#team-docs-manage-bar button {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.1);
+    background: rgba(255,255,255,0.06);
+    color: var(--fg);
+    cursor: pointer;
+}
+#team-docs-manage-bar #btn-team-docs-delete {
+    color: #ff6b6b;
+    border-color: rgba(255,107,107,0.2);
+}
+#team-docs-body {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+}
+.td-list {
+    width: 180px;
+    flex-shrink: 0;
+    border-right: 1px solid rgba(255,255,255,0.08);
+    overflow-y: auto;
+    padding: 10px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.td-proj {
+    text-align: left;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: var(--fg-muted);
+    padding: 6px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.td-proj:hover { color: var(--fg); background: rgba(255,255,255,0.05); }
+.td-proj.active {
+    color: var(--accent, #4ea3ff);
+    background: rgba(78,163,255,0.1);
+    border-color: rgba(78,163,255,0.3);
+}
+.td-main {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px 20px;
+    min-width: 0;
+}
+.td-actions {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+.td-action-btn {
+    font-size: 11px;
+    padding: 4px 14px;
+    border-radius: 6px;
+    border: 1px solid rgba(255,255,255,0.35);
+    background: rgba(255,255,255,0.06);
+    color: var(--fg);
+    cursor: pointer;
+}
+.td-action-btn:hover { background: rgba(255,255,255,0.12); }
+.td-action-btn.td-delete {
+    color: #ff6b6b;
+    border-color: rgba(255,107,107,0.5);
+}
+.td-action-btn.td-edit {
+    color: var(--accent, #4ea3ff);
+    border-color: rgba(78,163,255,0.5);
+}
+.td-assign {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 10px;
+    margin-bottom: 12px;
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 6px;
+    background: rgba(0,0,0,0.15);
+}
+.td-assign-label { font-size: 11px; color: var(--fg-muted); }
+.td-team-chip {
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 8px;
+    background: rgba(78,163,255,0.12);
+    border: 1px solid rgba(78,163,255,0.3);
+    color: var(--accent, #4ea3ff);
+}
+.td-assign-select {
+    margin-left: auto;
+    font-size: 11px;
+    padding: 3px 6px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.1);
+    background: rgba(255,255,255,0.06);
+    color: var(--fg);
+    cursor: pointer;
+}
+.td-desc {
+    color: var(--fg-muted);
+    font-size: 12px;
+    margin-bottom: 12px;
+}
+.td-section h3 {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--fg-muted);
+    margin: 16px 0 6px;
+}
+.td-markdown p { margin: 6px 0; line-height: 1.6; }
+.td-markdown h4, .td-markdown h5, .td-markdown h6 { margin: 10px 0 4px; }
+.td-markdown ul { margin: 6px 0 6px 20px; }
+.td-markdown li { margin: 3px 0; }
+.td-markdown code, .td-code {
+    background: rgba(0,0,0,0.3);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-family: Menlo, Consolas, monospace;
+    font-size: 11px;
+}
+.td-code { padding: 8px; white-space: pre; overflow-x: auto; }
+.td-links { list-style: none; }
+.td-links li { margin: 5px 0; }
+.td-links a { color: var(--accent, #4ea3ff); text-decoration: none; }
+.td-links a:hover { text-decoration: underline; }
+.td-file {
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 6px;
+    padding: 6px 10px;
+    margin: 6px 0;
+}
+.td-file-head { display: flex; align-items: center; gap: 10px; }
+.td-file-name {
+    font-family: Menlo, Consolas, monospace;
+    font-size: 12px;
+    flex: 1;
+}
+.td-file-head button {
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.1);
+    background: rgba(255,255,255,0.06);
+    color: var(--fg);
+    cursor: pointer;
+}
+.td-file-content {
+    margin-top: 6px;
+    font-size: 11px;
+    max-height: 300px;
+    overflow: auto;
+    white-space: pre-wrap;
+}
+.td-empty { color: var(--fg-muted); font-size: 12px; font-style: italic; }
+.td-label { font-size: 11px; color: var(--fg-muted); margin: 12px 0 4px; }
+.td-edit-notes {
+    width: 100%;
+    background: rgba(0,0,0,0.3);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 6px;
+    color: var(--fg);
+    padding: 8px;
+    font-family: Menlo, Consolas, monospace;
+    font-size: 12px;
+    resize: vertical;
+}
+.td-edit-link-row, .td-edit-file-row { display: flex; gap: 6px; margin: 6px 0; }
+.td-edit-link-row input, .td-edit-file-row input {
+    flex: 1;
+    background: rgba(0,0,0,0.3);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 4px;
+    color: var(--fg);
+    padding: 4px 6px;
+    font-size: 11px;
+}
+.td-edit-link-row button, .td-edit-file-row button {
+    background: none;
+    border: none;
+    color: #ff6b6b;
+    cursor: pointer;
+    font-size: 14px;
+}
+.td-add {
+    background: none;
+    border: 1px dashed rgba(255,255,255,0.15);
+    color: var(--fg-muted);
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 11px;
+    cursor: pointer;
+    margin-top: 4px;
+}
+.td-save {
+    margin-top: 14px;
+    padding: 5px 16px;
+    border-radius: 6px;
+    border: 1px solid var(--accent, #4ea3ff);
+    background: var(--accent, #4ea3ff);
+    color: #fff;
+    font-size: 12px;
+    cursor: pointer;
+}

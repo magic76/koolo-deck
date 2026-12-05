@@ -1,0 +1,569 @@
+// Session map + orphan reclaim — replaces state.ts allTerminals + orphanedShells.
+//
+// Reader-pool design (A3): the PTY reader thread pushes to an mpsc channel;
+// a per-session pump task (tied to PTY lifetime, NOT connection lifetime)
+// forwards chunks to `ws_sink` (an Arc<Mutex<Option<WsSink>>>) + the hot
+// buffer. Connections come and go by swapping that Option; the pump and
+// reader never restart. Adopt = set ws_sink = Some(new_sink) + replay
+// recent_output. No clearCallbacks/re-thread needed.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use futures_util::SinkExt;
+use serde_json::json;
+use tokio::sync::Mutex;
+use tokio::task::JoinHandle;
+use tokio_tungstenite::tungstenite::Message;
+
+use crate::ws_hub::pty::Pty;
+
+pub const GRACE_PERIOD: Duration = Duration::from_secs(60);
+pub const MAX_REPLAY_LINES: usize = 2000;
+pub const MAX_BUFFER_CHUNKS: usize = 2000;
+pub const MAX_BUFFER_BYTES: usize = 50 * 1024 * 1024;
+
+pub const TERM_RESET: &str =
+    "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1015l\x1b[0m";
+
+pub type WsSink = futures_util::stream::SplitSink<
+    tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>,
+    Message,
+>;
+
+type SinkArc = Arc<Mutex<Option<WsSink>>>;
+
+pub struct TerminalRecord {
+    pub session_id: String,
+    pub pty: Arc<Pty>,
+    pub role: Mutex<String>,
+    pub cwd: Mutex<String>,
+    pub ws_sink: SinkArc,
+    pub output_buffer: Mutex<Vec<String>>,
+    pub output_start_chunk: Mutex<usize>,
+    pub output_buffer_bytes: Mutex<usize>,
+    pub killed_by_user: Mutex<bool>,
+    pub _pump: Mutex<Option<JoinHandle<()>>>,
+    pub progress_log: Mutex<Vec<String>>,
+    pub last_progress_at: Mutex<u64>,
+    pub current_task_id: Mutex<String>,
+    pub dispatch_status: Mutex<String>,
+    pub task_attempt: Mutex<u32>,
+    pub last_task: Mutex<String>,
+    // P0 hook receiver fields
+    pub last_user_prompt: Mutex<String>,
+    pub current_tool: Mutex<String>,
+    pub tool_input: Mutex<serde_json::Value>,
+    pub last_stop_at: Mutex<u64>,
+    pub last_assistant_message: Mutex<String>,
+    pub last_input_at: Mutex<u64>,
+    // lastActivityAt — bumped on every PTY output chunk (pump) and every
+    // hook event. CrewNotch + pet read this via agent_update to decide
+    // idle/active; mirrors TS state.ts lastActivityAt.
+    pub last_activity_at: Mutex<u64>,
+    // Throttle for lastActivityAt broadcasts in the pump (2s per role,
+    // matching TS server.ts:439). Stored on the record so the pump can
+    // compare without an extra map.
+    pub last_activity_broadcast: Mutex<u64>,
+    // P3 context-tracker fields
+    pub context_percent: Mutex<u8>,
+    pub context_scan_carry: Mutex<String>,
+    pub has_crew_statusline: Mutex<bool>,
+    pub claude_transcript_path: Mutex<Option<String>>,
+    pub transcript_size_bytes: Mutex<u64>,
+    pub codex_session_id: Mutex<Option<String>>,
+    pub open_code_session_id: Mutex<Option<String>>,
+    pub start_command: Mutex<String>,
+    pub launch_command: Mutex<String>,
+    pub persona_loaded: Mutex<bool>,
+}
+
+pub struct OrphanedShell {
+    pub pty: Arc<Pty>,
+    pub session_id: String,
+    pub ws_sink: SinkArc,
+    pub recent_output: Mutex<Vec<String>>,
+    pub killed_at: Instant,
+}
+
+pub struct SessionStore {
+    pub live: Mutex<HashMap<String, Arc<TerminalRecord>>>,
+    pub by_role: Mutex<HashMap<String, String>>,
+    pub orphans: Mutex<Vec<OrphanedShell>>,
+    pub msg_state: Arc<MessageState>,
+    pub dispatch_map: Mutex<HashMap<String, DispatchEntry>>,
+    pub broadcast_sinks: Mutex<Vec<Arc<Mutex<Option<WsSink>>>>>,
+    pub companion_clients: Mutex<Vec<Arc<Mutex<Option<WsSink>>>>>,
+    pub pending_mcp_requests:
+        Mutex<HashMap<String, tokio::sync::oneshot::Sender<serde_json::Value>>>,
+    pub plans: Mutex<HashMap<String, serde_json::Value>>,
+    // P2: blocking send_message_and_wait waiters. Each waiter stores the
+    // role of the agent that called send_message_and_wait (the sender /
+    // original `from_role`). Resolved by check_pending_replies when a new
+    // send_message arrives addressed TO that role (message.to == for_role).
+    pub pending_replies: Mutex<Vec<PendingReply>>,
+    // P5: blocking wait_for_marker waiters, keyed by terminal session_id.
+    // The pump task scans each new chunk via check_pending_markers.
+    pub pending_markers: Mutex<HashMap<String, Vec<MarkerWaiter>>>,
+    pub active_role: Mutex<String>,
+    pub observer_sinks: Mutex<Vec<Arc<Mutex<Option<WsSink>>>>>,
+}
+
+pub struct PendingReply {
+    pub for_role: String,
+    pub tx: tokio::sync::oneshot::Sender<serde_json::Value>,
+}
+
+pub struct MarkerWaiter {
+    pub marker: String,
+    pub from_chunk: usize,
+    pub tx: tokio::sync::oneshot::Sender<String>,
+}
+
+#[derive(Clone)]
+pub struct DispatchEntry {
+    pub dispatcher_role: String,
+    pub worker_role: String,
+    pub task_id: String,
+    pub attempt: u32,
+    pub dispatched_at: u64,
+    pub task_summary: String,
+    pub replied: bool,
+    pub injected: bool,
+    pub stop_notified: bool,
+}
+
+pub struct MessageState {
+    pub seq: Mutex<u64>,
+    pub recent_sends: Mutex<HashMap<String, Instant>>,
+    pub inbox: Mutex<Vec<serde_json::Value>>,
+}
+
+impl MessageState {
+    pub fn new() -> Self {
+        MessageState {
+            seq: Mutex::new(0),
+            recent_sends: Mutex::new(HashMap::new()),
+            inbox: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub async fn next_id(&self) -> u64 {
+        let mut s = self.seq.lock().await;
+        *s += 1;
+        *s
+    }
+
+    pub async fn check_dedup(&self, key: &str) -> bool {
+        const TTL: Duration = Duration::from_secs(30);
+        const CAP: usize = 5000;
+        let mut map = self.recent_sends.lock().await;
+        let now = Instant::now();
+        map.retain(|_, ts| now.duration_since(*ts) < TTL);
+        if map.len() > CAP {
+            let oldest = map.iter().min_by_key(|(_, ts)| *ts).map(|(k, _)| k.clone());
+            if let Some(k) = oldest {
+                map.remove(&k);
+            }
+        }
+        if map.contains_key(key) {
+            return true;
+        }
+        map.insert(key.to_string(), now);
+        false
+    }
+}
+
+impl SessionStore {
+    pub fn new() -> Self {
+        SessionStore {
+            live: Mutex::new(HashMap::new()),
+            by_role: Mutex::new(HashMap::new()),
+            orphans: Mutex::new(Vec::new()),
+            msg_state: Arc::new(MessageState::new()),
+            dispatch_map: Mutex::new(HashMap::new()),
+            broadcast_sinks: Mutex::new(Vec::new()),
+            companion_clients: Mutex::new(Vec::new()),
+            pending_mcp_requests: Mutex::new(HashMap::new()),
+            plans: Mutex::new(HashMap::new()),
+            pending_replies: Mutex::new(Vec::new()),
+            pending_markers: Mutex::new(HashMap::new()),
+            active_role: Mutex::new(String::new()),
+            observer_sinks: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub async fn register(&self, rec: Arc<TerminalRecord>) {
+        let sid = rec.session_id.clone();
+        let role = rec.role.lock().await.clone();
+        if !role.is_empty() {
+            self.by_role.lock().await.insert(role, sid.clone());
+        }
+        self.live.lock().await.insert(sid, rec);
+    }
+
+    pub async fn unregister(&self, session_id: &str) {
+        self.live.lock().await.remove(session_id);
+        self.by_role.lock().await.retain(|_, sid| sid != session_id);
+    }
+
+    pub async fn register_broadcast_sink(&self, sink: Arc<Mutex<Option<WsSink>>>) {
+        self.broadcast_sinks.lock().await.push(sink);
+    }
+
+    pub async fn unregister_broadcast_sink(&self, sink: &Arc<Mutex<Option<WsSink>>>) {
+        let mut bs = self.broadcast_sinks.lock().await;
+        bs.retain(|s| !Arc::ptr_eq(s, sink));
+    }
+
+    pub async fn register_companion(&self, sink: Arc<Mutex<Option<WsSink>>>) {
+        let mut cs = self.companion_clients.lock().await;
+        cs.retain(|s| !Arc::ptr_eq(s, &sink));
+        cs.push(sink);
+    }
+
+    pub async fn unregister_companion(&self, sink: &Arc<Mutex<Option<WsSink>>>) {
+        let mut cs = self.companion_clients.lock().await;
+        cs.retain(|s| !Arc::ptr_eq(s, sink));
+    }
+
+    pub async fn register_observer(&self, sink: Arc<Mutex<Option<WsSink>>>) {
+        self.observer_sinks.lock().await.push(sink);
+    }
+
+    pub async fn unregister_observer(&self, sink: &Arc<Mutex<Option<WsSink>>>) {
+        let mut obs = self.observer_sinks.lock().await;
+        obs.retain(|s| !Arc::ptr_eq(s, sink));
+    }
+
+    pub async fn has_companion(&self) -> bool {
+        let cs = self.companion_clients.lock().await;
+        !cs.is_empty()
+    }
+
+    pub async fn broadcast_json(&self, msg: &serde_json::Value) {
+        use futures_util::SinkExt;
+        if matches!(
+            msg.get("type").and_then(|value| value.as_str()),
+            Some("plan_update") | Some("plan_delete")
+        ) {
+            crate::ws_hub::handlers::plans::persist_plans(self).await;
+        }
+        let text = serde_json::to_string(msg).unwrap_or_default();
+        // Send to broadcast sinks (renderer terminals) AND observer sinks
+        // (CrewNotch + pet). Observers were missing from the fan-out —
+        // task_completion / agent_message / agent_update broadcasts only
+        // reached the renderer, so CrewNotch stopped bouncing completion
+        // notifications even though dispatch.rs was broadcasting them.
+        let sinks = self.broadcast_sinks.lock().await.clone();
+        let observers = self.observer_sinks.lock().await.clone();
+        for sink in sinks.iter().chain(observers.iter()) {
+            let mut guard = sink.lock().await;
+            if let Some(s) = guard.as_mut() {
+                let _ = s.send(Message::Text(text.clone())).await;
+            }
+        }
+    }
+
+    // Disconnect without kill: null the sink (pump keeps running, pushing to
+    // buffer only), seed orphan with the sink arc + recent output tail.
+    pub async fn orphan(&self, rec: Arc<TerminalRecord>) {
+        let recent = {
+            let buf = rec.output_buffer.lock().await;
+            let start = buf.len().saturating_sub(MAX_REPLAY_LINES);
+            buf[start..].to_vec()
+        };
+        self.orphans.lock().await.push(OrphanedShell {
+            pty: rec.pty.clone(),
+            session_id: rec.session_id.clone(),
+            ws_sink: rec.ws_sink.clone(),
+            recent_output: Mutex::new(recent),
+            killed_at: Instant::now(),
+        });
+    }
+
+    pub async fn adopt(&self, session_id: &str) -> Option<OrphanedShell> {
+        let mut orphans = self.orphans.lock().await;
+        if let Some(idx) = orphans.iter().position(|o| o.session_id == session_id) {
+            Some(orphans.swap_remove(idx))
+        } else {
+            None
+        }
+    }
+
+    pub async fn sweep_expired(&self) {
+        let mut orphans = self.orphans.lock().await;
+        let now = Instant::now();
+        let mut keep = Vec::with_capacity(orphans.len());
+        for o in orphans.drain(..) {
+            if now.duration_since(o.killed_at) >= GRACE_PERIOD {
+                let _ = o.pty.kill().await;
+            } else {
+                keep.push(o);
+            }
+        }
+        *orphans = keep;
+    }
+
+    pub async fn find_by_role(&self, role: &str) -> Option<Arc<TerminalRecord>> {
+        let sid = self.by_role.lock().await.get(role).cloned()?;
+        self.live.lock().await.get(&sid).cloned()
+    }
+
+    pub async fn find(&self, session_id: &str) -> Option<Arc<TerminalRecord>> {
+        self.live.lock().await.get(session_id).cloned()
+    }
+
+    // Hot buffer push with eviction: drop oldest chunks until BOTH
+    // chunk count and byte size are under their caps. Mirrors TS
+    // server.ts:409 eviction loop. Evicted chunks are archived to
+    // ~/.crew-deck/archive/<sessionId>.jsonl (P10 cold storage).
+    pub async fn push_output(&self, session_id: &str, chunk: String) {
+        let rec = {
+            let live = self.live.lock().await;
+            live.get(session_id).cloned()
+        };
+        let Some(rec) = rec else { return };
+        let chunk_bytes = chunk.len();
+        let mut buf = rec.output_buffer.lock().await;
+        let mut bytes = rec.output_buffer_bytes.lock().await;
+        buf.push(chunk);
+        *bytes += chunk_bytes;
+        while buf.len() > MAX_BUFFER_CHUNKS || (*bytes > MAX_BUFFER_BYTES && buf.len() > 1) {
+            if let Some(evicted) = buf.first().cloned() {
+                *bytes -= evicted.len();
+                buf.remove(0);
+                *rec.output_start_chunk.lock().await += 1;
+                crate::ws_hub::archive::archive_chunk(session_id, &evicted);
+            } else {
+                break;
+            }
+        }
+    }
+
+    // P2: resolve the oldest send_message_and_wait waiter whose for_role
+    // matches the incoming message's `to` field. Mirrors TS
+    // messaging.ts:checkPendingReplies — `forRole === message.to`.
+    pub async fn check_pending_replies(&self, to_role: &str, message: &serde_json::Value) {
+        if to_role.is_empty() {
+            return;
+        }
+        let mut waiters = self.pending_replies.lock().await;
+        if let Some(idx) = waiters.iter().position(|w| w.for_role == to_role) {
+            let waiter = waiters.remove(idx);
+            let _ = waiter.tx.send(message.clone());
+        }
+    }
+
+    // P5: resolve any wait_for_marker waiters on `session_id` whose
+    // marker substring appears in `chunk`. Called from the pump task
+    // after each new chunk is pushed to the hot buffer.
+    pub async fn check_pending_markers(&self, session_id: &str, chunk: &str) {
+        let chunk_index = match self.find(session_id).await {
+            Some(rec) => {
+                let (start, len) = {
+                    let buf = rec.output_buffer.lock().await;
+                    let start = *rec.output_start_chunk.lock().await;
+                    (start, buf.len())
+                };
+                start.saturating_add(len.saturating_sub(1))
+            }
+            None => 0,
+        };
+        let mut map = self.pending_markers.lock().await;
+        let Some(waiters) = map.get_mut(session_id) else {
+            return;
+        };
+        let mut resolved: Vec<usize> = Vec::new();
+        for (i, w) in waiters.iter().enumerate() {
+            if chunk_index >= w.from_chunk && chunk.contains(w.marker.as_str()) {
+                resolved.push(i);
+            }
+        }
+        for i in resolved.into_iter().rev() {
+            let w = waiters.remove(i);
+            let _ = w.tx.send(chunk.to_string());
+        }
+        if waiters.is_empty() {
+            map.remove(session_id);
+        }
+    }
+
+    // P5: resolve all wait_for_marker waiters on `session_id` with
+    // TERMINAL_CLOSED — called when the WS connection drops or the
+    // terminal is killed so blocked callers don't hang forever.
+    pub async fn fail_pending_markers(&self, session_id: &str, reason: &str) {
+        let mut map = self.pending_markers.lock().await;
+        if let Some(waiters) = map.remove(session_id) {
+            for w in waiters {
+                let _ = w.tx.send(reason.to_string());
+            }
+        }
+    }
+}
+
+fn chunk_has_visible_input(chunk: &str) -> bool {
+    let mut in_escape = false;
+    for ch in chunk.chars() {
+        if in_escape {
+            if ch.is_ascii_alphabetic() || matches!(ch, '~' | '\\') {
+                in_escape = false;
+            }
+            continue;
+        }
+        if ch == '\u{1b}' {
+            in_escape = true;
+            continue;
+        }
+        if !ch.is_control() && !ch.is_whitespace() {
+            return true;
+        }
+    }
+    false
+}
+
+// Spawn the per-session pump: drains the PTY output channel, pushes each
+// chunk to the hot buffer and (if a sink is attached) forwards it as a raw
+// WS text frame. Returns the JoinHandle so the caller can abort on kill.
+// The pump lives as long as the PTY reader keeps sending; sink swaps are
+// invisible to it (it just sees Option<WsSink> under the mutex).
+pub fn spawn_pump(
+    mut rx: tokio::sync::mpsc::UnboundedReceiver<String>,
+    session_id: String,
+    ws_sink: SinkArc,
+    store: Arc<SessionStore>,
+) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        while let Some(chunk) = rx.recv().await {
+            store.push_output(&session_id, chunk.clone()).await;
+            store.check_pending_markers(&session_id, &chunk).await;
+            // P3 Layer 1: scan PTY output for context % statusline markers.
+            // Locks carry+percent+role in a scope, then releases before
+            // locking has_crew_statusline — avoids lock-order deadlock with
+            // the Layer 2 poller (context.rs) which locks in the opposite
+            // order.
+            {
+                if let Some(rec) = store.find(&session_id).await {
+                    let now = {
+                        use std::time::{SystemTime, UNIX_EPOCH};
+                        SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_millis() as u64
+                    };
+                    // Only bump last_activity_at if the chunk has visible
+                    // content after stripping ANSI/OSC/control sequences.
+                    // Cursor blink, OSC title updates, screen-clear escapes
+                    // were keeping idle agents pinned at "working" forever.
+                    let stripped = crate::ws_hub::context::strip_ansi(&chunk);
+                    let has_visible = stripped.chars().any(|c| !c.is_whitespace());
+                    if has_visible {
+                        *rec.last_activity_at.lock().await = now;
+                    }
+                    let (found, percent_val, role) = {
+                        let mut carry = rec.context_scan_carry.lock().await;
+                        let mut percent = rec.context_percent.lock().await;
+                        let role = rec.role.lock().await.clone();
+                        let found = crate::ws_hub::context::scan_chunk_for_context(
+                            &chunk,
+                            &mut carry,
+                            &mut percent,
+                        );
+                        (found, *percent, role)
+                    };
+                    if found {
+                        *rec.has_crew_statusline.lock().await = true;
+                        crate::ws_hub::emit_to_renderers(
+                            &store,
+                            "agent_update",
+                            json!({
+                                "role": role,
+                                "sessionId": &session_id,
+                                "contextPercent": percent_val,
+                            }),
+                        )
+                        .await;
+                    }
+
+                    // Bind the Claude transcript path via the statusline
+                    // sidecar so the renderer can persist `roleClaudeSessions`
+                    // for resume. The TS→Rust migration replaced the old
+                    // sidecar reader with `discover_transcript_path` (lsof),
+                    // which fails on Claude 2.1.x (claude no longer holds the
+                    // transcript fd open) AND Layer 2 is gated off once
+                    // has_crew_statusline is set — so statusline-emitting
+                    // roles (crew-dev et al) never get bound and
+                    // `autoLaunchTerminal` cannot inject `--resume <id>` on
+                    // restart → fresh session every time. Restoring the
+                    // sidecar read (crew-statusline.cjs writes
+                    // /tmp/crew-deck/sessions/<PTY-session>.json) fixes this.
+                    // Decoupled from `found` so adopt (no new marker) still
+                    // binds once the statusline is already true. Read is a
+                    // single small file — synchronous, no spawn needed.
+                    let needs_bind = *rec.has_crew_statusline.lock().await
+                        && rec.claude_transcript_path.lock().await.is_none();
+                    if needs_bind {
+                        if let Some(bind) = crate::ws_hub::context::read_sidecar_binding(
+                            &session_id,
+                            5 * 60_000,
+                        ) {
+                            let path = bind.transcript_path;
+                            if let Some(stem) = std::path::Path::new(&path)
+                                .file_stem()
+                                .and_then(|s| s.to_str())
+                            {
+                                *rec.claude_transcript_path.lock().await = Some(path.clone());
+                                let role = rec.role.lock().await.clone();
+                                crate::ws_hub::emit_to_renderers(
+                                    &store,
+                                    "agent_update",
+                                    json!({
+                                        "role": role,
+                                        "sessionId": &session_id,
+                                        "claudeSessionId": stem,
+                                        "claudeTranscriptPath": path,
+                                    }),
+                                )
+                                .await;
+                            }
+                        }
+                    }
+                    // Throttled lastActivityAt + dispatchStatus broadcast so
+                    // CrewNotch + pet see idle/active state (matches TS
+                    // server.ts:439 2s throttle). Fires at most once per 2s.
+                    let should_broadcast = {
+                        let mut last = rec.last_activity_broadcast.lock().await;
+                        if now.saturating_sub(*last) >= 2000 {
+                            *last = now;
+                            true
+                        } else {
+                            false
+                        }
+                    };
+                    if should_broadcast {
+                        let dispatch_status = rec.dispatch_status.lock().await.clone();
+                        crate::ws_hub::emit_to_renderers(
+                            &store,
+                            "agent_update",
+                            json!({
+                                "role": role,
+                                "sessionId": &session_id,
+                                "lastActivityAt": now,
+                                "dispatchStatus": dispatch_status,
+                            }),
+                        )
+                        .await;
+                    }
+                    if chunk_has_visible_input(&chunk) {
+                        crate::ws_hub::context::try_rebind_opencode_session(&rec, &store).await;
+                    }
+                }
+            }
+            let mut sink_guard = ws_sink.lock().await;
+            if let Some(sink) = sink_guard.as_mut() {
+                let _ = sink.send(Message::Text(chunk)).await;
+            }
+        }
+    })
+}

@@ -1,0 +1,9 @@
+{
+  "name": "crew-deck-app",
+  "version": "0.9.64",
+  "description": "Crew Deck \u2014 multi-agent AI terminal workspace (Tauri app)",
+  "private": true,
+  "dependencies": {
+    "ws": "^8.20.1"
+  }
+}

@@ -1,0 +1,102 @@
+/* ========== Lite Mode ========== */
+body.lite-mode #lite-panel {
+  display: flex !important;
+  flex-direction: column;
+  padding: 8px 12px;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+/* Start Claude button */
+#btn-start-claude {
+  width: 100%;
+  padding: 12px;
+  background: var(--accent-soft);
+  color: var(--fg);
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+
+#btn-start-claude:hover {
+  opacity: 0.85;
+}
+
+/* Chat input area */
+#lite-chat {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+#lite-input {
+  flex: 1;
+  padding: 10px 12px;
+  background: var(--bg-elev-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 13px;
+  resize: none;
+  line-height: 1.4;
+}
+
+#lite-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+#lite-send {
+  width: 40px;
+  height: 40px;
+  background: var(--accent-soft);
+  color: var(--fg);
+  border: none;
+  border-radius: 8px;
+  font-size: 18px;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#lite-send:hover {
+  opacity: 0.85;
+}
+
+/* Quick action buttons */
+#lite-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.lite-action-btn {
+  padding: 6px 14px;
+  background: var(--bg-elev-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--fg);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.lite-action-btn:hover {
+  background: var(--bg-elev-2);
+  color: var(--fg);
+}
+
+.lite-action-btn:active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
+

@@ -1,0 +1,11 @@
+/* Bottom role bar mount — Svelte island wrapper. Must propagate as a
+   flex child of #workspace-main (flex-column) so the bar sits at the
+   bottom with a fixed 36px height. When the island renders nothing
+   (empty state), the mount collapses to 0 height. */
+#bottom-role-bar-mount {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+#bottom-role-bar-mount:empty {
+  display: none;
+}

@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Crew Deck</title>
+  <link rel="stylesheet" href="./sidepanel.css" />
+</head>
+<body>
+
+  <!-- ========== Terminal View (always visible) ========== -->
+  <div id="terminal-view">
+    <div id="terminal-body">
+      <div id="agent-sidebar">
+        <div id="sidebar-top-row">
+          <button id="btn-sidebar-collapse" title="Sidebar mode" data-i18n-title="tooltip.collapseSidebar">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <rect x="3" y="8" width="3" height="6" rx="1" fill="currentColor"/>
+              <rect x="7" y="5" width="3" height="9" rx="1" fill="currentColor"/>
+              <rect x="11" y="2" width="3" height="12" rx="1" fill="currentColor"/>
+            </svg>
+          </button>
+        </div>
+
+
+        <!-- User Pages — personal config-dir-driven launcher. Section is
+             hidden entirely when the config dir is empty / absent, so the
+             distributed packaged app stays clean for users who don't
+             populate ~/.config/crew-deck/user-pages/.
+             Placed ABOVE the agent list per user preference — quick access
+             to personal shortcuts without scrolling past all the terminals. -->
+        <!-- My Pages — Svelte island (feat/renderer-svelte s5). Sidebar
+             section self-hides when the page list is empty; collapse
+             state persisted via stores/persisted.ts. -->
+        <div id="my-pages-sidebar-mount"></div>
+
+        <div id="agent-list"></div>
+
+        <div id="agent-sidebar-footer">
+          <div class="sidebar-footer-row">
+            <button id="btn-new-agent" title="New terminal" data-i18n-title="tooltip.newTerminal">+</button>
+            <button id="btn-more" title="More" data-i18n-title="tooltip.more">⋯</button>
+            <button id="btn-settings" title="Settings" data-i18n-title="tooltip.settings">&#x2699;</button>
+          </div>
+          <div id="more-menu" class="hidden">
+            <button id="btn-manage-roles" title="Manage agent roles" data-i18n-title="tooltip.manageRoles">👥 <span data-i18n="sidebar.roles">Roles</span></button>
+            <button id="btn-sidebar-memory" title="Browse agent memory files" data-i18n-title="tooltip.browseMemory">🧠 <span data-i18n="sidebar.memory">Memory</span></button>
+            <button id="btn-digest" title="Daily digest (today's team activity)" data-i18n-title="tooltip.dailyDigest">📊 <span data-i18n="sidebar.digest">Digest</span></button>
+            <button id="btn-show-office" title="Watch agents in the office" data-i18n-title="tooltip.watchOffice" hidden>🏠 <span data-i18n="sidebar.office">Office</span></button>
+          </div>
+        </div>
+      </div>
+      <div id="workspace-main">
+        <div id="terminal-top-bar">
+          <span id="version-chip-mount"></span>
+          <button id="btn-crew-ai" title="Ask Crew Deck AI" type="button" data-i18n-title="tooltip.askCrewAi">🧠</button>
+          <button id="btn-feature-guide" title="Feature guide" type="button">?</button>
+          <span class="terminal-top-bar-spacer"></span>
+          <a id="btn-feedback" class="top-bar-feedback-link" title="Send feedback / report a bug" data-i18n-title="tooltip.sendFeedback"
+             href="https://git.toolsfdg.net/ly-x/crew-deck-installer/issues/new?title=%5BFeedback%5D%20&body=%23%23%23%20Version%0A%0A%23%23%23%20What%20happened%3F%0A%0A%23%23%23%20Steps%20to%20reproduce%0A1.%20%0A2.%20%0A3.%20%0A%0A%23%23%23%20Expected%0A%0A%23%23%23%20Actual%0A" target="_blank" rel="noopener">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5a2 2 0 012-2h7a2 2 0 012 2v4a2 2 0 01-2 2H7l-3.5 3v-3H4.5a2 2 0 01-2-2v-2z"/><circle cx="6" cy="6.5" r=".7" fill="currentColor"/><circle cx="10" cy="6.5" r=".7" fill="currentColor"/></svg>
+            <span class="feedback-label">Feedback</span>
+          </a>
+          <button id="btn-window-reload" title="Refresh window layout" data-i18n-title="tooltip.reloadWindow">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0014.85 3.51"/></svg>
+          </button>
+          <button id="btn-chat-mode" title="Chat mode (hide terminals, focus on messages)" data-i18n-title="tooltip.chatMode"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4a2 2 0 012-2h8a2 2 0 012 2v6a2 2 0 01-2 2H6l-4 3V4z"/></svg></button>
+          <button id="btn-annotate" title="Screen monitor" data-i18n-title="tooltip.annotate"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="4" width="13" height="8" rx="1"/><path d="M5 1.5L8 4L11 1.5"/><path d="M6 15h4"/></svg></button>
+          <div id="grid-config">
+            <button id="grid-config-toggle" title="Layout config" data-i18n-title="tooltip.layoutConfig"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></button>
+            <div id="grid-config-panel" class="hidden">
+              <div class="grid-config-row">
+                <input id="grid-spec-input" type="text" placeholder="1:2" spellcheck="false" />
+                <button class="grid-preset" data-spec="1">1</button>
+                <button class="grid-preset" data-spec="1:1">1:1</button>
+                <button class="grid-preset" data-spec="1:2">1:2</button>
+                <button class="grid-preset" data-spec="2:2">2:2</button>
+              </div>
+              <div id="grid-slot-config"></div>
+            </div>
+          </div>
+          <button id="btn-crew-restore" title="Show crew panel" data-i18n-title="tooltip.showCrewPanel">◀</button>
+        </div>
+        <div id="workspace-content">
+      <!-- Crew Deck AI — dropdown panel. Svelte island mounts here;
+           hidden by default, slides down from the top bar search box when
+           a question is asked. Sits ABOVE the terminal container so
+           answers overlay the terminal without consuming sidebar space. -->
+      <div id="crew-ai-panel-mount"></div>
+      <!-- Annotate monitor FAB — appears when a screen region is being
+           monitored. Click injects a preset prompt into the focused
+           terminal, asking the agent to call crew_capture_region. -->
+      <button id="btn-annotate-monitor" class="annotate-monitor-fab hidden" type="button" data-i18n-title="annotate.monitorFabLabel">📺</button>
+      <!-- CardModal — agent-triggered HTML modal (show_card MCP tool).
+           Sandboxed iframe renders agent-provided HTML without access
+           to the parent app DOM. -->
+      <div id="card-modal-mount"></div>
+      <!-- Find-in-scrollback bar — Svelte island leaf (feat/renderer-svelte
+           s10-prep). The FindBar.svelte component mounts here; openFindBar
+           in the terminal island's store re-parents this mount div into
+           the active terminal's host on Cmd+F, so the overlay floats
+           inside the terminal rather than at the panel root. -->
+      <div id="term-find-bar-mount"></div>
+      <div id="term-propose-mount"></div>
+      <div id="terminal-container">
+              </div>
+      <!-- Preset FAB — quick prompt injection into active terminal.
+           Mounted as Svelte island; floats bottom-right of terminal area. -->
+      <div id="preset-fab-mount"></div>
+      <!-- Crew right-side panel — always-on container for Plans / Task
+           Timeline / Conversations. Tabs live in #crew-tabs, content in
+           #crew-content. Width resizable via #crew-resizer; collapse toggle
+           shrinks the panel to a 28px spine. Managed by crew.ts. -->
+      <div id="crew-panel">
+        <div id="crew-resizer" title="Drag to resize" data-i18n-title="tooltip.dragResize"></div>
+        <div id="crew-header">
+          <div id="crew-tabs">
+            <button class="crew-tab" data-tab="plans">
+              <span class="crew-tab-icon">&#x1F3AF;</span>
+              <span class="crew-tab-label" data-i18n="sidebar.plans">Plans</span>
+              <span class="crew-tab-count" id="crew-tab-plans-count" hidden>0</span>
+            </button>
+            <button class="crew-tab" data-tab="consensus">
+              <span class="crew-tab-icon">&#x1F4DD;</span>
+              <span class="crew-tab-label" data-i18n="sidebar.topicBoard">Topic Board</span>
+              <span class="crew-tab-count" id="crew-tab-consensus-count" hidden>0</span>
+            </button>
+            <button class="crew-tab" data-tab="tasks">
+              <span class="crew-tab-icon">&#x1F5C2;&#xFE0F;</span>
+              <span class="crew-tab-label" data-i18n="sidebar.activity">Activity</span>
+            </button>
+            <button class="crew-tab" data-tab="convos">
+              <span class="crew-tab-icon">&#x1F4AC;</span>
+              <span class="crew-tab-label" data-i18n="sidebar.messages">Messages</span>
+            </button>
+          </div>
+          <button id="btn-crew-layout" title="Switch layout" data-i18n-title="tooltip.switchLayout">&#x21CC;</button>
+          <button id="btn-crew-collapse" title="Collapse / expand (Cmd+\\)" data-i18n-title="tooltip.collapseExpand">&rsaquo;&rsaquo;</button>
+        </div>
+        <div id="crew-content">
+          <div class="crew-tab-pane hidden" id="crew-plans-pane">
+            <div id="plans-mount"></div>
+          </div>
+          <div class="crew-tab-pane hidden" id="crew-consensus-pane">
+            <div id="consensus-mount"></div>
+          </div>
+          <div class="crew-tab-pane hidden" id="crew-tasks-pane">
+            <div id="tasks-panel-inline">
+              <div id="tasks-header">
+                <strong>Activity</strong>
+                <span id="tasks-summary"></span>
+                <button id="btn-tasks-refresh" title="Reload" data-i18n-title="tooltip.reload">&#8635;</button>
+              </div>
+              <div id="tasks-activity-filters">
+                <label>Window:</label>
+                <select id="tasks-activity-window" title="Time window" data-i18n-title="tooltip.timeWindow">
+                  <option value="1h">Last 1h</option>
+                  <option value="6h" selected>Last 6h</option>
+                  <option value="24h">Last 24h</option>
+                  <option value="all">Last 7d</option>
+                </select>
+              </div>
+              <div id="tasks-body"></div>
+            </div>
+          </div>
+          <div class="crew-tab-pane hidden" id="crew-convos-pane">
+            <!-- Msglog panel — Svelte island. Second migrated surface per
+                 feat/renderer-svelte plan-a111ffe7-s9 step s6. Vanilla
+                 msglog.ts is kept as a thin shim for pushMessage (called
+                 from terminal.ts, not yet migrated); DOM + behaviour now
+                 live in islands/msglog/. -->
+            <div id="msglog-mount"></div>
+          </div>
+        </div>
+      </div>
+         </div>
+       <!-- Bottom role bar — Svelte island (one-click terminal switcher).
+            Sits below #workspace-content so it spans the full workspace
+            width (terminal + crew panel). Pinned roles first, then recent
+            conversation partners, then active-terminal fill. Right-click
+            a chip to pin/unpin. Empty state collapses to 0 height. -->
+       <div id="bottom-role-bar-mount"></div>
+       </div>
+     </div>
+    <!-- Attachment indicator (shown when annotator has content) -->
+    <div id="attach-indicator" class="hidden">
+      <span class="attach-icon">&#x1F4CE;</span>
+      <span class="attach-summary"></span>
+      <span class="attach-hint">type + Enter to send</span>
+    </div>
+    <!-- Lite mode panel -->
+    <div id="lite-panel" class="hidden">
+      <button id="btn-start-claude">Start Claude</button>
+      <div id="lite-chat">
+        <textarea id="lite-input" placeholder="Type message..." rows="3"></textarea>
+        <button id="lite-send" title="Send" data-i18n-title="tooltip.send">&#x27A4;</button>
+      </div>
+      <div id="lite-actions">
+        <button class="lite-action-btn" data-key="up" title="Up" data-i18n-title="tooltip.up">&#x2191;</button>
+        <button class="lite-action-btn" data-key="down" title="Down" data-i18n-title="tooltip.down">&#x2193;</button>
+        <button class="lite-action-btn" data-key="enter" title="Enter" data-i18n-title="tooltip.enter">Enter</button>
+        <button class="lite-action-btn" data-key="yes" title="Yes" data-i18n-title="tooltip.yes">y</button>
+        <button class="lite-action-btn" data-key="no" title="No" data-i18n-title="tooltip.no">n</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== Settings View ========== -->
+  <div id="settings-view" class="hidden">
+    <!-- Settings — Svelte island (feat/renderer-svelte s8). The panel
+         content (header + nav + 7 panes) is rendered by SettingsPanel.svelte.
+         The legacy #btn-settings-back / #btn-settings / #btn-settings-companion
+         triggers are still wired from settings.ts since they live outside
+         this view. -->
+    <div id="settings-mount"></div>
+  </div>
+
+  <!-- ========== My Pages main view — Svelte island mount ========== -->
+  <!-- s5 feat/renderer-svelte: vanilla user-page-view markup was
+       hand-rolled DOM. The island's MyPageView.svelte now lives inside
+       this container and renders shell output / iframe based on the
+       currently-open page's type. The container's hidden/visible toggle
+       stays imperative (store.ts openPage/closePage call classList)
+       until s10 lands stores/ui.ts. -->
+  <div id="user-page-view" class="hidden">
+    <div id="my-page-view-mount"></div>
+  </div>
+
+  <!-- Command palette (Cmd+K) — Svelte island mount. The Palette
+       component renders its own overlay + box when the paletteOpen
+       store is true; wiring + keyboard handling lives in
+       islands/cmdk/. Global Cmd+K shortcut is in sidepanel.ts. -->
+  <div id="cmdk-mount"></div>
+
+  <!-- Floating task completion card — mounted once; shows when
+       a worker calls report_done. Auto-dismisses 10s, pin to keep. -->
+  <div id="task-card-mount"></div>
+
+  <!-- Ask dialog -->
+  <div id="ask-dialog" class="hidden">
+    <div id="ask-dialog-box">
+      <div id="ask-dialog-element"></div>
+      <textarea id="ask-dialog-input" rows="3" placeholder="What do you want to know about this element?" autofocus></textarea>
+      <div id="ask-dialog-actions">
+        <button id="ask-dialog-cancel">Cancel</button>
+        <button id="ask-dialog-send">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== Roles View (master-detail role editor) ========== -->
+  <div id="roles-view" class="hidden">
+    <div id="roles-header">
+      <button id="btn-roles-back" title="Back to Settings" data-i18n-title="tooltip.backToSettings">&larr;</button>
+      <span>Agent Roles</span>
+      <div id="roles-header-actions">
+        <button id="btn-roles-templates">Templates &#9662;</button>
+        <button id="btn-roles-new">+ New</button>
+        <button id="btn-roles-new-team" title="Create a new team group">+ Team</button>
+        <button id="btn-roles-export" title="Export all roles as JSON" data-i18n-title="tooltip.exportRoles"><span data-i18n="sidebar.export">Export</span></button>
+        <button id="btn-roles-import" title="Import roles from JSON" data-i18n-title="tooltip.importRoles"><span data-i18n="sidebar.import">Import</span></button>
+      </div>
+    </div>
+    <div id="roles-body">
+      <div id="roles-list-pane">
+        <input id="roles-search" type="text" placeholder="Search roles..." />
+        <div id="roles-list"></div>
+      </div>
+      <div id="roles-detail-pane">
+        <div id="roles-empty-state">
+          <div class="empty-icon">&#9881;</div>
+          <div>Select a role on the left to edit,</div>
+          <div>or click <b>+ New</b> / <b>Templates</b> to create one.</div>
+        </div>
+        <div id="roles-form" class="hidden"></div>
+      </div>
+      <div id="roles-teams-pane">
+        <div class="roles-teams-header">
+          <h4>Teams</h4>
+          <button id="btn-team-add" title="Create new team" data-i18n-title="tooltip.createTeam">+ <span data-i18n="sidebar.newTeam">New</span></button>
+        </div>
+        <div class="roles-teams-hint">Bundle roles into named teams. Each team becomes a collapsible sidebar group. Deleting a team releases its roles back to their default tag group.</div>
+        <div id="teams-list"></div>
+      </div>
+    </div>
+
+    <!-- Templates popup -->
+    <div id="roles-templates-popup" class="hidden">
+      <div id="roles-templates-list"></div>
+    </div>
+
+    <!-- Import dialog -->
+    <div id="roles-import-dialog" class="hidden">
+      <div class="roles-dialog-backdrop"></div>
+      <div class="roles-dialog-panel">
+        <div class="roles-dialog-header">
+          <span>Import Roles (JSON)</span>
+          <button id="btn-roles-import-close">&times;</button>
+        </div>
+        <textarea id="roles-import-text" rows="12" placeholder="Paste exported roles JSON..."></textarea>
+        <div class="roles-dialog-actions">
+          <button id="btn-roles-import-confirm">Import</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== Team Docs View (read/edit team notes, links, files) ========== -->
+  <div id="team-docs-view" class="hidden">
+    <div id="team-docs-header">
+      <button id="btn-team-docs-back" title="Back">&larr;</button>
+      <span id="team-docs-title">Team Docs</span>
+      <div id="team-docs-header-actions">
+        <button id="btn-team-docs-new" title="New project">+ New</button>
+      </div>
+    </div>
+    <div id="team-docs-manage-bar" class="hidden">
+      <input id="team-docs-rename" type="text" placeholder="Project name" />
+      <button id="btn-team-docs-rename-apply">Apply</button>
+      <button id="btn-team-docs-manage-close">&times;</button>
+    </div>
+    <div id="team-docs-body"></div>
+  </div>
+
+  <!-- System Context full-screen editor -->
+  <div id="sysctx-editor-modal" class="hidden">
+    <div class="roles-dialog-backdrop"></div>
+    <div id="sysctx-editor-panel">
+      <div class="roles-dialog-header">
+        <span>System Context</span>
+        <button id="btn-sysctx-close">&times;</button>
+      </div>
+      <textarea id="sysctx-editor-textarea" placeholder="Describe this agent's role, responsibilities, tools, etc..."></textarea>
+      <div class="roles-dialog-actions">
+        <span id="sysctx-editor-count"></span>
+        <button id="btn-sysctx-save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./sidepanel.ts"></script>
+  <!-- Spawn Worker Picker Modal -->
+  <div id="spawn-picker-modal" class="hidden">
+    <div id="spawn-picker-backdrop"></div>
+    <div id="spawn-picker-panel">
+      <div id="spawn-picker-header">
+        <span>Spawn worker</span>
+        <div class="spawn-picker-header-actions">
+          <button id="btn-spawn-new-role" title="Create a new role quickly (name + cwd only)" data-i18n-title="tooltip.newRoleQuick">+ <span data-i18n="sidebar.newRole">New role…</span></button>
+          <button id="btn-spawn-blank" title="Create empty terminal (no role)">Blank terminal</button>
+          <button id="btn-close-spawn-picker">&times;</button>
+        </div>
+      </div>
+      <div id="spawn-picker-list"></div>
+    </div>
+  </div>
+
+  <!-- Message Log Modal (agent-to-agent conversation stream) -->
+
+
+<!-- Keyboard shortcut cheat-sheet modal (Cmd+?) -->
+  <div id="shortcuts-modal" class="hidden">
+    <div id="shortcuts-backdrop"></div>
+    <div id="shortcuts-panel">
+      <div id="shortcuts-header">
+        <span>Keyboard shortcuts</span>
+        <button id="btn-shortcuts-close">&times;</button>
+      </div>
+      <div id="shortcuts-body">
+        <div class="shortcuts-col">
+          <div class="shortcuts-group-title">Terminals</div>
+          <div class="shortcuts-row"><kbd>Cmd 1–9</kbd><span>Switch to Nth terminal</span></div>
+          <div class="shortcuts-row"><kbd>Cmd W</kbd><span>Close active terminal</span></div>
+          <div class="shortcuts-row"><kbd>Cmd F</kbd><span>Find in scrollback (when terminal focused)</span></div>
+          <div class="shortcuts-row"><kbd>Cmd F</kbd><span>Filter sidebar (when sidebar focused)</span></div>
+          <div class="shortcuts-row"><kbd>Cmd ⇧ R</kbd><span>Force-reload active terminal</span></div>
+          <div class="shortcuts-row"><kbd>Cmd ⇧ ↵</kbd><span>Zoom focused tile / restore grid</span></div>
+        </div>
+        <div class="shortcuts-col">
+          <div class="shortcuts-group-title">Tile grid</div>
+          <div class="shortcuts-row"><kbd>☑ Checkbox</kbd><span>Add / remove from tile grid</span></div>
+          <div class="shortcuts-row"><kbd>Drag card</kbd><span>Reorder terminals in sidebar + grid</span></div>
+          <div class="shortcuts-row"><kbd>Drag divider</kbd><span>Resize adjacent grid panes</span></div>
+          <div class="shortcuts-row"><kbd>× button</kbd><span>Remove pane from grid (hover tile)</span></div>
+          <div class="shortcuts-group-title" style="margin-top:12px">Views</div>
+          <div class="shortcuts-row"><kbd>Cmd ?</kbd><span>This help</span></div>
+          <div class="shortcuts-row"><kbd>🧠 / 🩺</kbd><span>Memory viewer / Diagnostics</span></div>
+          <div class="shortcuts-row"><kbd>💬 / 🏠</kbd><span>Message log / Office</span></div>
+          <div class="shortcuts-row"><kbd>⚙ Settings</kbd><span>Basic: CLI + Roles · Advanced: headers</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Welcome / first-run onboarding modal -->
+  <div id="welcome-modal" class="hidden">
+    <div id="welcome-backdrop"></div>
+    <div id="welcome-panel">
+      <div id="welcome-header">
+        <span class="welcome-title">Welcome to Crew Deck</span>
+        <button id="btn-welcome-skip" title="Skip — you can re-open this from Settings">Skip</button>
+      </div>
+      <div id="welcome-steps">
+        <div class="welcome-step-dot active" data-step="1">1</div>
+        <div class="welcome-step-bar"></div>
+        <div class="welcome-step-dot" data-step="2">2</div>
+      </div>
+
+      <div class="welcome-step-pane" data-step="1">
+        <h3 data-i18n="featureGuide.intro.title">Multi-agent terminal workspace</h3>
+        <p data-i18n="featureGuide.intro.desc">Crew Deck runs multiple AI agents side by side. They share memory, message each other, and coordinate tasks.</p>
+        <div class="welcome-features">
+          <div class="welcome-feature-card">
+            <div class="welcome-feature-emoji">🤖</div>
+            <div class="welcome-feature-name" data-i18n="featureGuide.multiAgent.name">Multi-Agent</div>
+            <div class="welcome-feature-desc" data-i18n="featureGuide.multiAgent.desc">Run Claude/Codex side by side. Shared memory, cross-agent messaging, task dispatch.</div>
+          </div>
+          <div class="welcome-feature-card">
+            <div class="welcome-feature-emoji">🌐</div>
+            <div class="welcome-feature-name" data-i18n="featureGuide.browser.name">Browser</div>
+            <div class="welcome-feature-desc" data-i18n="featureGuide.browser.desc">Chrome extension: inspect DOM, take screenshots, mock APIs, evaluate scripts.</div>
+          </div>
+          <div class="welcome-feature-card">
+            <div class="welcome-feature-emoji">📋</div>
+            <div class="welcome-feature-name" data-i18n="featureGuide.plans.name">Plans & Topics</div>
+            <div class="welcome-feature-desc" data-i18n="featureGuide.plans.desc">Multi-step plans, topic board decisions, agent review workflows.</div>
+          </div>
+        </div>
+        <div class="welcome-actions">
+          <button id="btn-welcome-next" class="primary" data-i18n="featureGuide.cta">Get started →</button>
+        </div>
+      </div>
+
+      <div class="welcome-step-pane hidden" data-step="2">
+        <h3 data-i18n="featureGuide.step2.title">Create your first agent</h3>
+        <p data-i18n="featureGuide.step2.desc">Click below to add a new role. Pick a template, fill in the details, and launch your first AI agent.</p>
+        <div class="welcome-actions">
+          <button id="btn-welcome-add-role" class="primary" data-i18n="featureGuide.step2.addRole">+ Add new role</button>
+          <button id="btn-welcome-back" class="welcome-back-btn" data-i18n="featureGuide.cta">← Back</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Feature guide modal -->
+  <div id="feature-guide-modal" class="hidden">
+    <div id="feature-guide-backdrop"></div>
+    <div id="feature-guide-panel">
+      <div id="feature-guide-header">
+        <span data-i18n="featureGuide.title">Crew Deck Features</span>
+        <button id="btn-feature-guide-close" title="Close">&times;</button>
+      </div>
+      <div class="welcome-features">
+        <div class="welcome-feature-card">
+          <div class="welcome-feature-emoji">🤖</div>
+          <div class="welcome-feature-name" data-i18n="featureGuide.multiAgent.name">Multi-Agent</div>
+          <div class="welcome-feature-desc" data-i18n="featureGuide.multiAgent.desc">Run Claude/Codex side by side. Shared memory, cross-agent messaging, task dispatch.</div>
+        </div>
+        <div class="welcome-feature-card">
+          <div class="welcome-feature-emoji">🌐</div>
+          <div class="welcome-feature-name" data-i18n="featureGuide.browser.name">Browser</div>
+          <div class="welcome-feature-desc" data-i18n="featureGuide.browser.desc">Chrome extension: inspect DOM, take screenshots, mock APIs, evaluate scripts.</div>
+        </div>
+        <div class="welcome-feature-card">
+          <div class="welcome-feature-emoji">📋</div>
+          <div class="welcome-feature-name" data-i18n="featureGuide.plans.name">Plans & Topics</div>
+          <div class="welcome-feature-desc" data-i18n="featureGuide.plans.desc">Multi-step plans, topic board decisions, agent review workflows.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Memory viewer modal -->
+  <div id="mem-modal" class="hidden">
+    <div id="mem-backdrop"></div>
+    <div id="mem-panel">
+      <div id="mem-header">
+        <button id="btn-mem-back" title="Close" data-i18n-title="tooltip.close">&larr;</button>
+        <span>Memory</span>
+        <div id="mem-header-actions">
+          <span id="mem-status"></span>
+          <button id="btn-mem-primer" title="How to use memory effectively">?</button>
+          <button id="btn-mem-new" title="Create a new memory file">+ New</button>
+          <button id="btn-mem-analyze" title="Find duplicate and stale entries across crew memory">🔍 Analyze</button>
+          <button id="btn-mem-refresh" title="Rescan">↻</button>
+        </div>
+      </div>
+      <div id="mem-body">
+        <div id="mem-left">
+          <div id="mem-view-picker">
+            <div class="mem-view-tabs">
+              <button class="mem-view-tab" data-mode="role">By role</button>
+              <button class="mem-view-tab active" data-mode="all">All files</button>
+            </div>
+            <div class="mem-view-picker-row" id="mem-view-role-row">
+              <select id="mem-view-role"></select>
+            </div>
+            <input id="mem-filter" type="text" placeholder="Filter by role or project…" spellcheck="false" />
+          </div>
+          <details id="mem-scope-map">
+            <summary>Scope map</summary>
+            <div class="mem-scope-map-body">
+              <table class="mem-scope-table">
+                <thead>
+                  <tr>
+                    <th></th>
+                    <th>This project</th>
+                    <th>All projects</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th>Only this role sees it</th>
+                    <td><span class="mem-row-badge badge-cc-project">cc-project</span></td>
+                    <td><span class="mem-row-badge badge-role">role</span></td>
+                  </tr>
+                  <tr>
+                    <th>All roles see it</th>
+                    <td><span class="mem-row-badge badge-global">global</span></td>
+                    <td><span class="mem-row-badge badge-crew-shared">crew-shared</span></td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="mem-scope-map-hint">
+                Write via <code>remember({scope})</code>. <code>recall()</code>
+                returns all 4 layers the role can see + Claude auto-memory.
+              </div>
+            </div>
+          </details>
+          <div id="mem-list"></div>
+        </div>
+        <div id="mem-right">
+          <div id="mem-empty-state">
+            <div class="mem-empty">Select a memory file on the left, or <button id="btn-mem-first-scan" class="settings-primary-btn">rescan projects</button> to start.</div>
+          </div>
+          <div id="mem-editor-pane" class="hidden">
+            <div id="mem-editor-title"></div>
+            <textarea id="mem-editor" spellcheck="false"></textarea>
+            <div id="mem-editor-actions">
+              <button id="btn-mem-delete" class="mem-danger">Delete…</button>
+              <span style="flex:1"></span>
+              <button id="btn-mem-revert">Revert</button>
+              <button id="btn-mem-save" disabled>Save</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- New memory file — small inline dialog over the viewer -->
+    <div id="mem-new-dialog" class="hidden">
+      <div class="mem-new-backdrop"></div>
+      <div class="mem-new-panel">
+        <div class="mem-new-header">
+          <span>Create memory file</span>
+          <button id="btn-mem-new-close">&times;</button>
+        </div>
+        <div class="mem-new-body">
+          <label>Scope</label>
+          <select id="mem-new-scope">
+            <optgroup label="Common — this project">
+              <option value="role">👤 Role (only this role sees it) — &lt;cwd&gt;/.claude/memory/&lt;name&gt;.md</option>
+              <option value="shared">🌐 Shared (all roles see it) — &lt;cwd&gt;/AGENTS.md</option>
+            </optgroup>
+            <optgroup label="Advanced — all projects" class="mem-advanced-scope">
+              <option value="crew-role">👤 Crew-role (only this role, across all projects) — ~/.claude/crew/roles/&lt;name&gt;.md</option>
+              <option value="crew-shared">🌐 Crew-shared (all roles, across all projects) — ~/.claude/crew/shared/&lt;name&gt;.md</option>
+            </optgroup>
+            <optgroup label="Advanced — Claude Code native" class="mem-advanced-scope">
+              <option value="global">🌍 CLAUDE Global — ~/.claude/memory/&lt;name&gt;.md</option>
+              <option value="cc-project">📋 CLAUDE auto-memory — ~/.claude/projects/&lt;slug&gt;/memory/&lt;name&gt;.md</option>
+            </optgroup>
+          </select>
+          <label class="mem-advanced-toggle">
+            <input type="checkbox" id="mem-new-show-advanced" />
+            Show advanced scopes (cross-project + Claude Code native)
+          </label>
+
+          <label id="mem-new-cwd-label">Project cwd</label>
+          <select id="mem-new-cwd"></select>
+
+          <label id="mem-new-name-label">File name (no .md)</label>
+          <input id="mem-new-name" type="text" placeholder="e.g. architecture" spellcheck="false" />
+
+          <label>Initial content (optional)</label>
+          <textarea id="mem-new-content" rows="4" placeholder="# Title&#10;&#10;First entry…" spellcheck="false"></textarea>
+
+          <div class="mem-new-status"></div>
+          <div class="mem-new-actions">
+            <button id="btn-mem-new-cancel">Cancel</button>
+            <button id="btn-mem-new-create" class="primary">Create</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Primer — first-time explainer with 2×2 scope map -->
+    <div id="mem-primer-dialog" class="hidden">
+      <div class="mem-new-backdrop"></div>
+      <div class="mem-new-panel" id="mem-primer-panel">
+        <div class="mem-new-header">
+          <span>Memory guide</span>
+          <button id="btn-mem-primer-close">&times;</button>
+        </div>
+        <div class="mem-new-body">
+          <div class="mem-primer-intro">
+            Memory turns agents from stateless temps into long-term teammates. Without it, every session starts from zero &mdash; like hiring a brilliant analyst and erasing their brain at 5pm every day.
+          </div>
+
+          <div class="mem-primer-section">
+            <b>Why bother?</b>
+            <ul>
+              <li><b>No more repeating yourself</b> &mdash; agent knows who you are, what you're working on, and how you like things done. First response is on-target.</li>
+              <li><b>Mistakes don't repeat</b> &mdash; gotchas and past failures are remembered; agent avoids the same traps.</li>
+              <li><b>Decisions stick</b> &mdash; "We decided to use JWT" is recalled, never re-debated.</li>
+              <li><b>Compounds over time</b> &mdash; each session builds on the last. After 2 weeks, the agent knows your codebase, conventions, and quirks better than a new team member.</li>
+            </ul>
+          </div>
+
+          <div class="mem-primer-section">
+            <b>What to remember (say "remember this" to your agent):</b>
+            <ul>
+              <li><b>Decisions</b> &mdash; "We chose approach X because Y"</li>
+              <li><b>Gotchas</b> &mdash; "This API returns null when Z, handle it"</li>
+              <li><b>Preferences</b> &mdash; "I want terse replies, no emoji"</li>
+              <li><b>Patterns</b> &mdash; "In this repo, always use useI18n for text"</li>
+            </ul>
+          </div>
+
+          <div class="mem-primer-section">
+            <b>What NOT to remember:</b>
+            <ul>
+              <li>Things you can see in the code (file paths, function names)</li>
+              <li>Temporary state (in-progress tasks &mdash; use handover for that)</li>
+              <li>Anything already in git log or CLAUDE.md</li>
+            </ul>
+          </div>
+
+          <div class="mem-primer-section">
+            <b>Tips for best results:</b>
+            <ul>
+              <li>When you reach a good conclusion in a discussion, tell the agent to remember it right then</li>
+              <li>When an agent makes a mistake, correct it AND say "remember: don't do X because Y"</li>
+              <li>When an agent does something well, say "remember: keep doing X, it works"</li>
+              <li>Periodically open this viewer and delete stale entries (look for <span class="mem-hit-badge mem-hit-zero">&times;0</span> badges)</li>
+            </ul>
+          </div>
+
+          <details class="mem-primer-section mem-primer-advanced">
+            <summary><b>Scope reference (where memory is stored)</b></summary>
+            <div class="mem-primer-advanced-body">
+              <p>90% of facts go into <code>role</code> (default) or <code>shared</code>. The rest are opt-in.</p>
+              <ul>
+                <li><span class="mem-row-badge badge-role">role</span> <code>&lt;cwd&gt;/.claude/memory/&lt;role&gt;.md</code> &mdash; this role's private notes.</li>
+                <li><span class="mem-row-badge badge-shared">shared</span> <code>&lt;cwd&gt;/AGENTS.md</code> &mdash; project-wide facts all roles see.</li>
+                <li><span class="mem-row-badge badge-crew-role">crew-role</span> <code>~/.claude/crew/roles/&lt;role&gt;.md</code> &mdash; same role across all projects.</li>
+                <li><span class="mem-row-badge badge-crew-shared">crew-shared</span> <code>~/.claude/crew/shared/*.md</code> &mdash; team conventions everywhere.</li>
+                <li><span class="mem-row-badge badge-global">global</span> <code>~/.claude/CLAUDE.md</code> &mdash; hand-edited global rules.</li>
+                <li><span class="mem-row-badge badge-cc-project">cc-project</span> <code>~/.claude/projects/&lt;slug&gt;/memory/*.md</code> &mdash; auto-memory.</li>
+              </ul>
+              <p><b>Write:</b> <code>remember({ content, scope: "role" })</code>. <b>Read:</b> <code>recall()</code> loads everything the role can see.</p>
+            </div>
+          </details>
+          <div class="mem-new-actions">
+            <button id="btn-mem-primer-dismiss" class="primary">Got it</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Analyze dialog — duplicates + stale entries in crew flat-log memory -->
+    <div id="mem-analyze-dialog" class="hidden">
+      <div class="mem-new-backdrop"></div>
+      <div class="mem-new-panel" id="mem-analyze-panel">
+        <div class="mem-new-header">
+          <span>Memory analysis</span>
+          <button id="btn-mem-analyze-close">&times;</button>
+        </div>
+        <div class="mem-new-body">
+          <div id="mem-analyze-controls">
+            <label>Stale threshold (days)</label>
+            <input id="mem-analyze-stale-days" type="number" min="1" max="365" value="90" />
+            <label>Similarity threshold</label>
+            <input id="mem-analyze-sim" type="number" min="0.3" max="1" step="0.05" value="0.7" />
+            <button id="btn-mem-analyze-run" class="primary">Run</button>
+          </div>
+          <div id="mem-analyze-summary"></div>
+          <div id="mem-analyze-results"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Daily Digest Modal (today's activity: msgs, tokens, urgent, PR/JIRA,
+       memories — pure aggregation, no LLM) -->
+  <div id="digest-modal" class="hidden">
+    <div id="digest-panel">
+      <div id="digest-header">
+        <strong>Daily Digest</strong>
+        <input id="digest-date" type="date" title="Pick date (defaults to today)" />
+        <div class="digest-header-spacer"></div>
+        <button id="btn-digest-refresh" title="Reload" data-i18n-title="tooltip.reload">↻</button>
+        <button id="btn-digest-close" title="Close" data-i18n-title="tooltip.close">&times;</button>
+      </div>
+      <div id="digest-body"></div>
+    </div>
+  </div>
+
+  <!-- New-Plan Modal: "+ New Plan" on the Plans tab opens this. Submits
+       create a plan + auto-dispatch the single step to the picked role.
+       Acts like a minimal Jira ticket — fill in, pick assignee, Assign. -->
+  <div id="new-plan-modal" class="hidden">
+    <div id="new-plan-backdrop"></div>
+    <div id="new-plan-panel" role="dialog" aria-labelledby="new-plan-title">
+      <div id="new-plan-header">
+        <span id="new-plan-title">New Plan</span>
+        <button id="btn-new-plan-close" title="Close" data-i18n-title="tooltip.close">&times;</button>
+      </div>
+      <form id="new-plan-form" autocomplete="off">
+        <label class="new-plan-field">
+          <span class="new-plan-label">Goal <span class="new-plan-required">*</span></span>
+          <input id="new-plan-goal" type="text" maxlength="240" placeholder="e.g. add a copy button to the msglog header" required />
+        </label>
+        <!-- Workflow picker: multi-select checkbox list, hidden when no *.md
+             files exist under ~/.crew-deck/workflows/. Toggling any checkbox
+             rebuilds the Context textarea with every selected workflow's md
+             stacked (separator + H2 per workflow name). Users wanting a
+             free-form context can edit Context after ticking; toggling a
+             checkbox again will overwrite those edits. Workflows are team
+             convention, not enforceable — the assignee reads them as part
+             of the plan and decides how to execute. -->
+        <div class="new-plan-field hidden" id="new-plan-workflow-field">
+          <div class="new-plan-label-row">
+            <span class="new-plan-label">Workflows</span>
+            <button type="button" id="btn-new-plan-manage-workflows" class="new-plan-manage-link" title="Open Settings → Workflows to add / edit templates">Manage…</button>
+          </div>
+          <div id="new-plan-workflow-list"></div>
+          <span class="new-plan-hint">Tick workflows to stack into Context below.</span>
+        </div>
+        <label class="new-plan-field">
+          <span class="new-plan-label">Description</span>
+          <textarea id="new-plan-context" rows="4" placeholder="Describe what this plan is about — background, files, API contracts, acceptance checks, things they shouldn't touch. Ticked workflow templates are appended automatically on submit, you don't need to paste them here."></textarea>
+        </label>
+        <label class="new-plan-field">
+          <span class="new-plan-label">Assignee <span class="new-plan-required">*</span></span>
+          <select id="new-plan-assignee" required>
+            <option value="">Loading peers…</option>
+          </select>
+          <span class="new-plan-hint" id="new-plan-assignee-hint"></span>
+        </label>
+        <div id="new-plan-error" class="hidden"></div>
+        <div id="new-plan-actions">
+          <button type="button" id="btn-new-plan-cancel">Cancel</button>
+          <button type="submit" id="btn-new-plan-submit">Save draft</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Office Observation Modal -->
+  <div id="office-modal" class="hidden">
+    <div id="office-backdrop"></div>
+    <div id="office-panel">
+      <div id="office-header">
+        <span>Office</span>
+        <button id="btn-close-office">&times;</button>
+      </div>
+      <div id="office-room">
+        <div id="office-wall"></div>
+        <div id="office-window" aria-hidden="true"></div>
+        <div id="office-clock"></div>
+        <div id="office-floor"></div>
+        <div id="office-coffee" title="Coffee machine">☕</div>
+        <div id="office-plant" aria-label="potted sunflower"></div>
+        <div id="office-bush" aria-label="berry bushes"></div>
+        <div id="office-chest" aria-label="file cabinet"></div>
+        <div id="office-agents"></div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,76 @@
+[package]
+name = "app"
+version = "0.9.64"
+description = "Crew Deck Tauri MVP"
+authors = ["ly-x"]
+license = "MIT"
+repository = ""
+edition = "2021"
+rust-version = "1.77.2"
+# Tauri CLI needs this to pick the app binary out of the 3 [[bin]] targets
+# (app, mcp_proxy, ws_hub_smoke). Without it `cargo-tauri build` errors
+# "failed to find main binary". Debug `cargo build --bin app` doesn't need it.
+default-run = "app"
+
+[lib]
+name = "app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+# Standalone stdio MCP server + WS RPC client. Replaces mcp-bridge.cjs.
+# Built by `cargo build --bin mcp_proxy`. Not loaded by the Tauri app.
+[[bin]]
+name = "mcp_proxy"
+path = "src/bin/mcp_proxy/main.rs"
+
+# A1 smoke harness — bind :18317, spawn zsh, verify raw output.
+# required-features gates it out of cargo-tauri build (else Tauri bundles it into the .app).
+[[bin]]
+name = "ws_hub_smoke"
+path = "src/bin/ws_hub_smoke.rs"
+required-features = ["dev-tools"]
+
+# Standalone stdio MCP server for ChatGPT desktop — bidirectional messaging
+# subset (send_message + read_thread + check_inbox). No spawn/handoff/browser.
+# Built by `cargo build --bin mcp_proxy_chatgpt`. Not loaded by the Tauri app.
+[[bin]]
+name = "mcp_proxy_chatgpt"
+path = "src/bin/mcp_proxy_chatgpt/main.rs"
+
+[features]
+dev-tools = []
+
+[build-dependencies]
+tauri-build = { version = "2.6.3", features = [] }
+
+[dependencies]
+serde_json = { version = "1.0", features = ["preserve_order"] }
+serde = { version = "1.0", features = ["derive"] }
+log = "0.4"
+tauri = { version = "2.11.3", features = ["macos-private-api"] }
+tauri-plugin-log = "2"
+anyhow = "1"
+dirs = "5"
+reqwest = { version = "0.12", features = ["json"] }
+sha2 = "0.10"
+# Native confirm/alert dialog for window.confirm() override (Tauri WKWebView
+# blocks native JS confirm by default — returns false without showing a dialog).
+rfd = "0.14"
+# mcp_proxy binary deps (kept here so they're shared with the lib build cache)
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = { version = "0.24", features = ["connect", "rustls-tls-native-roots"] }
+rustls = { version = "0.23", features = ["ring"] }
+futures-util = "0.3"
+uuid = { version = "1", features = ["v4"] }
+portable-pty = "0.8"
+base64 = "0.22"
+rand = "0.8"
+rusqlite = { version = "0.31", features = ["bundled"] }
+md5 = "0.7"
+vt100 = "0.15"
+
+# macOS native APIs for: file-drop path resolution (NSPasteboard from
+# WKWebView HTML5 drop events — File.path is undefined in WKWebView,
+# so we read NSDragPboard directly to recover real file paths).
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSPasteboardItem", "NSWindow"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSString"] }

@@ -1,0 +1,202 @@
+# Crew Deck
+
+*A raft of AI agents, right at your desk.*
+
+A desktop multi-agent terminal workspace. Run Claude Code, Codex CLI, and
+plain shells side by side; let a manager agent dispatch tasks to workers,
+share memory across sessions, and optionally pair with a Chrome extension
+that captures page context for your AI.
+
+## Install
+
+### 1. Get the app
+
+Download the latest `.dmg` from Releases, drag **Crew Deck** into
+Applications, open it. First launch will:
+
+1. Start the embedded pty-server on `localhost:18316`.
+2. Deploy `mcp-bridge.cjs` to `~/Library/Application Support/Crew Deck/mcp/`.
+3. Register the `crew` MCP server in `~/.claude.json` and, if present,
+   `~/.codex/config.toml`.
+4. Open a window with your terminal sidebar.
+
+Restart any running `claude` / `codex` CLI so they pick up the new MCP entry.
+
+### 2. (Optional) Install the browser companion
+
+The companion adds browser-scoped MCP tools (live page inspection,
+screenshot, element click/fill, console errors, API capture) and a
+"Select Element → Ask Claude" flow from any webpage.
+
+1. Open `chrome://extensions/` → enable **Developer mode**.
+2. Click **Load unpacked** → pick `.../Crew Deck.app/Contents/Resources/extension/dist/`
+   (or the `extension/dist/` folder if you cloned the repo).
+3. Click the Crew Deck icon on any page → a floating panel (Shadow DOM)
+   appears in that tab.
+
+The companion keeps a persistent WebSocket to the same `:18316` the
+Electron app runs via a hidden offscreen document, so the connection
+survives the Manifest V3 service-worker sleep cycle.
+
+### Prerequisites
+
+You need **at least one** of these CLIs installed. The app coordinates them —
+it doesn't provide them itself:
+
+- **Claude Code** — [docs](https://docs.anthropic.com/en/docs/claude-code)
+- **Codex CLI** — [docs](https://developers.openai.com/codex)
+
+## Build from source
+
+```bash
+git clone https://github.com/magic76/koolo-deck.git
+cd koolo-deck
+./install.sh         # installs deps, builds everything
+cd app && npm start  # run in dev mode (DevTools auto-open)
+```
+
+Or build a distributable `.dmg`:
+
+```bash
+./pack.sh
+# → app/release/Crew Deck-<version>-<arch>.dmg
+```
+
+## Usage highlights
+
+**Sidebar** groups terminals into Team / Ephemeral / Shells. Each agent
+card shows status (idle / dispatched / running / error), unread badges,
+and context %. Click the role name to pick a new role; drag to reorder.
+Cmd+1..9 switches, Cmd+W closes, Cmd+Shift+R force-reloads a blank
+terminal.
+
+**Teams** — group roles into explicit `TeamGroup`s (e.g. *Alpha Squad =
+manager + dev + reviewer*) with a named leader, or rely on the default
+tag-based grouping. Teams drive both sidebar headers and the pixel-art
+*office view* — each team gets its own room so the scene doesn't get
+crowded.
+
+**Agent roles** — configured in Settings → Agent Roles. Each role has a
+cwd, system context, startup command, and optional tags/leader flag.
+Drop a manager onto one terminal and have it orchestrate workers.
+
+**Dynamic workers** — `spawn_adhoc_worker({ roleName, cwd })` from a
+manager creates a one-off worker without pre-configuring the role.
+
+**Shared memory** — `remember()` / `recall()` read and write
+`AGENTS.md` (shared, per cwd) and `.claude/memory/<role>.md` (private).
+Both are browsable and editable in-app via the memory viewer.
+
+**Cross-agent messaging** — `send_message(to, content)` writes
+`[from <role> | id:N] …` into the target's PTY stdin, which their CLI
+treats as a new user turn. Tag groups and broadcast (`*`) supported.
+The Message Log panel replays the whole stream, with markdown, code
+fences, spill-file expansion, team filter, and search. Panel can be
+floated or docked.
+
+**Browser companion (optional)** — when loaded, the same MCP server
+exposes `get_current_page`, `take_screenshot`, `query_selector`,
+`click_element`, `fill_input`, `get_api_requests`, etc.
+`pickExtensionRoute` in pty-server sends browser-scoped tools to the
+companion WebSocket so they keep working even when the caller is an
+Electron terminal with no real `chrome.tabs`.
+
+## Crew MCP tools
+
+Auto-registered with Claude Code and Codex as `crew`. Grouped by family:
+
+### Terminal lifecycle & I/O
+| Tool | Purpose |
+|---|---|
+| `list_terminals` | Enumerate active terminals |
+| `spawn_worker(role)` | Start a pre-configured role's terminal |
+| `spawn_adhoc_worker(name, cwd, …)` | Start an ephemeral worker without pre-config |
+| `kill_worker(role)` | Close a worker terminal |
+| `write_to_terminal(role, text)` | Dispatch a prompt to another agent |
+| `handoff(to, payload)` | Structured hand-off of a task |
+| `read_terminal_output(role, lines)` | Peek at a worker's output |
+| `read_session_archive(role, …)` | Read cold-tier archived output |
+| `wait_for_marker(role, marker, fromPosition)` | Block until worker emits a marker |
+| `wait_for_many_markers([…])` | Same, across multiple workers |
+
+### Agent coordination
+| Tool | Purpose |
+|---|---|
+| `send_message(to, content)` | Agent-to-agent messaging (framed into PTY stdin) |
+| `send_message_and_wait(to, content, …)` | Send, block for a reply |
+| `get_peers()` | Discover other agents |
+| `get_dispatches()` | List current hand-offs |
+| `emit_progress(text)` | Heartbeat for a long-running task |
+| `get_progress(role)` | Read another agent's progress ring |
+| `read_thread(from, to, …)` | Replay a conversation |
+| `search_messages(query)` | Full-text search the message log |
+| `check_inbox(role)` | Drain queued messages |
+| `report_done(role)` | Signal task completion |
+
+### Memory
+| Tool | Purpose |
+|---|---|
+| `remember(scope, key, value)` | Persist to `AGENTS.md` or `.claude/memory/<role>.md` |
+| `recall(keyword?)` | Load role + shared memory |
+
+### Browser (companion-only)
+| Tool | Purpose |
+|---|---|
+| `get_current_page` | URL + title of the active tab |
+| `get_page_content(selector?)` | Page text / DOM dump |
+| `get_console_errors` | Recent console errors |
+| `take_screenshot` | Base64 PNG of the active tab |
+| `query_selector(selector)` | DOM queries |
+| `get_open_tabs` | List all tabs |
+| `get_api_requests` | Captured fetch/XHR |
+| `fill_input` / `click_element` / `navigate`, `scroll`, `hover`, `press_key`, `select_option`, `watch_tab`, `evaluate` | Page automation |
+
+## Architecture at a glance
+
+Single WebSocket hub on `:18316`; three client kinds.
+
+```
+Claude Code / Codex CLI
+   │ stdio
+mcp-bridge.cjs  ────ws:18316────┐
+                               │
+Chrome extension (optional)    │      Electron main process
+ offscreen doc (persistent ws) │      ┌──────────────────────┐
+   └─► service-worker          ├──►   │ pty-server (library) │
+         ├─ chrome.tabs        │      │  node-pty shells     │
+         └─ chrome.scripting   │      │  agent messaging     │
+                               │      │  MCP relay + memory  │
+Electron renderer ─ws:18316─────┘      └──────────────────────┘
+ (terminals, sidebar, msglog,
+  office view, annotator)
+```
+
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for data-flow diagrams, module
+map, and design-decision notes.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Right-side terminal blank | `Cmd+Shift+R` to force-reload xterm |
+| "sender identity unknown" in MCP | Restart the AI CLI so it re-reads env (esp. Codex, which needs `env_vars = ["CREW_DECK_SESSION_ID"]`) |
+| Claude can't find `crew` MCP | Quit and relaunch Claude; verify with `claude mcp list` |
+| Port 18316 occupied | `lsof -ti:18316 \| xargs kill -9`, relaunch the app |
+| Browser MCP returns "No active tab" | Send an annotation from the companion panel first — that binds the session to the tab. Or install the companion if you haven't. |
+| Companion ws not reconnecting | Disable + re-enable the extension in `chrome://extensions`. The offscreen doc recreates on load. |
+| macOS "Can't verify developer" | Right-click app → Open (first time only — we don't ship notarized builds) |
+| Legacy LaunchAgent from old install | `launchctl bootout gui/$(id -u)/com.crewdeck 2>/dev/null; rm -f ~/Library/LaunchAgents/com.crewdeck.plist` |
+
+## Directory layout
+
+```
+koolo-deck/
+  app/               Electron: main, preload, renderer (TS+Vite), builder config
+  extension/         Chrome companion (MV3): background, offscreen, content
+  pty-server/        WS hub + PTY host + MCP handlers (bundled into app)
+  mcp-bridge/        stdio→ws proxy (bundled into app.asar as .cjs)
+  docs/              Design notes, integration reports, demo material
+  install.sh         Dev setup — install deps + build everything
+  pack.sh            Build distributable .dmg
+  AGENTS.md          Shared crew memory (read by agents at runtime)
+```

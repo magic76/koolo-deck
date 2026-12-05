@@ -1,0 +1,26 @@
+/*
+ * Opt-in focus treatment for renderer controls. Import this file from the
+ * renderer entry point once components migrate to `.a11y-focus-ring`.
+ */
+:root {
+  --focus-ring-color: color-mix(in srgb, var(--accent) 82%, white);
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+}
+
+.a11y-focus-ring:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.a11y-focus-within:focus-within {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .a11y-focus-ring,
+  .a11y-focus-within {
+    scroll-behavior: auto;
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "manifest_version": 3,
+  "name": "Crew Deck",
+  "version": "1.2.0",
+  "description": "Multi-agent AI CLI workspace with messaging, shared memory, and annotation",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAm4L+ng3L5Dht5EFsEKuZjbxipWxx/T0UQoNAZvIZWf2/5nd9vFWlQD2g59EGMbZAksgrG5HfAKi3as37khVs4pdq4qCsGt7Plp54SOkEg03cke/QrsHDiOab9j2UTonP7UehM0rXw9+b0Gyuoup2zDJLteR/eh7FoVoVx9m+x6f5PbLTZPWBGZ/jzMz0NBHqnulSVJi0esKlcPV4U+9B5EyJDSRyKBgMYbV0eKQzeOE+TEd03Puxbx/SVBlFkhepiBzGjpRa7YnAf5NuHxMg8mgZjPop7ftj852iew9nPBi5rkqsshNZniNBU934wk4JtXjQ7cDGc8W2kI9yXJWZ1QIDAQAB",
+  "permissions": [
+    "activeTab",
+    "cookies",
+    "scripting",
+    "storage",
+    "tabs",
+    "offscreen",
+    "declarativeNetRequest",
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "exclude_matches": ["*://docs.google.com/*", "*://sheets.google.com/*", "*://slides.google.com/*", "*://drive.google.com/*"],
+      "js": ["content/mock-hydrator.js"],
+      "run_at": "document_start",
+      "world": "ISOLATED"
+    },
+    {
+      "matches": ["<all_urls>"],
+      "exclude_matches": ["*://docs.google.com/*", "*://sheets.google.com/*", "*://slides.google.com/*", "*://drive.google.com/*"],
+      "js": ["content/api-interceptor.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["<all_urls>"],
+      "exclude_matches": ["*://docs.google.com/*", "*://sheets.google.com/*", "*://slides.google.com/*", "*://drive.google.com/*"],
+      "js": ["content/content.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "http://localhost:3100/*",
+        "https://growth-lens.qa1fdg.net/*",
+        "https://growth-lens.toolsfdg.net/*"
+      ],
+      "js": ["content/crew-bridge-main.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "http://localhost:3100/*",
+        "https://growth-lens.qa1fdg.net/*",
+        "https://growth-lens.toolsfdg.net/*"
+      ],
+      "js": ["content/crew-bridge-isolated.js"],
+      "world": "ISOLATED",
+      "run_at": "document_start"
+    }
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Crew Deck"
+  }
+}

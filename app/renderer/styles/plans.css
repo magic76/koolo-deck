@@ -1,0 +1,804 @@
+/* ------------------------------------------------------------------ */
+/* Plan Tree panel (🎯) — multi-agent plan with live status updates    */
+/* ------------------------------------------------------------------ */
+
+/* Svelte mount wrapper — an undecorated <div id="plans-mount"></div>
+   sits between the flex-column .crew-tab-pane and #plans-panel-inline
+   after the s9 migration. It needs flex:1 + min-height:0 + flex column
+   so #plans-panel-inline (height:100%) has a real bounded height to
+   resolve against. Without this, the inner #plans-list overflow:auto
+   never kicks in because the parent chain collapses to zero height
+   and the cards just push the layout. */
+#plans-mount {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Inline plans panel, hosted inside the Crew right-panel's Plans tab.
+   No positioning of its own — fills the tab pane. */
+#plans-panel-inline {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--accent-soft);
+  color: var(--fg);
+  overflow: hidden;
+  font: 12px -apple-system, system-ui, sans-serif;
+}
+
+#plans-header {
+  flex: 0 0 auto;
+  padding: 6px 10px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--fg-faint);
+  font-weight: 600;
+}
+
+#plans-header-actions { display: flex; gap: 4px; }
+#plans-header button {
+  background: transparent;
+  border: none;
+  color: var(--fg-muted);
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 3px;
+}
+#plans-header button:hover { background: var(--accent-soft); color: var(--fg); }
+
+#plans-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 10px;
+}
+
+#plans-empty {
+  padding: 16px;
+  color: var(--fg-muted);
+  text-align: center;
+  font-size: 11.5px;
+}
+
+.plan-card {
+  background: var(--accent-soft);
+  border: 1px solid var(--fg-faint);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.plan-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.plan-card-header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.plan-trash {
+  background: transparent;
+  border: none;
+  color: var(--fg-muted);
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 3px;
+}
+.plan-trash:hover { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+.plan-view {
+  background: transparent;
+  border: none;
+  color: var(--fg-muted);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 3px;
+}
+.plan-view:hover { background: var(--accent-soft); color: var(--accent); }
+
+#btn-plans-clear-finished {
+  font-size: 11px;
+  padding: 3px 8px;
+  background: transparent;
+  border: 1px solid var(--fg-faint);
+  border-radius: 3px;
+  color: var(--fg);
+  cursor: pointer;
+}
+#btn-plans-clear-finished:hover {
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  border-color: var(--border-strong);
+  color: var(--danger);
+}
+
+.plan-goal {
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--fg);
+  flex: 1 1 auto;
+}
+
+.plan-meta {
+  font-size: 10.5px;
+  color: var(--fg-muted);
+  margin-top: 2px;
+}
+
+.plan-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 0 8px;
+  font-size: 10px;
+  color: var(--fg-muted);
+}
+.plan-progress-count {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--success);
+  white-space: nowrap;
+}
+.plan-progress-bar {
+  flex: 1;
+  height: 4px;
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.plan-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #4ec9b0, #7af0d2);
+  border-radius: 2px;
+  transition: width 0.3s ease;
+}
+.plan-progress-pct {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--success);
+  white-space: nowrap;
+}
+
+.plan-status {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.plan-status.pending    { background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--warning); }
+.plan-status.approved   { background: linear-gradient(90deg, rgba(74,144,226,.2), rgba(122,240,210,.15)); color: #4a90e2; border-color: rgba(74,144,226,.3); }
+.plan-status.executing  { background: linear-gradient(90deg, rgba(74,144,226,.2), rgba(122,240,210,.15)); color: #4a90e2; border-color: rgba(74,144,226,.3); }
+.plan-status.completed  { background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
+.plan-status.failed     { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+.plan-status.aborted    { background: var(--bg-elev-2); color: var(--bg-elev-2); }
+.plan-status.deleted    { background: var(--bg-elev-2); color: var(--bg-elev-2); }
+
+/* Soft-deleted card — dim so it reads as "not current" but still legible. */
+.plan-card:has(.plan-status.deleted) {
+  opacity: 0.55;
+  border-style: dashed;
+}
+
+.plan-restore, .plan-purge {
+  background: transparent;
+  border: none;
+  color: var(--fg-muted);
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 3px;
+}
+.plan-restore:hover { background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
+.plan-purge:hover   { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+
+#btn-plans-show-deleted {
+  font-size: 11px;
+  padding: 3px 8px;
+  background: transparent;
+  border: 1px solid var(--fg-faint);
+  border-radius: 3px;
+  color: var(--fg);
+  cursor: pointer;
+}
+#btn-plans-show-deleted:hover { background: var(--bg-elev-2); }
+#btn-plans-show-deleted.active { background: var(--bg-elev-2); border-color: var(--bg-elev-2); color: var(--fg); }
+
+/* Expected-participants chip row — derived from pendingDispatch.workflowSelections.
+ * Sits between the card header and action/step area. Display-only; no
+ * interaction, no enforcement. Chip tooltip lists every (workflow, slot)
+ * the role was tapped for. */
+.plan-participants {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: 10.5px;
+}
+.plan-participants-label {
+  color: var(--fg-muted);
+  margin-right: 2px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  font-size: 9.5px;
+  font-weight: 600;
+}
+.plan-participant-chip {
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  color: var(--fg);
+  padding: 1px 7px;
+  border-radius: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  cursor: help;
+}
+
+.plan-actions {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.plan-actions button {
+  padding: 4px 10px;
+  background: var(--accent-soft);
+  color: var(--fg);
+  border: 1px solid var(--fg-faint);
+  border-radius: 3px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.plan-actions button:hover { background: var(--accent-soft); }
+.plan-actions button.approve { background: color-mix(in srgb, var(--success) 18%, transparent); border-color: var(--success); color: var(--success); }
+.plan-actions button.approve:hover { background: color-mix(in srgb, var(--success) 18%, transparent); }
+.plan-actions button.edit { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.plan-actions button.edit:hover { background: var(--accent-soft); }
+.plan-actions button.abort { background: color-mix(in srgb, var(--danger) 18%, transparent); border-color: var(--danger); color: var(--danger); }
+.plan-actions button.abort:hover { background: color-mix(in srgb, var(--danger) 18%, transparent); }
+
+.plan-steps { list-style: none; margin: 0; padding: 6px 0 2px; }
+
+.plan-step {
+  position: relative;
+  padding-left: 24px;
+  margin-bottom: 8px;
+  list-style: none;
+}
+.plan-step::before {
+  content: '';
+  position: absolute;
+  left: 10px; top: 0; bottom: 0;
+  width: 1.5px;
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+.plan-step:last-child::before {
+  bottom: auto;
+  height: 14px;
+}
+.plan-step::after {
+  content: '';
+  position: absolute;
+  left: 10px; top: 14px;
+  width: 14px; height: 1.5px;
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+.plan-step:first-child::before {
+  top: 14px;
+}
+
+.step-card {
+  background: color-mix(in srgb, var(--fg) 2.5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fg) 5%, transparent);
+  border-radius: 8px;
+  padding: 10px 12px;
+  transition: background .15s, border-color .15s;
+}
+.step-card:hover {
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  border-color: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+.step-card.running {
+  border-left: 3px solid var(--accent);
+  background: rgba(74,144,226,.04);
+  box-shadow: 0 0 12px rgba(74,144,226,.1);
+}
+.step-card.dispatched {
+  border-left: 3px solid var(--accent);
+  background: rgba(74,144,226,.02);
+}
+.step-card.done {
+  border-left: 3px solid var(--success);
+  opacity: 0.7;
+}
+.step-card.pending {
+  border-left: 3px solid var(--fg-faint);
+}
+.step-card.failed {
+  border-left: 3px solid var(--danger);
+  background: rgba(224,108,117,.04);
+}
+.step-card.skipped {
+  border-left: 3px solid var(--fg-faint);
+  opacity: 0.5;
+}
+
+.step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.step-icon {
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  flex-shrink: 0;
+  position: relative;
+}
+.step-icon.done {
+  background: linear-gradient(135deg, #4ec9b0, #7af0d2);
+  color: #0b0d12;
+}
+.step-icon.running {
+  background: linear-gradient(135deg, #4a90e2, #7af0d2);
+  color: #fff;
+}
+.step-icon.running::after {
+  content: '';
+  position: absolute; inset: -3px;
+  border: 2px solid rgba(74,144,226,.4);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: plan-spin 1.2s linear infinite;
+}
+.step-icon.dispatched {
+  background: linear-gradient(135deg, #4a90e2, #7af0d2);
+  color: #fff;
+}
+.step-icon.pending {
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  color: var(--fg-faint);
+  border: 1.5px solid color-mix(in srgb, var(--fg) 10%, transparent);
+}
+.step-icon.failed {
+  background: linear-gradient(135deg, #e06c75, #f08a92);
+  color: #fff;
+}
+.step-icon.skipped {
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  color: var(--fg-faint);
+  border: 1.5px solid color-mix(in srgb, var(--fg) 10%, transparent);
+}
+@keyframes plan-spin { to { transform: rotate(360deg); } }
+
+.step-id {
+  font-size: 11px;
+  color: var(--fg);
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.step-assignee {
+  font-size: 10px;
+  color: var(--success);
+  padding: 1px 8px;
+  background: rgba(78,201,176,.1);
+  border-radius: 10px;
+}
+.step-status-tag {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: .3px;
+  margin-left: auto;
+  font-weight: 600;
+}
+.status-tag-running, .status-tag-dispatched { color: var(--accent); }
+.status-tag-done { color: var(--success); }
+.status-tag-pending, .status-tag-skipped { color: var(--fg-faint); }
+.status-tag-failed { color: var(--danger); }
+
+.step-summary {
+  font-size: 11px;
+  color: var(--fg-muted);
+  margin: 4px 0 4px 30px;
+  line-height: 1.4;
+}
+
+.step-narrative {
+  font-size: 10px;
+  margin-left: 30px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  margin-top: 2px;
+  word-break: break-word;
+}
+.step-narrative.dispatch {
+  background: rgba(74,144,226,.06);
+  color: #8ba8d8;
+  border-left: 2px solid rgba(74,144,226,.3);
+}
+.step-narrative.reply {
+  background: rgba(78,201,176,.06);
+  color: #6ec5a8;
+  border-left: 2px solid rgba(78,201,176,.3);
+}
+
+.step-deps {
+  font-size: 9px;
+  color: var(--fg-faint);
+  margin: 4px 0 0 30px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.step-dep-chip {
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  padding: 1px 5px;
+  border-radius: 3px;
+  color: var(--fg-muted);
+}
+
+.step-appended {
+  font-size: 9px;
+  color: var(--fg-faint);
+  margin: 4px 0 0 30px;
+  font-style: italic;
+}
+
+.step-error {
+  font-size: 10px;
+  color: var(--danger);
+  background: rgba(224,108,117,.06);
+  border-left: 2px solid rgba(224,108,117,.3);
+  padding: 4px 8px;
+  border-radius: 4px;
+  margin: 4px 0 0 30px;
+  word-break: break-word;
+}
+
+/* Collapse trigger — the goal column (title + meta) is clickable.
+ * Cursor:pointer hints at the affordance, a leading chevron glyph
+ * shows current state. State persisted per plan id in localStorage. */
+.plan-goal-col {
+  flex: 1 1 auto;
+  cursor: pointer;
+  user-select: none;
+}
+.plan-goal-col:hover .plan-collapse-chevron {
+  color: var(--fg);
+}
+.plan-collapse-chevron {
+  display: inline-block;
+  color: var(--fg-faint);
+  margin-right: 5px;
+  font-size: 10px;
+  line-height: 1;
+  transition: color 0.1s;
+}
+
+.plan-card.plan-collapsed .plan-participants,
+.plan-card.plan-collapsed .plan-actions,
+.plan-card.plan-collapsed .plan-steps {
+  display: none;
+}
+
+/* Mark-done button on individual steps — hover-revealed, only on
+ * non-terminal steps. Escape hatch for the common case where a worker
+ * finished the work but forgot to call report_done(). */
+.plan-step-mark-done {
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
+  color: var(--fg-muted);
+  font-size: 9px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  cursor: pointer;
+  margin-left: 8px;
+  opacity: 0;
+  transition: opacity 0.1s;
+  font-family: inherit;
+  white-space: nowrap;
+}
+.plan-step:hover .plan-step-mark-done {
+  opacity: 1;
+}
+.plan-step-mark-done:hover {
+  background: rgba(78,201,176,.1);
+  border-color: rgba(78,201,176,.3);
+  color: var(--success);
+}
+
+/* ─── + New Plan modal ──────────────────────────────────────────────── */
+
+#btn-plans-new {
+  background: color-mix(in srgb, var(--success) 18%, transparent);
+  color: var(--success);
+  border: 1px solid var(--success);
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: 500;
+  margin-right: 6px;
+}
+#btn-plans-new:hover {
+  background: color-mix(in srgb, var(--success) 18%, transparent);
+  color: var(--fg);
+  border-color: var(--success);
+}
+
+#new-plan-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#new-plan-modal.hidden { display: none; }
+#new-plan-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+}
+#new-plan-panel {
+  position: relative;
+  background: var(--bg-elev-1);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  width: min(540px, 94vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  color: var(--fg);
+  font-size: 13px;
+}
+#new-plan-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+}
+#btn-new-plan-close {
+  background: transparent;
+  border: none;
+  color: var(--fg-muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+#btn-new-plan-close:hover { color: var(--fg); }
+
+#new-plan-form {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+}
+.new-plan-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.new-plan-label {
+  font-size: 11px;
+  color: var(--fg-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  font-weight: 500;
+}
+.new-plan-required { color: var(--danger); margin-left: 2px; }
+.new-plan-hint {
+  font-size: 10.5px;
+  color: var(--fg-faint);
+  margin-top: 2px;
+}
+
+/* Label row for fields that need an adjacent action (e.g. Workflows →
+ * Manage… link that jumps to Settings). Keeps the label left-aligned
+ * with the primary baseline and parks the action at the far right. */
+.new-plan-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.new-plan-manage-link {
+  background: none;
+  border: none;
+  color: var(--accent);
+  font-size: 10.5px;
+  cursor: pointer;
+  padding: 0;
+  text-decoration: none;
+}
+.new-plan-manage-link:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+/* Workflow checkbox list — one row per workflow file. Rendered as a stack
+ * so a handful of workflows stay skimmable; if users accumulate dozens,
+ * revisit with a search / collapse UI. */
+#new-plan-workflow-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--bg-elev-1);
+  border: 1px solid var(--bg-elev-2);
+  border-radius: 5px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+/* Row is a column — checkbox header on top, slot rows (when ticked) below. */
+.new-plan-workflow-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 2px;
+}
+.new-plan-workflow-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--fg);
+  font-size: 12px;
+  cursor: pointer;
+}
+.new-plan-workflow-header input[type="checkbox"] {
+  margin: 0;
+  cursor: pointer;
+}
+.new-plan-workflow-header:hover {
+  color: var(--fg);
+}
+
+/* Slot rows are the per-workflow slot→peer dropdowns, shown when the
+ * workflow is ticked. Indented so they visually hang off the checkbox
+ * header. Hidden until the checkbox is checked. */
+.workflow-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: 22px;
+}
+.workflow-slots.hidden { display: none; }
+.workflow-slot-row {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 6px;
+  align-items: center;
+}
+.workflow-slot-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+.workflow-slot-select {
+  background: var(--bg-elev-1);
+  border: 1px solid var(--bg-elev-2);
+  color: var(--fg);
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-family: inherit;
+  font-size: 11px;
+  outline: none;
+}
+.workflow-slot-select:focus {
+  border-color: var(--accent);
+}
+/* Unassigned slot gets a soft amber tint — enough to draw the eye without
+ * blocking. "not assigned" is a warning, not an error. */
+.workflow-slot-select.workflow-slot-unassigned {
+  background: color-mix(in srgb, var(--warning) 18%, transparent);
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+#new-plan-goal,
+#new-plan-context,
+#new-plan-assignee {
+  background: var(--bg-elev-1);
+  border: 1px solid var(--bg-elev-2);
+  color: var(--fg);
+  border-radius: 5px;
+  padding: 7px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  outline: none;
+  transition: border-color 0.15s;
+}
+#new-plan-goal:focus,
+#new-plan-context:focus,
+#new-plan-assignee:focus {
+  border-color: var(--success);
+}
+#new-plan-context {
+  resize: vertical;
+  min-height: 72px;
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+#new-plan-assignee:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+#new-plan-error {
+  background: rgba(224, 108, 117, 0.1);
+  border: 1px solid rgba(224, 108, 117, 0.3);
+  color: var(--danger);
+  padding: 7px 10px;
+  border-radius: 5px;
+  font-size: 11.5px;
+}
+#new-plan-error.hidden { display: none; }
+
+#new-plan-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+#new-plan-actions button {
+  padding: 6px 14px;
+  border-radius: 5px;
+  font-size: 12px;
+  cursor: pointer;
+  font-family: inherit;
+  border: 1px solid transparent;
+  transition: background 0.12s, border-color 0.12s;
+}
+#btn-new-plan-cancel {
+  background: transparent;
+  color: var(--fg-muted);
+  border-color: var(--border);
+}
+#btn-new-plan-cancel:hover {
+  background: var(--bg-elev-2);
+  color: var(--fg);
+  border-color: var(--border-strong);
+}
+#btn-new-plan-submit {
+  background: color-mix(in srgb, var(--success) 18%, transparent);
+  color: var(--success);
+  border-color: var(--success);
+  font-weight: 500;
+}
+#btn-new-plan-submit:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--success) 18%, transparent);
+  color: var(--fg);
+  border-color: var(--success);
+}
+#btn-new-plan-submit:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

@@ -1,0 +1,185 @@
+/* ------------------------------------------------------------------ */
+/* Paper airplane — lightweight "message fly" animation, used when    */
+/* send_message fires (vs. the walk animation used by write_to_terminal) */
+/* ------------------------------------------------------------------ */
+
+.avatar-message-fly,
+.office-message-fly {
+  position: absolute;
+  z-index: 60;
+  /* Demo-visibility: 32px emoji (was 26) + 2.2s travel (was 1.4s) so the
+   * animation stays on screen long enough to register from a projector
+   * 10m away. Eased out so arrival is gentle. */
+  font-size: 32px;
+  pointer-events: none;
+  transition: transform 2.2s cubic-bezier(0.25, 0.0, 0.2, 1), opacity 0.5s linear;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
+}
+.avatar-message-fly.urgent,
+.office-message-fly.urgent { color: #ff6060; text-shadow: 0 0 6px rgba(255, 60, 60, 0.6); }
+
+/* Expanding ring emitted at the source the instant a message fires —
+ * grabs the viewer's eye and makes the origin agent unambiguous even
+ * if the envelope is off-screen when it finishes. Single pulse, ~600ms. */
+@keyframes message-pulse-ring {
+  0%   { transform: scale(0.3); opacity: 0.7; }
+  100% { transform: scale(1.8); opacity: 0; }
+}
+.avatar-message-pulse,
+.office-message-pulse {
+  position: absolute;
+  z-index: 59;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px; /* center on (left,top) anchor */
+  border-radius: 50%;
+  border: 2px solid rgba(78, 201, 176, 0.85);
+  pointer-events: none;
+  animation: message-pulse-ring 600ms ease-out forwards;
+  will-change: transform, opacity;
+}
+.avatar-message-pulse.urgent,
+.office-message-pulse.urgent { border-color: rgba(255, 96, 96, 0.9); }
+
+/* Landing chat bubble — shows the message preview above the TARGET
+ * for ~2s after the envelope arrives. Unlike the trailing label that
+ * rides with the envelope, this stays put so the viewer has time to
+ * read it after their eye has followed the plane across the room. */
+@keyframes message-landing-bubble {
+  0%   { transform: translateY(4px) scale(0.85); opacity: 0; }
+  10%  { transform: translateY(0) scale(1.0); opacity: 1; }
+  80%  { transform: translateY(0) scale(1.0); opacity: 1; }
+  100% { transform: translateY(-6px) scale(1.0); opacity: 0; }
+}
+.avatar-message-landing,
+.office-message-landing {
+  position: absolute;
+  z-index: 61;
+  max-width: 220px;
+  padding: 4px 9px;
+  border-radius: 10px;
+  background: rgba(32, 40, 38, 0.95);
+  color: #e8f4ef;
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: normal;
+  word-break: break-word;
+  pointer-events: none;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(120, 200, 170, 0.35);
+  animation: message-landing-bubble 2200ms ease-out forwards;
+  will-change: transform, opacity;
+}
+.avatar-message-landing.urgent,
+.office-message-landing.urgent {
+  background: rgba(60, 20, 20, 0.95);
+  color: #ffe8e8;
+  border-color: rgba(255, 110, 110, 0.5);
+}
+/* Little tail pointing down at the target's head. */
+.avatar-message-landing::after,
+.office-message-landing::after {
+  content: '';
+  position: absolute;
+  bottom: -5px;
+  left: 50%;
+  margin-left: -4px;
+  width: 0;
+  height: 0;
+  border: 4px solid transparent;
+  border-top-color: rgba(32, 40, 38, 0.95);
+}
+.avatar-message-landing.urgent::after,
+.office-message-landing.urgent::after { border-top-color: rgba(60, 20, 20, 0.95); }
+
+/* Caption that trails a paper airplane — shows the summary of what's
+ * being sent so the viewer can glimpse content without opening the
+ * target terminal. Matches the plane's transition so they fly in sync. */
+.office-message-label {
+  position: absolute;
+  z-index: 59;
+  max-width: 180px;
+  padding: 2px 7px;
+  border-radius: 10px;
+  background: rgba(30, 30, 30, 0.88);
+  color: #e8e8e8;
+  font-size: 10px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  transition: transform 1.4s cubic-bezier(0.25, 0.0, 0.2, 1), opacity 0.5s linear;
+  will-change: transform, opacity;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.office-message-label.urgent {
+  background: rgba(110, 20, 20, 0.9);
+  color: #ffe0e0;
+  border-color: rgba(255, 80, 80, 0.4);
+}
+
+
+/* --- Conversation relationship trails (demo feature B) --------------- */
+/* Fading SVG curve drawn between source and target after a message
+ * lands. Stacks opacity when the same pair exchange multiple messages
+ * in quick succession so repeat collaborators visually "thicken".
+ * Both layers are pointer-events:none so trails never eat clicks. */
+.message-trail-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 58;
+  overflow: visible;
+}
+/* Global (sidebar) trail overlay is pinned to the viewport. */
+.message-trail-layer.global {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+}
+.message-trail-path {
+  fill: none;
+  stroke: #4ec9b0;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-dasharray: 3 4;
+  opacity: 0;
+  animation: trail-fade 5s ease-out forwards;
+  filter: drop-shadow(0 0 3px rgba(78, 201, 176, 0.45));
+}
+.message-trail-path.urgent {
+  stroke: #ff6060;
+  filter: drop-shadow(0 0 3px rgba(255, 96, 96, 0.5));
+}
+@keyframes trail-fade {
+  0%   { opacity: 0.65; stroke-dashoffset: 0; }
+  100% { opacity: 0;    stroke-dashoffset: 24; }
+}
+
+
+/* --- Dispatch flow line (UX7) --------------------------------------- */
+/* Animated SVG path drawn from dispatcher card to worker card on
+ * handoff. The path strokes itself in (stroke-dashoffset → 0) over
+ * 600ms via JS-set transition, then fades. Layer is viewport-pinned
+ * and pointer-events:none so it never eats clicks. */
+.ux-dispatch-flow-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 62;
+  overflow: visible;
+}
+.ux-dispatch-flow-svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.ux-dispatch-flow-path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 4px var(--accent));
+}

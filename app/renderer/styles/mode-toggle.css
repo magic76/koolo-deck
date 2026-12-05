@@ -1,0 +1,11 @@
+/* ========== Mode toggle (Lite / Pro) — enlarged for easier clicking ========== */
+#btn-mode-toggle {
+  padding: 6px 8px;
+  min-width: 32px;
+  min-height: 28px;
+}
+#btn-mode-toggle svg {
+  width: 18px !important;
+  height: 18px !important;
+}
+

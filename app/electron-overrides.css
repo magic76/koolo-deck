@@ -1,0 +1,75 @@
+/* Electron-app-specific CSS overrides for the extension renderer.
+ * Injected via webContents.insertCSS() on dom-ready so there's no flash. */
+
+/* Tab binding / share page controls are inside the annotator status bar.
+   Annotator itself is hidden-by-default in base.css and only re-shown in
+   companion mode, so we don't need a hide rule here for it. */
+#link-terminal-select,
+#tab-label { display: none !important; }
+
+/* Lite/Pro mode toggle bar — legacy from Chat mode, not useful in the
+ * Electron app (which is always "Pro"). The bar contained only the
+ * sun-icon toggle; hiding the whole bar reclaims vertical space. */
+#terminal-tab-bar { display: none !important; }
+
+/* ----- Titlebar overlay -----
+ * A transparent 28px strip fixed to the top of the window. The whole strip is
+ * a macOS-style drag region so the user can grab anywhere up there to move
+ * the window, but it's position:fixed so it doesn't take any vertical space
+ * or push content down. Buttons inside it get -webkit-app-region: no-drag
+ * so they stay clickable.
+ *
+ * Traffic lights (titleBarStyle: hiddenInset) render in the left ~80px of
+ * this same area — the drag strip covers them conceptually but the native
+ * buttons sit on top and receive clicks normally. */
+
+.electron-titlebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 28px;
+  z-index: 10000;
+  -webkit-app-region: drag;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 10px;
+  pointer-events: auto;
+  /* Solid background so scrolling terminal content doesn't bleed through. */
+  background: #1e1e1e;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* Push all body content below the fixed titlebar so nothing renders behind it. */
+body {
+  padding-top: 28px !important;
+}
+
+.electron-titlebar-btn {
+  -webkit-app-region: no-drag;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #d4d4d4;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: 4px;
+  transition: background 0.1s;
+}
+
+.electron-titlebar-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* macOS traffic lights (from titleBarStyle: hiddenInset) sit in the left
+ * ~78px of the top area. Any header bar that appears at top:0 needs to
+ * inset its left content past them. The views listed here are the ones
+ * that overlap today; add more as they appear. */
+#settings-header,
+#roles-header,
+#user-page-header {
+  padding-left: 78px !important;
+}
+

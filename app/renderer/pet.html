@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden;
+    background: transparent;
+    pointer-events: none;
+  }
+  .pet {
+    position: absolute;
+    right: 10px; bottom: 10px;
+    width: 64px; height: 128px;
+    user-select: none;
+    cursor: pointer;
+    filter: drop-shadow(0 2px 4px rgba(0,0,0,0.45));
+    transition: opacity 0.4s ease;
+    pointer-events: auto;
+  }
+  .pet.dragging { cursor: grabbing; }
+  .pet .glyph {
+    display: block;
+    width: 64px; height: 128px;
+    background-image: url('./dist/assets/avatars/sprout.png');
+    background-repeat: no-repeat;
+    background-size: 384px 256px;
+    image-rendering: pixelated;
+    background-position-y: -128px;
+    animation: sprite-anim 0.8s steps(6) infinite;
+  }
+  .pet.working .glyph {
+    background-position-y: 0px;
+    animation: sprite-anim 0.4s steps(6) infinite;
+  }
+  @keyframes sprite-anim {
+    from { background-position-x: 0px; }
+    to   { background-position-x: -384px; }
+  }
+  .pet .label {
+    position: absolute;
+    left: 50%; bottom: -22px;
+    transform: translateX(-50%);
+    font: 10px -apple-system, sans-serif;
+    color: #ccc;
+    padding: 1px 6px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .pet.sleeping { opacity: 0.4; }
+
+  /* ---- Chat panel ---- */
+  .chat-panel {
+    position: absolute;
+    right: 84px; bottom: 10px;
+    width: 320px;
+    max-height: 400px;
+    background: rgba(25, 25, 30, 0.95);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+    pointer-events: auto;
+    font: 12px -apple-system, sans-serif;
+    color: #ddd;
+  }
+  .chat-panel.open { display: flex; }
+  .chat-header {
+    display: flex;
+    align-items: center;
+    padding: 6px 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    gap: 6px;
+  }
+  .chat-header select {
+    flex: 1;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 4px;
+    color: #eee;
+    font-size: 11px;
+    padding: 3px 6px;
+    outline: none;
+  }
+  .chat-header .close-btn {
+    background: none; border: none;
+    color: #888; font-size: 16px;
+    cursor: pointer; padding: 0 4px;
+  }
+  .chat-header .close-btn:hover { color: #fff; }
+  .chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+    max-height: 320px;
+    min-height: 80px;
+  }
+  .chat-msg {
+    margin-bottom: 6px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    word-wrap: break-word;
+  }
+  .chat-msg.from-user {
+    background: rgba(90, 130, 255, 0.2);
+    text-align: right;
+  }
+  .chat-msg.from-agent {
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .chat-msg .sender {
+    font-size: 10px;
+    color: #888;
+    margin-bottom: 2px;
+  }
+  .chat-msg .body {
+    white-space: pre-wrap;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+  .chat-input-row {
+    display: flex;
+    border-top: 1px solid rgba(255,255,255,0.08);
+    padding: 6px;
+    gap: 6px;
+  }
+  .chat-input-row input {
+    flex: 1;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 6px;
+    padding: 6px 8px;
+    color: #eee;
+    font-size: 12px;
+    outline: none;
+  }
+  .chat-input-row input:focus {
+    border-color: rgba(90,150,255,0.5);
+  }
+  .chat-input-row button {
+    background: rgba(90,130,255,0.8);
+    border: none;
+    border-radius: 6px;
+    padding: 6px 12px;
+    color: #fff;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .chat-input-row button:hover { background: rgba(90,130,255,1); }
+</style>
+</head>
+<body>
+  <script>
+    const { ipcRenderer } = require('electron');
+
+    let pet = null;
+    let chatPanel = null;
+    let chatMessages = null;
+    let roleSelect = null;
+    let mode = 'idle';
+    let chatOpen = false;
+    let ws = null;
+    let pollTimer = null;
+    let pollId = 0;
+    let messages = [];
+    let knownRoles = [];
+    let selectedRole = 'crew';
+
+    function init() {
+      // Create pet element
+      pet = document.createElement('div');
+      pet.className = 'pet sleeping';
+      pet.innerHTML = '<div class="glyph"></div><span class="label">Crew Deck</span>';
+      document.body.appendChild(pet);
+
+      // Chat panel
+      chatPanel = document.createElement('div');
+      chatPanel.className = 'chat-panel';
+      chatPanel.innerHTML = `
+        <div class="chat-header">
+          <span style="flex:1;font-weight:500;font-size:11px">Crew Deck</span>
+          <button class="close-btn">✕</button>
+        </div>
+        <div class="chat-messages"></div>
+        <div class="chat-input-row" style="flex-direction:column;gap:4px">
+          <select class="role-select"><option value="crew">crew</option></select>
+          <div style="display:flex;gap:6px">
+            <input type="text" placeholder="Say something…" />
+            <button>Send</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(chatPanel);
+
+      chatMessages = chatPanel.querySelector('.chat-messages');
+      roleSelect = chatPanel.querySelector('.role-select');
+      const closeBtn = chatPanel.querySelector('.close-btn');
+      const input = chatPanel.querySelector('input');
+      const sendBtn = chatPanel.querySelector('.chat-input-row button');
+
+      closeBtn.addEventListener('click', () => closeChat());
+      sendBtn.addEventListener('click', () => sendChat(input));
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) sendChat(input); });
+      roleSelect.addEventListener('change', () => { selectedRole = roleSelect.value; });
+
+      // Drag pet = move window; click (no drag) = toggle chat.
+      let clickStart = 0, didDrag = false, startScreenX = 0, startScreenY = 0;
+      pet.addEventListener('mousedown', (e) => {
+        clickStart = Date.now();
+        didDrag = false;
+        startScreenX = e.screenX;
+        startScreenY = e.screenY;
+        const onMove = (ev) => {
+          const dx = ev.screenX - startScreenX;
+          const dy = ev.screenY - startScreenY;
+          if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+            didDrag = true;
+            // Move the whole window by the delta.
+            ipcRenderer.send('pet:move', dx, dy);
+            startScreenX = ev.screenX;
+            startScreenY = ev.screenY;
+          }
+        };
+        const onUp = () => {
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+          if (!didDrag && Date.now() - clickStart < 300) {
+            if (chatOpen) closeChat();
+            else openChat();
+          }
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+        e.preventDefault();
+      });
+
+      startWs();
+      // Default: chat open on startup.
+      setTimeout(() => openChat(), 500);
+    }
+
+    function openChat() {
+      chatOpen = true;
+      chatPanel.classList.add('open');
+      ipcRenderer.send('pet:chat-open', true);
+      setTimeout(() => {
+        scrollToBottom();
+        const input = chatPanel.querySelector('input');
+        if (input) input.focus();
+      }, 150);
+    }
+
+    function closeChat() {
+      chatOpen = false;
+      chatPanel.classList.remove('open');
+      ipcRenderer.send('pet:chat-open', false);
+    }
+
+    function scrollToBottom() {
+      if (chatMessages) chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+
+    function addMessageToUI(msg) {
+      if (!chatMessages) return;
+      const div = document.createElement('div');
+      const isUser = msg.from === 'user';
+      div.className = 'chat-msg ' + (isUser ? 'from-user' : 'from-agent');
+      const sender = (msg.from || '?') + ' → ' + (msg.to || '?');
+      div.innerHTML = '<div class="sender">' + sender + '</div><div class="body"></div>';
+      div.querySelector('.body').textContent = msg.content || msg.rawContent || '';
+      chatMessages.appendChild(div);
+      while (chatMessages.children.length > 500) chatMessages.removeChild(chatMessages.firstChild);
+      scrollToBottom();
+    }
+
+    function sendChat(input) {
+      const text = input.value.trim();
+      if (!text || !ws || ws.readyState !== 1) return;
+      const toRole = selectedRole || 'crew';
+      ws.send(JSON.stringify({ type: 'user_chat', content: text, to: toRole }));
+      input.value = '';
+    }
+
+    function updateRoleList(peers) {
+      const roles = peers.filter(p => p.role && p.wsConnected).map(p => p.role);
+      if (JSON.stringify(roles) === JSON.stringify(knownRoles)) return;
+      knownRoles = roles;
+      if (!roleSelect) return;
+      const prev = roleSelect.value;
+      roleSelect.innerHTML = '';
+      for (const r of roles) {
+        const opt = document.createElement('option');
+        opt.value = r; opt.textContent = r;
+        roleSelect.appendChild(opt);
+      }
+      if (roles.includes(prev)) roleSelect.value = prev;
+      else if (roles.includes('crew')) roleSelect.value = 'crew';
+      else if (roles.length > 0) roleSelect.value = roles[0];
+      selectedRole = roleSelect.value;
+    }
+
+    // ---- Status: any agent working = pet working ----
+    function applyGlobalStatus(peers) {
+      const anyWorking = peers.some(p =>
+        p.wsConnected && p.role &&
+        (p.dispatchStatus === 'running' || p.dispatchStatus === 'dispatched' ||
+         (p.dispatchStatus === 'idle' && typeof p.idleSeconds === 'number' && p.idleSeconds < 5))
+      );
+      const newMode = anyWorking ? 'running' : 'idle';
+      if (newMode === mode) return;
+      mode = newMode;
+      if (!pet) return;
+      pet.classList.remove('sleeping', 'working');
+      if (mode === 'running') pet.classList.add('working');
+      else pet.classList.add('sleeping');
+    }
+
+    // ---- WS connection ----
+    const WS_URL = 'ws://localhost:' + (window.__crewDeckPort || 18316);
+
+    let historyLoaded = false;
+    let wsInstance = 0;
+
+    function startWs() {
+      // Close any existing connection first to prevent duplicates.
+      if (ws) {
+        try { ws.onclose = null; ws.close(); } catch {}
+        ws = null;
+      }
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      wsInstance++;
+      const myInstance = wsInstance;
+      ws = new WebSocket(WS_URL);
+      ws.onopen = () => {
+        if (myInstance !== wsInstance) { try { ws.close(); } catch {} return; }
+        ws.send(JSON.stringify({ type: 'mcp_init' }));
+        console.log('[pet] WS connected (instance ' + myInstance + ')');
+        // Load message history on first connect.
+        if (!historyLoaded) {
+          ws.send(JSON.stringify({ __mcp: true, type: 'read_thread', id: 'pet-history', limit: 200 }));
+        }
+        pollTimer = setInterval(() => {
+          if (ws.readyState === 1) {
+            pollId++;
+            ws.send(JSON.stringify({ __mcp: true, type: 'get_peers', id: 'pet-' + pollId }));
+          }
+        }, 2000);
+      };
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(typeof ev.data === 'string' ? ev.data : ev.data.toString());
+          // read_thread response → load history
+          if (msg.__mcp && msg.id === 'pet-history' && msg.data && msg.data.messages) {
+            historyLoaded = true;
+            for (const m of msg.data.messages) {
+              messages.push(m);
+              addMessageToUI(m);
+            }
+            console.log('[pet] loaded', msg.data.messages.length, 'history messages');
+          }
+          // get_peers response
+          if (msg.__mcp && msg.data && msg.data.peers) {
+            const peers = msg.data.peers;
+            updateRoleList(peers);
+            applyGlobalStatus(peers);
+          }
+          // agent_message → chat log (show ALL, dedup by id)
+          if (msg.type === 'agent_message') {
+            if (typeof msg.id === 'number' && messages.some(m => m.id === msg.id)) {
+              // Already have this message (from history load), skip.
+            } else {
+              messages.push(msg);
+              addMessageToUI(msg);
+            }
+          }
+        } catch {}
+      };
+      ws.onclose = () => {
+        if (myInstance !== wsInstance) return;
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        setTimeout(startWs, 3000);
+      };
+      ws.onerror = () => { if (myInstance === wsInstance) { try { ws.close(); } catch {} } };
+    }
+
+    init();
+    console.log('[pet] window booted');
+  </script>
+</body>
+</html>

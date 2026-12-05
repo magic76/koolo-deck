@@ -1,0 +1,178 @@
+{
+  "generated_at": "2026-05-27",
+  "note": "crew-deck MCP tool registry. Source-of-truth list. Regenerate via: python3 scripts/crew-dead-features.py --regenerate-registry",
+  "tools": [
+    {
+      "name": "abort_plan",
+      "source": "mcp-bridge/tools/plans.ts"
+    },
+    {
+      "name": "append_plan_step",
+      "source": "mcp-bridge/tools/plans.ts"
+    },
+    {
+      "name": "apply_style_patch",
+      "source": "mcp-bridge/tools/visual-sync.ts"
+    },
+    {
+      "name": "browser_call",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "capture_api_response",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "check_inbox",
+      "source": "mcp-bridge/tools/crew-messaging.ts"
+    },
+    {
+      "name": "click_element",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "companion_guide",
+      "source": "mcp-bridge/tools/companion.ts"
+    },
+    {
+      "name": "debug_origin",
+      "source": "mcp-bridge/tools/crew-core.ts"
+    },
+    {
+      "name": "evaluate_script",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "fill_input",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "get_api_requests",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "get_console_errors",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "get_current_page",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "get_dispatches",
+      "source": "mcp-bridge/tools/crew-coord.ts"
+    },
+    {
+      "name": "get_open_tabs",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "get_page_content",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "get_peers",
+      "source": "mcp-bridge/tools/crew-coord.ts"
+    },
+    {
+      "name": "handoff",
+      "source": "mcp-bridge/tools/crew-coord.ts"
+    },
+    {
+      "name": "highlight_component",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "inspect_react",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "inspect_source",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "kill_worker",
+      "source": "mcp-bridge/tools/crew-core.ts"
+    },
+    {
+      "name": "load_my_persona",
+      "source": "mcp-bridge/tools/crew-coord.ts"
+    },
+    {
+      "name": "mock_api",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "mock_api_clear",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "mock_api_list",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "mutate_react",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "navigate_to",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "plan",
+      "source": "mcp-bridge/tools/plans.ts"
+    },
+    {
+      "name": "query_selector",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "recall",
+      "source": "mcp-bridge/tools/crew-coord.ts"
+    },
+    {
+      "name": "remember",
+      "source": "mcp-bridge/tools/crew-coord.ts"
+    },
+    {
+      "name": "report_done",
+      "source": "mcp-bridge/tools/crew-coord.ts"
+    },
+    {
+      "name": "select_option",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "send_message",
+      "source": "mcp-bridge/tools/crew-messaging.ts"
+    },
+    {
+      "name": "send_message_and_wait",
+      "source": "mcp-bridge/tools/crew-messaging.ts"
+    },
+    {
+      "name": "spawn_worker",
+      "source": "mcp-bridge/tools/crew-core.ts"
+    },
+    {
+      "name": "style_diff",
+      "source": "mcp-bridge/tools/visual-sync.ts"
+    },
+    {
+      "name": "switch_model",
+      "source": "mcp-bridge/tools/crew-coord.ts"
+    },
+    {
+      "name": "take_screenshot",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "triage",
+      "source": "mcp-bridge/tools/browser.ts"
+    },
+    {
+      "name": "visual_diff",
+      "source": "mcp-bridge/tools/visual-sync.ts"
+    }
+  ]
+}

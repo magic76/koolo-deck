@@ -1,0 +1,1340 @@
+/* ========== Agent Sidebar ========== */
+
+/* Animated border for working agents — a rotating conic-gradient ring
+ * that runs only while statusClass === 'working'. Uses @property --angle
+ * for smooth CSS-only rotation (Chromium 85+, Electron ships Chromium).
+ * Mask trick keeps the gradient only on the border, not the fill. */
+@property --ctx-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+@keyframes ctx-border-spin {
+  to { --ctx-angle: 360deg; }
+}
+.agent-card.working {
+  position: relative;
+}
+.agent-card.working::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(from var(--ctx-angle),
+    #4a90e2 0deg, #7af0d2 60deg, transparent 60deg, transparent 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+          mask-composite: exclude;
+  animation: ctx-border-spin 2.5s linear infinite;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.agent-card[data-status="running"] {
+  animation: pulse-glow 2s ease-in-out infinite;
+}
+.agent-card[data-status="dispatched"] {
+  transform: scale(1.02);
+}
+.agent-card[data-status="idle"] {
+  opacity: 0.7;
+}
+.agent-card.active[data-status="idle"] {
+  opacity: 1;
+}
+@keyframes pulse-glow {
+  0%, 100% { opacity: 0.8; }
+  50% { opacity: 1; }
+}
+
+#terminal-body {
+    display: flex;
+    flex-direction: row;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    height: 90vh;
+}
+#terminal-body.hidden {
+    display: none !important;
+}
+
+#agent-sidebar {
+    width: 90px;
+    min-width: 90px;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    overflow: hidden;
+    max-height: calc(100vh - 40px);
+    height: calc(100vh - 40px);
+    position: relative;
+    flex-shrink: 0;
+}
+
+#agent-list {
+    flex: 1 1 auto;
+    background: var(--bg-elev-1);
+    /* min-height:0 on a flex child is required for its overflow-y:auto to
+   * actually clip + scroll — without it the child refuses to shrink
+   * below its content size and overflow cascades up to the sidebar. */
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 0 240px 0; /* bottom gap so last card clears the fixed footer + call widget */
+    /* Slim 2px scrollbar — the default chromium bar was too chunky for a
+   * narrow sidebar. `scrollbar-width: thin` is Firefox/spec path;
+   * ::-webkit-scrollbar is for Chromium/Electron. */
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--fg) 20%, transparent) transparent;
+}
+#agent-list::-webkit-scrollbar {
+    width: 2px;
+    background: transparent;
+}
+#agent-list::-webkit-scrollbar-track {
+    background: transparent;
+}
+#agent-list::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--fg) 20%, transparent);
+    border-radius: 2px;
+}
+#agent-list::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--fg) 35%, transparent);
+}
+
+#agent-sidebar-footer {
+    /* Footer is pinned to the viewport bottom, not flexed into the sidebar,
+   * so it stays visible even if the app is embedded inside something
+   * with non-standard scroll behavior. Width mirrors #agent-sidebar
+   * (and its collapsed variant below). */
+    position: fixed;
+    left: 0;
+    bottom: 0;
+    width: 90px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px;
+    background: var(--bg-elev-1);
+}
+#agent-sidebar.collapsed #agent-sidebar-footer {
+    width: 40px;
+}
+.sidebar-footer-row {
+    display: flex;
+    gap: 4px;
+}
+#agent-sidebar-footer button {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 28px;
+    line-height: 1;
+    background: var(--bg-elev-1);
+    color: var(--fg-muted);
+    border: 1px solid var(--border-strong);
+    border-radius: 20px;
+    cursor: pointer;
+    font-size: 14px;
+    padding: 0;
+}
+#agent-sidebar-footer button:hover {
+    background: var(--bg-elev-2);
+    color: var(--fg);
+}
+/* The + row gets a distinct accent so it reads as the primary action. */
+.sidebar-footer-row:first-child button {
+    background: var(--accent-soft);
+    color: var(--fg);
+}
+.sidebar-footer-row:first-child button:hover {
+    background: var(--accent-soft);
+    color: var(--fg);
+}
+
+#terminal-container {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+}
+
+/* Agent cards */
+.agent-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 8px 4px 6px;
+    cursor: pointer;
+    position: relative;
+    user-select: none;
+    transition: background 0.1s;
+    min-width: 0; /* allow flex/grid to constrain card width */
+}
+.agent-card:hover {
+    background: var(--bg-elev-1);
+}
+.agent-card.active {
+    background: var(--accent-soft);
+}
+.agent-card.manager {
+}
+/* Drag-to-reorder states */
+.agent-card.dragging {
+    opacity: 0.4;
+}
+.agent-card.drag-over {
+    box-shadow: 0 -2px 0 0 var(--accent) inset;
+    background: rgba(78, 163, 255, 0.07);
+}
+/* Terminals that are displayed in the tile grid get a blue left marker
+ * so it's obvious at a glance which of the sidebar entries you'll find
+ * in the tile view. */
+.agent-card.in-grid {
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* Stuck indicator — agent hasn't moved for 5+min while holding an active
+ * task. Pulsing red dot at top-left; existing tooltip on .agent-card
+ * tells the user how long the silence has been. */
+.agent-card.stuck::before {
+    content: "";
+    position: absolute;
+    top: 5px;
+    left: 22px; /* right of the grid-check checkbox */
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--danger) 18%, transparent);
+    box-shadow: 0 0 0 0 rgba(255, 68, 68, 0.6);
+    animation: stuck-pulse 1.6s ease-out infinite;
+    z-index: 3;
+}
+@keyframes stuck-pulse {
+    0% {
+        box-shadow: 0 0 0 0 rgba(255, 68, 68, 0.7);
+    }
+    70% {
+        box-shadow: 0 0 0 8px rgba(255, 68, 68, 0);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(255, 68, 68, 0);
+    }
+}
+
+/* Error indicator — recent output contained an error pattern (Traceback,
+ * npm ERR!, fatal:, Error:). Pulsing orange dot next to the stuck dot
+ * position; cleared on focus. Both can coexist if both fire. */
+.agent-card.has-error::after {
+    content: "";
+    position: absolute;
+    top: 5px;
+    left: 32px; /* right of stuck dot slot to avoid overlap */
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--warning) 18%, transparent);
+    animation: error-pulse 1.6s ease-out infinite;
+    z-index: 3;
+}
+@keyframes error-pulse {
+    0% {
+        box-shadow: 0 0 0 0 rgba(255, 152, 0, 0.7);
+    }
+    70% {
+        box-shadow: 0 0 0 8px rgba(255, 152, 0, 0);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(255, 152, 0, 0);
+    }
+}
+
+/* Unread-message badge — top-right of the card, below the × close button,
+ * so it doesn't overlap the context bar at the bottom. */
+.agent-card-unread {
+    position: absolute;
+    top: 18px;
+    right: 3px;
+    background: color-mix(in srgb, var(--warning) 18%, transparent);
+    color: var(--bg);
+    font-size: 9px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 8px;
+    line-height: 1.2;
+    pointer-events: none;
+    animation: unread-pop 0.25s ease-out;
+}
+@keyframes unread-pop {
+    from {
+        transform: scale(0.6);
+        opacity: 0;
+    }
+    to {
+        transform: scale(1);
+        opacity: 1;
+    }
+}
+
+/* Gossip badge — "someone's talking about you" eyeball. Parked in the
+ * top-LEFT corner (unread sits top-right, close button also top-right).
+ * Tucked just under/next to the grid-checkbox area without overlap.
+ * Gentle side-to-side shake to draw a glance without being a siren. */
+.agent-card-gossip {
+    position: absolute;
+    top: 2px;
+    right: 22px;
+    font-size: 11px;
+    line-height: 1;
+    pointer-events: none;
+    animation: gossip-glance 1.8s ease-in-out infinite;
+    filter: drop-shadow(0 0 3px rgba(255, 200, 90, 0.55));
+}
+@keyframes gossip-glance {
+    0%,
+    100% {
+        transform: translateX(0) rotate(-4deg);
+    }
+    25% {
+        transform: translateX(-2px) rotate(-8deg);
+    }
+    50% {
+        transform: translateX(0) rotate(0deg);
+    }
+    75% {
+        transform: translateX(2px) rotate(6deg);
+    }
+}
+
+.agent-card-model {
+    font-size: 9px;
+    color: var(--fg-muted);
+    background: color-mix(in srgb, var(--fg) 6%, transparent);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 3px 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+    min-height: 20px;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+}
+.model-arrow {
+    opacity: 0.5;
+    font-size: 8px;
+    flex-shrink: 0;
+}
+.agent-card-model:hover {
+    color: var(--fg);
+    border-color: var(--fg-faint);
+    background: color-mix(in srgb, var(--fg) 14%, transparent);
+}
+.agent-card-model:hover .model-arrow {
+    opacity: 0.9;
+}
+/* Empty-state badge — startCommand has no --model yet. Dimmer so it
+   doesn't pretend to be an active selection, but still visibly clickable. */
+.agent-card-model.model-badge-empty {
+    color: var(--fg-muted);
+    font-style: italic;
+    opacity: 0.75;
+}
+/* Model picker modal — list of selectable models inside <Modal>.
+   Replaces the old .agent-card-model-dropdown inline popup. */
+.model-picker-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.model-picker-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    font-size: 12px;
+    color: var(--fg);
+    background: color-mix(in srgb, var(--fg) 4%, transparent);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 12px;
+    cursor: pointer;
+}
+.model-picker-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.model-picker-option:hover {
+    background: rgba(78, 163, 255, 0.12);
+    border-color: rgba(78, 163, 255, 0.3);
+    color: var(--fg);
+}
+.model-picker-option.active {
+    color: var(--accent);
+    border-color: rgba(78, 163, 255, 0.35);
+    background: rgba(78, 163, 255, 0.08);
+}
+.model-picker-empty {
+    color: var(--fg-faint);
+    font-size: 12px;
+    text-align: center;
+    padding: 12px 0;
+}
+
+/* Subtle outline on the card itself so even at a glance (without reading
+ * the eye emoji) you notice the frame pulsing. */
+.agent-card.gossiped {
+}
+
+
+.agent-card-avatar {
+    font-size: 22px;
+    line-height: 1;
+    margin-bottom: 4px;
+    min-height: 48px;
+    display: flex;
+    align-items: flex-end; /* sprite sits on ground */
+    justify-content: center;
+    position: relative;
+    transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.agent-card-avatar:hover {
+    transform: scale(1.1);
+}
+
+/* Pixel-character sprite sheet — Modern Interiors (LimeZu).
+   Composite PNG, 96×64 native, with two rows stacked:
+     Row 0 (y=  0-31): 6 walk frames (working / thinking states)
+     Row 1 (y= 32-63): 6 cross-legged sit frames (idle state)
+   Displayed at 2× → background-size 192×128, viewport 32×64.
+   State class drives BOTH horizontal walk cycle AND vertical row offset. */
+.avatar-sprite {
+    width: 32px;
+    height: 64px;
+    background-repeat: no-repeat;
+    background-size: 192px 128px;
+    background-position: 0 0;
+    image-rendering: pixelated;
+    image-rendering: -moz-crisp-edges;
+    transition: filter 0.25s;
+}
+
+/* Working: brisk walk cycle */
+.avatar-sprite.working {
+    animation: avatar-walk 0.6s steps(6) infinite;
+}
+/* Thinking: slower walk (wandering/thinking) */
+.avatar-sprite.thinking {
+    animation: avatar-walk 1.1s steps(6) infinite;
+    filter: brightness(0.95);
+}
+/* Idle: slow standing walk cycle on row 0 (same frames as working, just
+   stepped slowly). Agents never sit — idle reads as "standing at the desk,
+   gently shifting weight" rather than cross-legged on the floor. */
+.avatar-sprite.idle {
+    animation: avatar-walk 2.8s steps(6) infinite;
+    filter: brightness(0.92);
+}
+/* Done: static + green halo (added briefly on report_done) */
+.avatar-sprite.done {
+    filter: drop-shadow(0 0 5px var(--success));
+}
+
+/* Static image avatar — sways gently instead of sprite sheet animation */
+.avatar-static {
+    width: 32px;
+    height: 48px;
+    object-fit: contain;
+    image-rendering: auto;
+    transform-origin: bottom center;
+    position: relative;
+    z-index: 1;
+}
+.avatar-static.idle {
+    animation: static-sway 2.8s ease-in-out infinite alternate;
+    filter: brightness(0.92);
+}
+.avatar-static.working {
+    animation: static-sway 0.8s ease-in-out infinite alternate;
+}
+.avatar-static.thinking {
+    animation: static-bob 1.5s ease-in-out infinite alternate;
+    filter: brightness(0.95);
+}
+.avatar-static.done {
+    filter: drop-shadow(0 0 5px var(--success));
+    animation: static-sway 3s ease-in-out infinite alternate;
+}
+@keyframes static-sway {
+    0% { transform: rotate(-3deg) translateY(0); }
+    100% { transform: rotate(3deg) translateY(-1px); }
+}
+@keyframes static-bob {
+    0% { transform: translateY(0); }
+    100% { transform: translateY(-3px); }
+}
+
+@keyframes avatar-walk {
+    from {
+        background-position: 0 0;
+    }
+    to {
+        background-position: -192px 0;
+    }
+}
+
+/* Emoji fallback — same animation vibe, applied to the whole avatar span */
+.agent-card-avatar.emoji-working {
+    animation: emoji-pulse 0.6s ease-in-out infinite;
+}
+.agent-card-avatar.emoji-thinking {
+    animation: emoji-breathe 2s ease-in-out infinite;
+}
+.agent-card-avatar.emoji-idle {
+    animation: emoji-breathe 4s ease-in-out infinite;
+    opacity: 0.9;
+}
+.agent-card-avatar.emoji-done {
+    animation: emoji-bounce 0.8s ease-out;
+}
+
+/* Context fill — solid circle around the avatar showing context %. The fill
+   rises from the bottom and stays clipped inside the circle. */
+.agent-card-avatar[class*="ctx-ring-"]::before {
+    content: '';
+    position: absolute;
+    width: 50px;
+    height: 50px;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: linear-gradient(
+        to top,
+        var(--ctx-color, #4ea3ff) 0%,
+        var(--ctx-color, #4ea3ff) var(--ctx-pct, 0%),
+        var(--ctx-empty, rgba(255,255,255,0.08)) var(--ctx-pct, 0%),
+        var(--ctx-empty, rgba(255,255,255,0.08)) 100%
+    );
+    overflow: hidden;
+    z-index: 0;
+    pointer-events: none;
+}
+.agent-card-avatar[class*="ctx-ring-"]::after {
+    content: '';
+    position: absolute;
+    width: 50px;
+    height: 50px;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ctx-color, #4ea3ff) 45%, var(--border-strong, #777));
+    z-index: 0;
+    pointer-events: none;
+}
+.agent-card-avatar.ctx-ring-ok { --ctx-color: var(--accent); --ctx-empty: color-mix(in srgb, var(--accent) 12%, var(--panel, #fff)); }
+.agent-card-avatar.ctx-ring-warn { --ctx-color: var(--warning); --ctx-empty: color-mix(in srgb, var(--warning) 12%, var(--panel, #fff)); }
+.agent-card-avatar.ctx-ring-danger { --ctx-color: var(--danger); --ctx-empty: color-mix(in srgb, var(--danger) 12%, var(--panel, #fff)); }
+.agent-card-avatar.ctx-ring-none::before { display: none; }
+.agent-card-avatar.ctx-ring-none::after { display: none; }
+/* Keep sprite/emoji above the ring fill */
+.agent-card-avatar .avatar-sprite,
+.agent-card-avatar .agent-card-title {
+    position: relative;
+    z-index: 1;
+}
+
+@keyframes emoji-pulse {
+    0%,
+    100% {
+        transform: scale(1);
+    }
+    50% {
+        transform: scale(1.12);
+    }
+}
+@keyframes emoji-breathe {
+    0%,
+    100% {
+        opacity: 0.8;
+    }
+    50% {
+        opacity: 1;
+    }
+}
+@keyframes emoji-bounce {
+    0% {
+        transform: scale(1);
+    }
+    40% {
+        transform: scale(1.3);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+.agent-card-info {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    width: 100%;
+}
+.agent-card-name {
+    font-size: 10px;
+    color: var(--fg);
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    width: 100%;
+    padding: 2px;
+    border-radius: 3px;
+    cursor: default;
+}
+.agent-card-ctx-bar {
+    display: none;
+    width: 80%;
+    height: 3px;
+    border-radius: 2px;
+    background: #fff;
+    overflow: hidden;
+}
+.agent-card-ctx-bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.3s ease;
+}
+/* Only the active card's name shows pointer + hover affordance — that's the
+ * only one where clicking opens the role picker. Non-active names are just
+ * labels; clicking them falls through to switch terminal. */
+.agent-card-name.is-active-name {
+    cursor: pointer;
+}
+.agent-card-name.is-active-name:hover {
+    background: rgba(78, 163, 255, 0.15);
+    color: var(--fg);
+}
+.agent-card-last-stop {
+    position: absolute;
+    top: -10px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 7px;
+    line-height: 1;
+    z-index: 6;
+    pointer-events: none;
+    white-space: nowrap;
+}
+.agent-card-last-stop.recent { color: var(--success); }
+.agent-card-last-stop.warm { color: var(--warning); }
+.agent-card-last-stop.stale { color: var(--fg-faint); }
+
+/* ---- Title crown (private) --------------------------------------------
+ * Right-click a card → "Set title…" to mark a role with a nickname.
+ * Purely local; never leaves the renderer. The title floats directly
+ * over the avatar's airspace, offset high enough to clear the top-corner
+ * indicator dots (stuck/error/gossip/close) which live at the card edge.
+ */
+
+/* Avatar-relative anchor so .agent-card-title can absolute-position
+ * inside it. `.avatar-sprite` is centred inside at flex-end, leaving
+ * room above the sprite's head for the title. */
+.agent-card-avatar {
+    position: relative;
+}
+
+.agent-card-title {
+    position: absolute;
+    /* Sprite overflows upward out of the 48px avatar box; the head lands
+   * just above the avatar's top edge. Put the title right on the head
+   * by parking it a few pixels ABOVE the avatar top. Narrow enough to
+   * sit between the corner indicator dots (stuck/error at left ≤32px,
+   * gossip/close at right ≤22px on the parent card). */
+    top: -14px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 7px;
+    color: var(--warning);
+    font-style: italic;
+    font-weight: 600;
+    line-height: 1;
+    max-width: 43px;
+    width: fit-content;
+    padding: 1px 4px;
+    border-radius: 6px;
+    background: rgba(20, 16, 10, 0.85);
+    border: 1px solid rgba(216, 193, 138, 0.35);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: center;
+    pointer-events: none;
+    z-index: 5; /* above indicator dots (z-index:3) so the pill wins */
+}
+.agent-card.active .agent-card-title {
+    color: var(--warning);
+}
+:root[data-theme="light"] .agent-card-title,
+:root[data-theme="light"] .agent-card.active .agent-card-title {
+    color: #e8c44d;
+}
+
+/* Inline title editor — appears when the user picks "Set title…" from
+ * the context menu. Autofocused; Enter saves, Escape / blur cancels. */
+.agent-card-title-input {
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    bottom: 4px;
+    z-index: 6;
+    padding: 4px 6px;
+    border: 1px solid var(--accent);
+    border-radius: 4px;
+    background: rgba(18, 14, 26, 0.96);
+    color: var(--fg);
+    font-size: 11px;
+    line-height: 1.2;
+    outline: none;
+}
+.agent-card-title-input::placeholder {
+    color: var(--accent);
+}
+
+/* Compact nudge — appears on role cards when contextPercent >= 45.
+ * Positioned top-left next to the grid-checkbox so it shares the same
+ * visual "indicators rail" as gossip / unread. Button not <span> because
+ * it's interactive (click → save note + /compact).
+ */
+.agent-card-compact-nudge {
+    position: absolute;
+    top: 2px;
+    right: 80px;
+    z-index: 7;
+    background: var(--accent-soft);
+    border: none;
+    color: var(--accent);
+    font-size: 11px;
+    line-height: 1;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border-radius: 4px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.agent-card-compact-nudge:hover {
+    background: var(--accent-soft);
+}
+
+/* Accent color (per-role) — painted as a left border so it's visible
+ * even when the card is packed tight in a 90px sidebar. Custom property
+ * is set on the card element in terminal-sidebar.ts. */
+.agent-card.has-accent {
+}
+
+/* ==========================================================================
+ * The following rules were rescued from styles/org-chart.css when the org
+ * chart feature was deleted. They're load-bearing layout for the sidebar
+ * itself (card close ×, collapsed + wide modes, tree-view indent, the
+ * collapse button). Keep them here now that org-chart.css is gone.
+ * ========================================================================== */
+
+/* Close × on hover */
+.agent-card-close {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    background: transparent;
+    border: none;
+    color: var(--fg-faint);
+    font-size: 14px;
+    line-height: 1;
+    padding: 2px 5px;
+    border-radius: 3px;
+    cursor: pointer;
+    display: none;
+}
+.agent-card:hover .agent-card-close {
+    display: block;
+}
+.agent-card.active .agent-card-close {
+    display: block;
+}
+.agent-card-close:hover {
+    color: var(--danger);
+    background: rgba(0, 0, 0, 0.4);
+}
+
+/* Parked directly under the close × (top:2 right:2, ~18px tall).
+ * Per-CLI background colors mirror notch SessionRowView.agentBadgeColor:
+ * claude → .orange (var(--warning))
+ * codex  → .green  (var(--success))
+ * opencode → .purple (var(--accent)) */
+.agent-card-cli-label {
+    position: absolute;
+    top: 20px;
+    right: 2px;
+    color: var(--bg);
+    font-size: 8px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    text-transform: lowercase;
+    line-height: 1;
+    padding: 1px 3px;
+    border-radius: 3px;
+    pointer-events: none;
+    user-select: none;
+}
+.agent-card-cli-label.cli-claude   { background: color-mix(in srgb, var(--warning) 18%, transparent); }
+.agent-card-cli-label.cli-codex    { background: color-mix(in srgb, var(--success) 18%, transparent); }
+.agent-card-cli-label.cli-opencode { background: var(--accent-soft); }
+#agent-sidebar.collapsed .agent-card-cli-label {
+    display: none;
+}
+
+/* Sidebar width modes: narrow (avatar-only) | standard (default) | wide (2-col grid). */
+#agent-sidebar.collapsed {
+    width: 40px;
+    min-width: 40px;
+}
+#agent-sidebar.collapsed .agent-card-name,
+#agent-sidebar.collapsed .agent-card-close {
+    display: none;
+}
+#agent-sidebar.collapsed .agent-card-avatar {
+    font-size: 18px;
+}
+#agent-sidebar.collapsed .agent-card {
+    padding: 6px 2px;
+}
+#agent-sidebar.collapsed #agent-sidebar-footer button {
+    font-size: 11px;
+    padding: 4px 0;
+}
+
+/* Tree-view indent: worker cards within a team are visually nested under
+ * the manager card above them. Skipped in narrow / wide (2-col) modes
+ * since space is already tight / 2D grid isn't a hierarchy. */
+#agent-sidebar:not(.collapsed):not(.sidebar-wide) .agent-card.worker-child {
+}
+
+/* Wide mode: 2-column grid — same card width, more cards visible at once. */
+#agent-sidebar.sidebar-wide {
+    width: 260px;
+    min-width: 260px;
+    background: var(--bg-elev-1);
+}
+#agent-sidebar.sidebar-wide #agent-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    padding: 4px 4px 240px 4px;
+    align-content: start;
+}
+#agent-sidebar.sidebar-wide .sidebar-group-header {
+    grid-column: 1 / -1;
+}
+
+/* Group header is clickable (toggles collapse) → pointer cursor.
+   Draggable team headers get grab/grabbing. */
+.sidebar-group-header {
+    cursor: pointer;
+}
+/* Fixed-color dot before the group label — per-tag color set inline
+   (see AgentSidebar.groupDotColor). Size stable regardless of label
+   length so the caret/label/count rhythm stays aligned across groups. */
+.sidebar-group-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    display: inline-block;
+}
+.sidebar-group-header.draggable {
+    cursor: grab;
+}
+.sidebar-group-header.dragging {
+    opacity: 0.5;
+    cursor: grabbing;
+}
+.sidebar-group-header.drag-over {
+    box-shadow: 0 -2px 0 0 var(--accent) inset;
+    background: rgba(78, 163, 255, 0.07);
+}
+/* Grid cells default to auto-sized by content, which lets a long task
+ * preview blow past the 1fr column width. Pin to 100% of cell + min-width:0
+ * so the `.agent-card-task` ellipsis kicks in at the column boundary. */
+#agent-sidebar.sidebar-wide .agent-card {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+#agent-sidebar.sidebar-wide #agent-sidebar-footer {
+    width: 260px;
+}
+
+/* Row mode — compact horizontal rows, avatar + name + progress + status inline */
+#agent-sidebar.sidebar-row {
+    width: 200px;
+    min-width: 200px;
+    background: transparent;
+}
+#agent-sidebar.sidebar-row #agent-list {
+    padding: 4px 4px 240px 4px;
+}
+#agent-sidebar.sidebar-row .agent-card {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    margin-bottom: 3px;
+}
+#agent-sidebar.sidebar-row .agent-card-avatar {
+    font-size: 20px;
+    min-height: 40px;
+    margin-bottom: 0;
+    flex-shrink: 0;
+    width: 32px;
+    height: 40px;
+    overflow: visible;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+}
+#agent-sidebar.sidebar-row .avatar-sprite {
+    width: 32px;
+    height: 64px;
+    background-size: 192px 128px;
+    transform: scale(0.5);
+    transform-origin: bottom center;
+}
+#agent-sidebar.sidebar-row .agent-card-avatar[class*="ctx-ring-"]::before,
+#agent-sidebar.sidebar-row .agent-card-avatar[class*="ctx-ring-"]::after {
+    display: block;
+    width: 32px;
+    height: 32px;
+}
+#agent-sidebar.sidebar-row .agent-card-avatar[class*="ctx-ring-"]::before {
+    left: 50%;
+    top: 50%;
+}
+#agent-sidebar.sidebar-row .agent-card-avatar[class*="ctx-ring-"]::after {
+    left: 50%;
+    top: 50%;
+}
+#agent-sidebar.sidebar-row .agent-card-info {
+    flex: 1;
+    min-width: 0;
+    align-items: flex-start;
+    gap: 4px;
+}
+#agent-sidebar.sidebar-row .agent-card-name {
+    font-size: 12px;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#agent-sidebar.sidebar-row .agent-card-ctx-bar {
+    display: none;
+}
+#agent-sidebar.sidebar-row .agent-card-model {
+    font-size: 9px;
+    padding: 0 4px;
+    border-radius: 10px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid var(--border);
+    color: var(--fg-muted);
+    cursor: pointer;
+    height: 12px;
+    min-height: 12px;
+    line-height: 10px;
+}
+#agent-sidebar.sidebar-row .agent-card-model .model-arrow {
+    font-size: 8px;
+}
+#agent-sidebar.sidebar-row .agent-card-cli-label {
+    font-size: 8px;
+    padding: 1px 4px;
+    border-radius: 3px;
+    position: absolute;
+    right: 2px;
+    bottom: auto;
+    height: fit-content;
+    margin-top: 14px;
+    margin-bottom: 0;
+    line-height: 1;
+}
+#agent-sidebar.sidebar-row .agent-card-compact-nudge {
+    font-size: 11px;
+    padding: 0 2px;
+    background: none;
+    border: none;
+    flex-shrink: 0;
+    cursor: pointer;
+    position: absolute;
+    top: 2px;
+    left: 2px;
+}
+#agent-sidebar.sidebar-row .agent-card-status {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    padding: 0;
+    flex-shrink: 0;
+    margin-top: 3px;
+}
+#agent-sidebar.sidebar-row .agent-card-unread {
+    font-size: 9px;
+    min-width: 16px;
+    height: 16px;
+    line-height: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    flex-shrink: 0;
+}
+#agent-sidebar.sidebar-row .agent-card-task,
+#agent-sidebar.sidebar-row .agent-card-gossip,
+#agent-sidebar.sidebar-row .agent-card-title,
+#agent-sidebar.sidebar-row .agent-card-subagents {
+    display: none;
+}
+#agent-sidebar.sidebar-row .agent-card-close {
+    opacity: 0;
+    position: absolute;
+    right: 4px;
+    width: 16px;
+    height: 16px;
+    font-size: 10px;
+    line-height: 16px;
+}
+#agent-sidebar.sidebar-row .agent-card:hover .agent-card-close {
+    opacity: 1;
+}
+#agent-sidebar.sidebar-row .sidebar-group-header {
+    font-size: 10px;
+    padding: 4px 8px;
+}
+#agent-sidebar.sidebar-row #agent-sidebar-footer {
+    width: 200px;
+}
+
+#sidebar-top-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px;
+}
+#btn-sidebar-collapse {
+    background: transparent;
+    border: none;
+    color: var(--fg-faint);
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+#btn-sidebar-collapse:hover {
+    color: var(--fg);
+    background: var(--bg-elev-1);
+}
+#btn-sidebar-collapse[data-mode="standard"] rect:nth-child(1) { fill: var(--accent); }
+#btn-sidebar-collapse[data-mode="row"] rect:nth-child(2) { fill: var(--accent); }
+#btn-sidebar-collapse[data-mode="wide"] rect:nth-child(3) { fill: var(--accent); }
+
+#more-menu {
+    position: absolute;
+    bottom: 100%;
+    left: 4px;
+    right: 4px;
+    background: var(--bg-elev-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 30;
+}
+ #more-menu.hidden { display: none; }
+ #more-menu button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    width: 100%;
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-sm);
+    color: var(--fg-muted);
+    font-size: 11px;
+    cursor: pointer;
+    text-align: left;
+}
+#more-menu button:hover {
+    background: var(--accent-soft);
+    color: var(--fg);
+}
+
+
+.spawn-picker-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+}
+.spawn-picker-header-actions button {
+    font-size: 11px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    background: var(--bg-elev-2);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    cursor: pointer;
+}
+.spawn-picker-header-actions button:hover {
+    background: var(--bg-elev-3);
+}
+#spawn-picker-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* ---- Team card headers (sidebar) ---- */
+.team-dropzone {
+    display: contents;
+}
+.sidebar-group-header.team-card {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    margin: 2px 0;
+    border-radius: 8px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.08);
+    transition: background 0.15s, border-color 0.15s;
+}
+.sidebar-group-header.team-card:hover {
+    background: rgba(255,255,255,0.06);
+    border-color: rgba(255,255,255,0.12);
+}
+.sidebar-group-header.team-card.drag-over {
+    background: rgba(80,180,255,0.12);
+    border-color: rgba(80,180,255,0.35);
+}
+.team-projects-row {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 0 4px 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.team-projects-row::-webkit-scrollbar { display: none; }
+#agent-sidebar.sidebar-wide .team-projects-row {
+    grid-column: 1 / -1;
+}
+.team-project-chip {
+    font-size: 9px;
+    padding: 2px 8px;
+    border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.1);
+    background: rgba(255,255,255,0.04);
+    color: var(--fg-muted);
+    cursor: pointer;
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.team-project-chip:hover { color: var(--fg); border-color: rgba(255,255,255,0.2); }
+.team-project-chip.active {
+    color: var(--accent, #4ea3ff);
+    border-color: rgba(78,163,255,0.4);
+    background: rgba(78,163,255,0.08);
+}
+.team-card-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.team-card-row .sidebar-group-label {
+    flex: 1;
+    font-weight: 600;
+    font-size: 11px;
+}
+.team-card-row .sidebar-group-count {
+    font-size: 9px;
+    font-weight: 500;
+    background: rgba(255,255,255,0.1);
+    border-radius: 8px;
+    padding: 1px 6px;
+    min-width: 16px;
+    text-align: center;
+}
+.team-edit-btn {
+    font-size: 10px;
+    background: none;
+    border: none;
+    color: var(--fg-muted);
+    cursor: pointer;
+    padding: 1px 3px;
+    border-radius: 3px;
+    opacity: 0.7;
+    transition: opacity 0.15s;
+    line-height: 1;
+}
+.team-edit-btn:hover { opacity: 1 !important; background: rgba(255,255,255,0.1); }
+
+.team-card-desc {
+    font-size: 9px;
+    color: var(--fg-muted);
+    line-height: 1.3;
+    padding-left: 16px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+.team-card-desc.team-card-project {
+    cursor: pointer;
+    color: var(--accent, #4ea3ff);
+    -webkit-line-clamp: 1;
+}
+.team-card-desc.team-card-project:hover { text-decoration: underline; }
+
+/* ---- Team inline editor ---- */
+.team-card.editing {
+    padding: 8px;
+    flex-direction: column;
+    gap: 6px;
+    grid-column: 1 / -1;
+    width: 100%;
+}
+#agent-sidebar.sidebar-wide .team-card.editing {
+    grid-column: 1 / -1;
+}
+.team-edit-name {
+    width: 100%;
+    box-sizing: border-box;
+    background: rgba(0,0,0,0.3);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 4px;
+    color: var(--fg);
+    padding: 4px 6px;
+    font-size: 11px;
+    font-family: inherit;
+}
+.team-edit-desc {
+    width: 100%;
+    box-sizing: border-box;
+    background: rgba(0,0,0,0.3);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 4px;
+    color: var(--fg);
+    padding: 4px 6px;
+    font-size: 10px;
+    font-family: inherit;
+    resize: vertical;
+}
+.team-edit-name::placeholder,
+.team-edit-desc::placeholder {
+    color: var(--fg-muted);
+    opacity: 0.6;
+}
+.team-edit-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+}
+.team-edit-row select {
+    font-size: 10px;
+}
+.team-edit-row label {
+    font-size: 10px;
+    color: var(--fg-muted);
+}
+.team-edit-btns {
+    display: flex;
+    gap: 6px;
+}
+.team-edit-btns button {
+    font-size: 10px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.1);
+    background: rgba(255,255,255,0.06);
+    color: var(--fg);
+    cursor: pointer;
+}
+.team-edit-btns button.danger {
+    color: #ff6b6b;
+    border-color: rgba(255,107,107,0.2);
+}
+
+/* ---- Quick create team ---- */
+.team-quick-create {
+    display: flex;
+    gap: 4px;
+    padding: 6px 8px;
+}
+.team-quick-create input {
+    flex: 1;
+    background: rgba(0,0,0,0.3);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 4px;
+    color: var(--fg);
+    padding: 3px 6px;
+    font-size: 10px;
+    font-family: inherit;
+}
+.team-quick-create button {
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 3px;
+    border: 1px solid rgba(255,255,255,0.1);
+    background: rgba(255,255,255,0.06);
+    color: var(--fg);
+    cursor: pointer;
+}
+.team-add-btn {
+    display: block;
+    width: 100%;
+    text-align: center;
+    padding: 5px;
+    font-size: 10px;
+    color: var(--fg-muted);
+    background: none;
+    border: 1px dashed rgba(255,255,255,0.1);
+    border-radius: 6px;
+    cursor: pointer;
+    margin-top: 4px;
+    transition: border-color 0.15s, color 0.15s;
+}
+.team-add-btn:hover {
+    border-color: rgba(255,255,255,0.2);
+    color: var(--fg);
+}

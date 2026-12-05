@@ -1,0 +1,416 @@
+/* ========== Chat Panel ========== */
+#chat-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow: hidden;
+}
+
+#btn-new-chat {
+  background: transparent;
+  border: none;
+  border-left: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: 11px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+#btn-new-chat:hover { color: var(--fg); background: var(--bg-elev-2); }
+
+#chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chat-msg {
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.chat-msg.user {
+  background: var(--accent-soft);
+  border-left: 3px solid var(--accent);
+}
+
+.chat-msg.assistant {
+  background: color-mix(in srgb, var(--success) 18%, transparent);
+  border-left: 3px solid var(--success);
+}
+
+.chat-msg .chat-role {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 4px;
+}
+
+.chat-msg.user .chat-role { color: var(--accent); }
+.chat-msg.assistant .chat-role { color: var(--success); }
+
+.chat-msg .chat-text {
+  color: var(--fg);
+}
+
+.chat-msg .chat-text code {
+  background: var(--bg-elev-2);
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-family: 'SF Mono', monospace;
+  font-size: 12px;
+}
+
+.chat-msg .chat-text pre {
+  background: var(--bg);
+  padding: 8px;
+  border-radius: 6px;
+  overflow-x: auto;
+  margin: 6px 0;
+}
+
+@keyframes chat-cursor {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+.chat-msg.streaming .chat-text::after {
+  content: '|';
+  animation: chat-cursor 0.8s infinite;
+  color: var(--success);
+}
+
+#chat-input-area {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+#chat-input {
+  flex: 1;
+  padding: 8px 12px;
+  background: var(--bg-elev-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 13px;
+  resize: none;
+  line-height: 1.4;
+}
+#chat-input:focus { outline: none; border-color: var(--accent); }
+#chat-input:disabled { opacity: 0.5; }
+
+#chat-send {
+  width: 38px;
+  height: 38px;
+  background: var(--accent-soft);
+  color: var(--fg);
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#chat-send:hover { background: var(--accent-soft); }
+#chat-send:disabled { opacity: 0.5; cursor: not-allowed; }
+
+#chat-stop {
+  width: 38px;
+  height: 38px;
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  color: var(--fg);
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#chat-stop:hover { opacity: 0.85; }
+
+/* View tabs (Chat / Terminal) */
+.view-tab {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 14px;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.view-tab:hover { color: var(--fg); background: var(--bg-elev-2); }
+.view-tab.active { color: var(--fg); border-bottom-color: var(--accent); }
+
+#term-controls, #chat-controls {
+  display: flex;
+  align-items: center;
+}
+
+/* Links section */
+#links-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#links-total-count {
+  color: var(--fg-muted);
+  font-weight: 400;
+}
+
+#figma-add, #refs-add {
+  display: flex;
+  gap: 4px;
+}
+
+#figma-add input, #refs-add input {
+  flex: 1;
+  padding: 5px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  font-size: 11px;
+  background: var(--bg-elev-2);
+  color: var(--fg);
+}
+
+#figma-add input:focus, #refs-add input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+#ref-label {
+  max-width: 80px;
+}
+
+#btn-add-figma, #btn-add-ref {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 4px;
+  font-size: 16px;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#btn-add-figma {
+  background: var(--accent-soft);
+  color: var(--fg);
+}
+
+#btn-add-ref {
+  background: var(--accent-soft);
+  color: var(--fg);
+}
+
+#btn-add-figma:hover, #btn-add-ref:hover {
+  opacity: 0.85;
+}
+
+/* Reference Links */
+#refs-list {
+  margin-bottom: 0;
+}
+
+.ref-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background: var(--bg-elev-2);
+  border-radius: 4px;
+  margin-bottom: 4px;
+  font-size: 11px;
+}
+
+.ref-item .ref-label {
+  font-weight: 600;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.ref-item .ref-url {
+  color: var(--accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.ref-item .remove-btn {
+  background: none;
+  border: none;
+  color: var(--danger);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 2px;
+  flex-shrink: 0;
+}
+
+#refs-add {
+  display: flex;
+  gap: 4px;
+}
+
+#refs-add input {
+  flex: 1;
+  padding: 5px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  font-size: 11px;
+  background: var(--bg-elev-2);
+  color: var(--fg);
+}
+
+#ref-label {
+  max-width: 90px;
+}
+
+#refs-add input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+#btn-add-ref {
+  width: 28px;
+  height: 28px;
+  background: var(--accent-soft);
+  color: var(--fg);
+  border: none;
+  border-radius: 4px;
+  font-size: 16px;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#btn-add-ref:hover {
+  opacity: 0.85;
+}
+
+/* Description */
+#description {
+  width: 100%;
+  min-height: 60px;
+  padding: 8px;
+  border: 1px solid var(--fg);
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+
+/* Send button */
+.primary-btn {
+  width: 100%;
+  padding: 12px;
+  background: var(--accent-soft);
+  color: var(--fg);
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+
+.primary-btn:hover {
+  opacity: 0.9;
+}
+
+.primary-btn:disabled {
+  background: var(--fg);
+  cursor: not-allowed;
+}
+
+.primary-btn:disabled:hover {
+  opacity: 1;
+}
+
+
+/* Startup hint */
+#startup-hint {
+  padding: 8px 10px;
+  font-size: 11px;
+  color: var(--fg-muted);
+  background: var(--bg-elev-1);
+  border-radius: 6px;
+  margin-bottom: 10px;
+  font-family: 'SF Mono', 'Menlo', monospace;
+}
+
+#startup-hint code {
+  color: var(--accent);
+  background: var(--bg);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+/* Attachment indicator bar (in terminal view) */
+#attach-indicator {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  background: var(--accent-soft);
+  border-top: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+#attach-indicator .attach-icon {
+  flex-shrink: 0;
+}
+
+#attach-indicator .attach-summary {
+  flex: 1;
+}
+
+#attach-indicator .attach-hint {
+  color: var(--accent);
+  font-style: italic;
+  font-size: 10px;
+}
+
+/* Mode toggle button */
+#btn-mode-toggle {
+  background: transparent;
+  border: none;
+  border-left: 1px solid var(--border);
+  color: var(--fg-muted);
+  padding: 4px 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+}
+
+#btn-mode-toggle:hover {
+  color: var(--fg);
+  background: var(--bg-elev-2);
+}
+
