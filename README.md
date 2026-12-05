@@ -72,9 +72,7 @@ terminal.
 
 **Teams** — group roles into explicit `TeamGroup`s (e.g. *Alpha Squad =
 manager + dev + reviewer*) with a named leader, or rely on the default
-tag-based grouping. Teams drive both sidebar headers and the pixel-art
-*office view* — each team gets its own room so the scene doesn't get
-crowded.
+tag-based grouping. Teams drive sidebar headers and role grouping.
 
 **Agent roles** — configured in Settings → Agent Roles. Each role has a
 cwd, system context, startup command, and optional tags/leader flag.
@@ -170,7 +168,7 @@ Chrome extension (optional)    │      Electron main process
                                │      │  MCP relay + memory  │
 Electron renderer ─ws:18316─────┘      └──────────────────────┘
  (terminals, sidebar, msglog,
-  office view, annotator)
+  annotator)
 ```
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for data-flow diagrams, module
@@ -202,6 +200,10 @@ koolo-deck/
   pack.sh            Local Tauri app + bundle ZIP (Apple Silicon)
   AGENTS.md          Shared crew memory (read by agents at runtime)
 ```
+
+## Retired desktop add-ons
+
+Office, Desktop Pet, Dynamic Island and Deck-specific permission approval are retired. Approve or deny tools directly in the Claude Code, Codex or OpenCode terminal; Deck does not override native permission settings. Stop/SessionStart hooks and statusline remain for agent coordination. If you manually installed an older `crew-notch-hook.py`, `crew-notch-hook.sh`, `crew-notch-codex-hook.py` or `crewnotch-bridge.ts`, remove only its PermissionRequest registration or replace the manually installed script/plugin with the telemetry-only version under `notch-helper/`. Do not change unrelated hooks or native CLI approval policies. Restart existing CLI sessions after the change. Quit any previously running CrewNotch helper manually; no old user files are deleted.
 
 ## Local-only distribution
 

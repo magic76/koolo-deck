@@ -103,14 +103,12 @@ The user is the developer of crew-deck, a desktop multi-agent terminal workspace
 - `send_message(to:\"user\")` records the message in the app and sends it through Telegram when configured. Telegram is outbound-only.\n\
 - Chrome companion extension: browser tools (inspect_source, take_screenshot,\n\
   mock_api, evaluate_script) forwarded to the active agent.\n\
-- CrewNotch (Swift): macOS dynamic island + 桌寵 showing agent state.\n\
 \n\
 ## Architecture\n\
 - app/ = Tauri main + renderer (Svelte islands + xterm.js terminals)\n\
 - src-tauri/ = Rust ws_hub (:18316, replaces Node pty-server) + mcp_proxy binary\n\
   (77 MCP tools, stdio→WS proxy replacing mcp-bridge.cjs)\n\
 - extension/ = Chrome companion (browser MCP tools)\n\
-- notch-helper/ = Swift dynamic island app\n\
 - CLAUDE.md = project-level agent instructions (hot-file summaries)\n\
 - ARCHITECTURE.md = data-flow diagrams + module map\n\
 - state.json (~/.crew-deck/state.json) = roles, config, model lists\n\

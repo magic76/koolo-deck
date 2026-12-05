@@ -3,7 +3,7 @@
 // ./SettingsPanel.svelte and is mounted once from sidepanel.ts.
 //
 // Exports of `loadAgentRoles`, `saveAgentRoles`, `RoleConfig`,
-// `applyInitialOfficeButtonVisibility`, `effectiveSystemContext` are
+// `effectiveSystemContext` are
 // re-exported from the top-level `settings.ts` shim so un-migrated
 // consumers (roles.ts, mood.ts, memory-viewer.ts) keep working. When
 // those files migrate (s10+), they'll import from here directly and
@@ -80,21 +80,6 @@ export async function migrateRoleMemoryMirror(): Promise<void> {
   await mirrorAllRoles(roles);
 }
 
-// ---- Office-button visibility --------------------------------------------
-
-// Show / hide the sidebar's Office-view button. Called from both the
-// settings checkbox change-handler and from boot so stored preference
-// is honoured before the user even opens Settings.
-export function applyOfficeButtonVisibility(_show?: boolean): void {
-  const btn = document.getElementById('btn-show-office') as HTMLButtonElement | null;
-  if (!btn) return;
-  btn.hidden = false;
-}
-
-export function applyInitialOfficeButtonVisibility(): void {
-  applyOfficeButtonVisibility();
-}
-
 // ---- Nav state -----------------------------------------------------------
 
 export type SettingsPane =
@@ -161,9 +146,6 @@ export interface CodexHooksStatus {
 }
 
 export interface SettingsApi {
-  // Office button
-  // (no API call — localStorage only)
-
   // Context poller
   settingsSetContextPollerEnabled?(enabled: boolean): Promise<{ ok: boolean }>;
 
