@@ -52,14 +52,15 @@ it doesn't provide them itself:
 git clone https://github.com/magic76/koolo-deck.git
 cd koolo-deck
 ./install.sh         # installs deps, builds everything
-cd app && npm start  # run in dev mode (DevTools auto-open)
+bash scripts/dev.sh # build the Tauri UI and Rust app, then launch
 ```
 
-Or build a distributable `.dmg`:
+Or build a local Tauri app and bundle ZIP on Apple Silicon macOS (requires Rust, the Tauri CLI and installed dependencies). This does not publish a release:
 
 ```bash
 ./pack.sh
-# → app/release/Crew Deck-<version>-<arch>.dmg
+# → src-tauri/target/release/bundle/macos/Crew Deck.app
+# → app/release/crew-deck-<version>-arm64-bundle.zip
 ```
 
 ## Usage highlights
@@ -153,6 +154,8 @@ Auto-registered with Claude Code and Codex as `crew`. Grouped by family:
 
 ## Architecture at a glance
 
+> Historical Electron architecture below; the current desktop runtime is Tauri (`src-tauri/`).
+
 Single WebSocket hub on `:18316`; three client kinds.
 
 ```
@@ -197,6 +200,6 @@ koolo-deck/
   mcp-bridge/        stdio→ws proxy (bundled into app.asar as .cjs)
   docs/              Design notes, integration reports, demo material
   install.sh         Dev setup — install deps + build everything
-  pack.sh            Build distributable .dmg
+  pack.sh            Local Tauri app + bundle ZIP (Apple Silicon)
   AGENTS.md          Shared crew memory (read by agents at runtime)
 ```
