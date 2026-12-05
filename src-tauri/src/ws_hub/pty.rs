@@ -183,6 +183,39 @@ impl Pty {
         ))
     }
 
+    // Fail closed unless the foreground process is a supported AI CLI.
+    // This is a best-effort guard, not a security sandbox.
+    pub async fn has_foreground_agent(&self) -> bool {
+        #[cfg(unix)]
+        {
+            let group = self.master.lock().await.process_group_leader();
+            let Some(pid) = group.filter(|pid| *pid > 0) else { return false; };
+            if self.pid.is_none() || Some(pid as u32) == self.pid { return false; }
+            let result = tokio::task::spawn_blocking(move || {
+                let output = std::process::Command::new("ps")
+                    .args(["-p", &pid.to_string(), "-o", "comm=", "-o", "args="])
+                    .output().ok()?;
+                if !output.status.success() { return None; }
+                let line = String::from_utf8(output.stdout).ok()?;
+                let mut fields = line.split_whitespace();
+                let comm = fields.next()?;
+                let name = std::path::Path::new(comm).file_name()?.to_str()?;
+                if matches!(name, "claude" | "codex" | "opencode") { return Some(true); }
+                if name != "node" { return Some(false); }
+                // npm launcher: node executable followed by a known CLI script.
+                let _argv0 = fields.next()?;
+                let script = fields.next()?;
+                let script_name = std::path::Path::new(script).file_name()?.to_str()?;
+                Some(matches!(script_name, "claude" | "codex" | "opencode")
+                    || (script_name == "cli.js" && script.contains("/@anthropic-ai/claude-code/"))
+                    || (script_name == "codex.js" && script.contains("/@openai/codex/")))
+            }).await;
+            return matches!(result, Ok(Some(true)));
+        }
+        #[cfg(not(unix))]
+        { false }
+    }
+
     pub async fn write(&self, data: &str) -> std::io::Result<()> {
         use std::io::Write;
         let mut w = self.writer.lock().await;
