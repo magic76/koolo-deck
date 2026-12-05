@@ -37,7 +37,7 @@ agent work …
 If Telegram is enabled, `to:"user"` sends the notification to the
 configured Telegram chat and records it in the app. Telegram is outbound
 only; replies sent in Telegram do not reach an agent. The user can reply
-from the Crew Deck app, where the message is delivered to the selected
+from the Koolo Deck app, where the message is delivered to the selected
 role.
 
 ## Inter-agent messaging

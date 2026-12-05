@@ -46,7 +46,7 @@ pub fn run() {
                 .unwrap_or_else(|| WebviewUrl::App("sidepanel.html".into()));
             let main_window =
                 WebviewWindowBuilder::new(app, "main", webview_url)
-                    .title("Crew Deck")
+                    .title("Koolo Deck")
                     .inner_size(1200.0, 800.0)
                     // wry's native drag-drop handler intercepts NSView
                     // draggingEntered/drop, killing in-page HTML5 DnD
@@ -466,7 +466,7 @@ fn confirm_dialog(args: serde_json::Value) -> Result<bool, String> {
     let result = rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Info)
         .set_buttons(rfd::MessageButtons::YesNo)
-        .set_title("Crew Deck")
+        .set_title("Koolo Deck")
         .set_description(message)
         .show();
     Ok(matches!(result, rfd::MessageDialogResult::Yes))

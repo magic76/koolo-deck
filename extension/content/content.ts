@@ -856,7 +856,7 @@ function createCompanionPanel() {
 
     /* Send-to role selector — single-select dropdown below the toolbar.
      * Self-hides when pty-server reports zero roles. Empty value = fall
-     * back to whichever terminal Crew Deck currently has focused. */
+     * back to whichever terminal Koolo Deck currently has focused. */
     .role-select-row {
       display: flex; align-items: center; gap: 6px;
       padding: 6px 10px 0;
@@ -1015,7 +1015,7 @@ function createCompanionPanel() {
       <div class="spacer"></div>
       <button class="close" data-action="close"
         data-tt-title="Close panel"
-        data-tt-body="Hide the companion panel. Press the Crew Deck icon in your browser to bring it back.">✕</button>
+        data-tt-body="Hide the companion panel. Press the Koolo Deck icon in your browser to bring it back.">✕</button>
     </div>
     <div class="body">
       <!-- First-run intro banner. Auto-shown only when chrome.storage.local

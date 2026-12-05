@@ -1,4 +1,4 @@
-# Crew Deck
+# Koolo Deck
 
 *A raft of AI agents, right at your desk.*
 
@@ -11,7 +11,7 @@ that captures page context for your AI.
 
 ### 1. Get the app
 
-Build the app locally using the instructions below. Open the generated bundle ZIP, install **Crew Deck** into Applications, and launch it. First launch will:
+Build the app locally using the instructions below. Open the generated bundle ZIP, install **Koolo Deck** into Applications, and launch it. First launch will:
 
 1. Start the embedded pty-server on `localhost:18316`.
 2. Deploy `mcp-bridge.cjs` to `~/Library/Application Support/Crew Deck/mcp/`.
@@ -28,9 +28,9 @@ screenshot, element click/fill, console errors, API capture) and a
 "Select Element → Ask Claude" flow from any webpage.
 
 1. Open `chrome://extensions/` → enable **Developer mode**.
-2. Click **Load unpacked** → pick `.../Crew Deck.app/Contents/Resources/extension/dist/`
+2. Click **Load unpacked** → pick `.../Koolo Deck.app/Contents/Resources/extension/dist/`
    (or the `extension/dist/` folder if you cloned the repo).
-3. Click the Crew Deck icon on any page → a floating panel (Shadow DOM)
+3. Click the Koolo Deck icon on any page → a floating panel (Shadow DOM)
    appears in that tab.
 
 The companion keeps a persistent WebSocket to the same `:18316` the
@@ -58,8 +58,8 @@ Or build a local Tauri app and bundle ZIP on Apple Silicon macOS (requires Rust,
 
 ```bash
 ./pack.sh
-# → src-tauri/target/release/bundle/macos/Crew Deck.app
-# → app/release/crew-deck-<version>-arm64-bundle.zip
+# → src-tauri/target/release/bundle/macos/Koolo Deck.app
+# → app/release/koolo-deck-<version>-arm64-bundle.zip
 ```
 
 ## Telegram remote commands (MVP)

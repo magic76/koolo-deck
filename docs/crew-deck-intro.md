@@ -1,10 +1,10 @@
-# Crew Deck — 產品介紹與架構
+# Koolo Deck — 產品介紹與架構
 
 ---
 
 ## 目錄
 
-1. [Overview — Crew Deck 是什麼](#1-overview)
+1. [Overview — Koolo Deck 是什麼](#1-overview)
 2. [為什麼要做這個](#2-motivation)
 3. [整體架構](#3-architecture)
 4. [核心機制](#4-mechanisms)
@@ -16,9 +16,9 @@
 ---
 
 <a id="1-overview"></a>
-## 1. Overview — Crew Deck 是什麼
+## 1. Overview — Koolo Deck 是什麼
 
-Crew Deck 是一個 **桌面版多 agent 終端工作台**(macOS Electron app)。一句話說:
+Koolo Deck 是一個 **桌面版多 agent 終端工作台**(macOS Electron app)。一句話說:
 
 > 把 Claude Code、Codex CLI、一般 shell 開在同一個視窗,讓它們像真人同事一樣互相派任務、互相發訊息、共用記憶。
 
@@ -39,7 +39,7 @@ Crew Deck 是一個 **桌面版多 agent 終端工作台**(macOS Electron app)�
 
 目前主流 AI coding CLI(Claude Code / Codex / …)都是**單人工作的工具**:一個終端、一個對話、一份上下文。遇到稍大一點的任務就會撞到:
 
-| 痛點 | 現況 | Crew Deck 的解法 |
+| 痛點 | 現況 | Koolo Deck 的解法 |
 |---|---|---|
 | 一個 agent 什麼都自己做,context 容易爆 | 只能自己拆任務、自己切 sub-agent | Manager 派任務給 worker,每個 worker 自己的 context |
 | 並行工作沒辦法協調 | 開多個視窗,靠人肉複製貼上通訊 | `send_message` / `handoff` 走 MCP,agent 之間直接互通 |
@@ -47,14 +47,14 @@ Crew Deck 是一個 **桌面版多 agent 終端工作台**(macOS Electron app)�
 | AI 沒辦法看真的瀏覽器畫面 | 只能用截圖或爬文 HTML | Chrome companion 提供 `take_screenshot` / `query_selector` / `click_element` 等原生 API |
 | 每個 CLI 的 MCP 要分開設定 | 裝到處都要重弄 | 安裝時自動寫進 `~/.claude.json` 跟 `~/.codex/config.toml` |
 
-Crew Deck 的核心假設是:**多個 AI agent 分工 + 穩定的共享通道,才能讓 AI 從「個人助理」變成「一個團隊」。**
+Koolo Deck 的核心假設是:**多個 AI agent 分工 + 穩定的共享通道,才能讓 AI 從「個人助理」變成「一個團隊」。**
 
 ---
 
 <a id="3-architecture"></a>
 ## 3. 整體架構
 
-Crew Deck 的整個系統圍繞一個 **單一 WebSocket hub(`localhost:18316`)** 運作。pty-server 是 hub,其他所有東西(Electron renderer、mcp-bridge、Chrome companion)都是 client。
+Koolo Deck 的整個系統圍繞一個 **單一 WebSocket hub(`localhost:18316`)** 運作。pty-server 是 hub,其他所有東西(Electron renderer、mcp-bridge、Chrome companion)都是 client。
 
 ### Diagram 3.1: 系統總覽(High-level)
 
@@ -263,7 +263,7 @@ Worker 完成任務時呼叫 `report_done(summary, status, artifacts?, error?)`,
 
 常被問到的一句話:「這些 agent 怎麼知道彼此在做什麼?是你一個一個教嗎?」答案是沒有直接教,他們**透過共享環境間接協調** — 就是螞蟻靠費洛蒙蓋巢穴的那套機制(stigmergy)。
 
-Crew Deck 裡這個現象由五件事疊加產生:
+Koolo Deck 裡這個現象由五件事疊加產生:
 
 1. **同一套 onboarding protocol** — 每個 role 的 `systemContext` 都套用同一份 recall / replyTo / remember / get_peers 規範。等於全組 agent 受過同一套訓練,語言風格和行為模式天然對齊。
 
@@ -336,7 +336,7 @@ Crew Deck 裡這個現象由五件事疊加產生:
 
 ### 5.5 使用者通知（Telegram）
 
-Agent 呼叫 `send_message(to:"user", content:"...")` 時，訊息會寫入 app 的 Message Log；若 Telegram 已啟用，也會送到設定的 bot/chat。這條通知不依賴 app presence。Telegram 是單向通知，Telegram 上的回覆不會送回 agent；要回覆請從 Crew Deck app 傳訊給對應 role。
+Agent 呼叫 `send_message(to:"user", content:"...")` 時，訊息會寫入 app 的 Message Log；若 Telegram 已啟用，也會送到設定的 bot/chat。這條通知不依賴 app presence。Telegram 是單向通知，Telegram 上的回覆不會送回 agent；要回覆請從 Koolo Deck app 傳訊給對應 role。
 
 agent 主動 ping 的時機：
 
@@ -350,7 +350,7 @@ agent 主動 ping 的時機：
 **設定 Telegram（Settings → Notifications → Telegram）：**
 
 1. 在 Telegram 搜尋 `@BotFather`，執行 `/newbot`，依指示建立 bot 並取得 Bot Token。
-2. 傳訊給新 bot，然後在 Crew Deck 貼上 token，點 **Auto-detect** 填入 Chat ID。
+2. 傳訊給新 bot，然後在 Koolo Deck 貼上 token，點 **Auto-detect** 填入 Chat ID。
 3. 勾選 **Enabled**，按 **Save**，再按 **Send test ping** 確認收到訊息。
 
 token 儲存在本機 `~/.crew-deck/state.json`。`send_message(to:"user")` 會使用這個設定；沒有啟用 Telegram 時，訊息仍會保留在 app Message Log。
@@ -370,7 +370,7 @@ token 儲存在本機 `~/.crew-deck/state.json`。`send_message(to:"user")` 會�
 <a id="6-scenarios"></a>
 ## 6. 適用情境
 
-Crew Deck 不是只有「multi-agent 才值得用」。從一個人一個終端、到多 agent 並行協作,四種典型使用情境:
+Koolo Deck 不是只有「multi-agent 才值得用」。從一個人一個終端、到多 agent 並行協作,四種典型使用情境:
 
 ### 情境 A:單人把 Claude Code 當日常終端用
 
@@ -483,7 +483,7 @@ Crew Deck 不是只有「multi-agent 才值得用」。從一個人一個終端�
 
 | 名詞 | 定義 |
 |---|---|
-| **Crew Deck** | 本產品。Electron 桌面 app + 選配 Chrome extension |
+| **Koolo Deck** | 本產品。Electron 桌面 app + 選配 Chrome extension |
 | **pty-server** | WebSocket hub,跑在 Electron 主程式裡(library,非子程序),負責所有 PTY、agent 訊息、MCP 路由 |
 | **mcp-bridge** | stdio↔ws proxy,打包成 `mcp-bridge.cjs`。CLI 透過 stdio 連它,它透過 ws 連 pty-server |
 | **Renderer** | Electron 視窗內的 UI,xterm.js 多終端 + 側邊欄 + Message Log + Office 等 |

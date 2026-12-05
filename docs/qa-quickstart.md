@@ -1,13 +1,13 @@
-# Crew Deck QA 快速上手指南
+# Koolo Deck QA 快速上手指南
 
-給 QA 工程師的 Crew Deck + Chrome Companion 操作手冊。
+給 QA 工程師的 Koolo Deck + Chrome Companion 操作手冊。
 假設你已經會測 web app,但沒用過 AI agent。
 
 ---
 
 ## 1. 安裝
 
-### 1.1 安裝 Crew Deck (Electron App)
+### 1.1 安裝 Koolo Deck (Electron App)
 
 1. 從 Releases 頁面下載最新 `.dmg`。
 2. 拖進 `/Applications`，首次啟動右鍵 → Open（繞過 macOS 未簽名警告）。
@@ -20,17 +20,17 @@
 
 Companion 讓 agent 能操作瀏覽器——截圖、填表單、點元素、抓 console error、攔截 API。
 
-1. 打開 Crew Deck → Settings → Integrations。
+1. 打開 Koolo Deck → Settings → Integrations。
 2. 點 **Copy to folder...** 選一個固定位置（如 `~/Documents/crew-deck-ext`）。
 3. Chrome 開 `chrome://extensions` → 開啟右上角 **Developer mode**。
 4. 點 **Load unpacked** → 選剛才的資料夾。
-5. 把 Crew Deck 圖示釘選到 Chrome 工具列。
+5. 把 Koolo Deck 圖示釘選到 Chrome 工具列。
 
-> 日後 app 更新會自動同步 extension 檔案，回 `chrome://extensions` 點 Crew Deck 卡片上的 **↺ reload** 即可。
+> 日後 app 更新會自動同步 extension 檔案，回 `chrome://extensions` 點 Koolo Deck 卡片上的 **↺ reload** 即可。
 
 ### 1.3 建立第一個 QA 終端
 
-1. 在 Crew Deck 側邊欄點 **+** 新增終端。
+1. 在 Koolo Deck 側邊欄點 **+** 新增終端。
 2. 點 **Start** 啟動 CLI（預設 `claude`）。
 3. 上方角色輸入框填 `qa`。
 
@@ -42,7 +42,7 @@ Companion 讓 agent 能操作瀏覽器——截圖、填表單、點元素、抓
 
 ### 2.1 開啟 Companion Panel
 
-在 Chrome 任意頁面點工具列上的 **Crew Deck 圖示** → 頁面上方會出現一個浮動面板（Shadow DOM，不受頁面 CSS 影響）。
+在 Chrome 任意頁面點工具列上的 **Koolo Deck 圖示** → 頁面上方會出現一個浮動面板（Shadow DOM，不受頁面 CSS 影響）。
 
 面板組成：
 - **Status bar** — 連線狀態（綠點 = connected）
@@ -72,10 +72,10 @@ Agent 會看到完整的上下文（DOM selector、元素屬性、截圖），�
 
 ### 3.1 切換測試環境（Header Profile）
 
-Crew Deck 的 Chrome Extension 支援 request header 注入（透過 `declarativeNetRequest`），可以切不同環境、帶 auth token。
+Koolo Deck 的 Chrome Extension 支援 request header 注入（透過 `declarativeNetRequest`），可以切不同環境、帶 auth token。
 
 設定方式：
-1. 打開 Crew Deck → Settings。
+1. 打開 Koolo Deck → Settings。
 2. 建立 Header Profile，例如：
    - **QA 環境**: `X-Env: qa`, `X-Auth-Token: <token>`
    - **Staging 環境**: `X-Env: staging`, `X-Auth-Token: <token>`
@@ -325,7 +325,7 @@ Agent 會在頁面上畫一個紅色外框 + 標籤，持續 3 秒，讓你目�
 
 | 症狀 | 解法 |
 |---|---|
-| Extension 顯示 Disconnected | 確認 Crew Deck app 有在跑（`ws://localhost:18316` 可連） |
+| Extension 顯示 Disconnected | 確認 Koolo Deck app 有在跑（`ws://localhost:18316` 可連） |
 | Agent 回 "No active tab" | 在 Companion 面板的 Link terminal 綁定 tab，或先送一次 annotation |
 | `inspect_react` 找不到 component | Production 打包後 displayName 可能被 minify，改用 `selector` 參數 |
 | `fill_input` 沒觸發 onChange | 框架不常見或用了自訂 input，試 `click_element` + `browser_type` 組合 |

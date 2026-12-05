@@ -4,11 +4,11 @@
 # into a user-facing "bundle zip" suitable for local installation.
 #
 # Input  (from `cargo tauri build`):
-#   src-tauri/target/release/bundle/macos/Crew Deck.app/
+#   src-tauri/target/release/bundle/macos/Koolo Deck.app/
 #
 # Output:
-#   app/release/crew-deck-<version>-arm64-bundle.zip
-#       ├── Crew Deck.app/
+#   app/release/koolo-deck-<version>-arm64-bundle.zip
+#       ├── Koolo Deck.app/
 #       ├── first-run.command     (double-clickable quarantine remover)
 #       └── READ ME FIRST.txt     (manual instructions)
 #
@@ -26,9 +26,9 @@ VERSION="${1:?usage: $0 <version>}"
 REPO_ROOT="$( cd "$( dirname "${BASH_SOURCE[0]}" )/.." && pwd )"
 RELEASE_DIR="$REPO_ROOT/app/release"
 HELPERS_DIR="$REPO_ROOT/scripts/release-helpers"
-TAURI_APP="$REPO_ROOT/src-tauri/target/release/bundle/macos/Crew Deck.app"
+TAURI_APP="$REPO_ROOT/src-tauri/target/release/bundle/macos/Koolo Deck.app"
 STAGING="$RELEASE_DIR/_bundle-staging-$VERSION"
-OUT_ZIP="$RELEASE_DIR/crew-deck-$VERSION-arm64-bundle.zip"
+OUT_ZIP="$RELEASE_DIR/koolo-deck-$VERSION-arm64-bundle.zip"
 
 if [ ! -d "$TAURI_APP" ]; then
   echo "❌ Tauri-built .app not found: $TAURI_APP"
@@ -44,7 +44,7 @@ echo "→ Staging in: $STAGING"
 rm -rf "$STAGING"
 mkdir -p "$STAGING"
 
-echo "→ Copying Crew Deck.app..."
+echo "→ Copying Koolo Deck.app..."
 cp -R "$TAURI_APP" "$STAGING/"
 
 echo "→ Adding helper files..."
@@ -55,7 +55,7 @@ chmod +x "$STAGING/first-run.command"
 # Strip any existing quarantine attrs on the staged .app so the USER's
 # copy doesn't ship pre-quarantined (defense in depth — their download
 # will still re-apply quarantine, but at least we don't ship it that way).
-xattr -dr com.apple.quarantine "$STAGING/Crew Deck.app" 2>/dev/null || true
+xattr -dr com.apple.quarantine "$STAGING/Koolo Deck.app" 2>/dev/null || true
 
 echo "→ Packaging bundle zip..."
 rm -f "$OUT_ZIP"

@@ -140,7 +140,7 @@
 
 <div class="crew-ai-panel" bind:this={panelEl}>
   <div class="crew-ai-header">
-    <span class="crew-ai-title">Crew Deck AI <span class="crew-ai-model">(GLM-5.2)</span></span>
+    <span class="crew-ai-title">Koolo Deck AI <span class="crew-ai-model">(GLM-5.2)</span></span>
     <div class="crew-ai-header-actions">
       <button type="button" class="crew-ai-clear" title="Clear conversation" onclick={clearSession}>⌫</button>
       <button type="button" onclick={closePanel}>×</button>

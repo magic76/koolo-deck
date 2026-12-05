@@ -1,6 +1,6 @@
 {
     "$schema": "https://schema.tauri.app/config/2",
-    "productName": "Crew Deck",
+    "productName": "Koolo Deck",
     "version": "0.9.64",
     "identifier": "com.crewdeck",
     "build": {

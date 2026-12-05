@@ -790,7 +790,7 @@ pub(crate) fn prereq_install_xcode_cli() -> Result<Value, String> {
     {
         Ok(output) if output.status.success() => Ok(json!({
             "ok": true,
-            "message": "Install dialog shown — user follows GUI prompts. Restart Crew Deck after install completes."
+            "message": "Install dialog shown — user follows GUI prompts. Restart Koolo Deck after install completes."
         })),
         Ok(output) => {
             let message = format!(

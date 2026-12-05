@@ -31,7 +31,7 @@ OUT="$PROJECT_DIR/../${PROJECT_NAME}-src-${VERSION}-${STAMP}.tar.gz"
 
 echo ""
 echo "  ╔══════════════════════════════════╗"
-echo "  ║   Crew Deck — pack source code   ║"
+echo "  ║   Koolo Deck — pack source code   ║"
 echo "  ╚══════════════════════════════════╝"
 echo ""
 echo "  Source:  $PROJECT_DIR"

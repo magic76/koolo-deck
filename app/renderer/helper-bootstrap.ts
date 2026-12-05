@@ -2,7 +2,7 @@
  * Helper agent first-run bootstrap.
  *
  * Seeds a single "helper" role into chrome.storage.local['agentRoles']
- * the first time Crew Deck boots. Idempotent: a `helperBootstrapped`
+ * the first time Koolo Deck boots. Idempotent: a `helperBootstrapped`
  * flag in chrome.storage prevents re-seeding, so the user's later
  * decisions (rename / kill / re-config) stick.
  *
@@ -14,7 +14,7 @@
  *     auto-launch a terminal. Auto-launch lives in the boot path that
  *     consumes agentRoles (terminal grid). Closing the helper terminal
  *     should not respawn — same default behavior as any other role.
- *   - cwd: the Crew Deck repo itself. Resolved at runtime (see below)
+ *   - cwd: the Koolo Deck repo itself. Resolved at runtime (see below)
  *     so the seed picks up wherever the user installed crew-deck.
  *   - System context: HELPER-SYSTEM.md, imported as a raw string via
  *     Vite's `?raw` query so edits propagate at build time.
@@ -75,7 +75,7 @@ function buildHelperRole(cwd: string): RoleSeed {
     startCommand: 'claude --model sonnet',
     avatar: '🆘',
     tag: 'helper',
-    title: 'Crew Deck Helper',
+    title: 'Koolo Deck Helper',
   };
 }
 

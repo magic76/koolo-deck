@@ -1,15 +1,15 @@
-# Crew Deck — project-level agent instructions
+# Koolo Deck — project-level agent instructions
 
 Loaded by every Claude Code session whose cwd sits under this tree. Rules
 here override memory defaults (memory is pull-model; this is push).
 
 ## Channel model — app conversation, Telegram notifications
 
-Crew Deck runs as a desktop app with a terminal-per-role layout.
+Koolo Deck runs as a desktop app with a terminal-per-role layout.
 
 1. **Normal prose → your terminal.** Analysis, status updates, and completion summaries go to stdout. The app terminal remains the source of truth for the conversation.
 2. **Pinging the human → `send_message(to:"user", content)`.** The message appears in the app log and is sent to the configured Telegram chat when Telegram is enabled. Delivery does not depend on app presence.
-3. **Telegram is outbound-only.** Replies sent in Telegram do not reach an agent. Ask the user to reply from Crew Deck when you need an answer; then continue from that app message.
+3. **Telegram is outbound-only.** Replies sent in Telegram do not reach an agent. Ask the user to reply from Koolo Deck when you need an answer; then continue from that app message.
 4. **Do not wait for a human turn.** Never use `send_message_and_wait` with `to:"user"`; send the notification and end your turn.
 
 ## Where rules live

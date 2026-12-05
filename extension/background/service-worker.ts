@@ -193,7 +193,7 @@ async function syncHeaderRules() {
 // ========== Header profile persistence via pty-server ==========
 //
 // chrome.storage.local is tied to the extension install — uninstall +
-// reinstall (or a clean Load unpacked after a Crew Deck update) wipes
+// reinstall (or a clean Load unpacked after a Koolo Deck update) wipes
 // every saved header profile. To survive, we mirror the profiles to a
 // file in Electron's userData dir via pty-server (ws ://localhost:18316).
 //
@@ -501,10 +501,10 @@ async function handleCrewBridgeMessage(
     // handleBrowserMcpRequest / the browser_call switch-case owned by the
     // CLI-agent code path. Separation of concerns:
     //   · Crew Bridge  : page → content script → SW → MAIN-world RPC.
-    //                    100% in-extension; works with Crew Deck app closed.
+    //                    100% in-extension; works with Koolo Deck app closed.
     //   · Browser MCP  : CLI agent → pty-server → offscreen ws:18316 → SW
     //                    → chrome-level tool (take_screenshot, click, …).
-    //                    Needs Crew Deck app running (ws:18316 is in-app).
+    //                    Needs Koolo Deck app running (ws:18316 is in-app).
     // Keeping these paths structurally independent means refactoring one
     // can't accidentally revive ws:18316 coupling on the other.
     const callArgs = Array.isArray(args) ? args : [];

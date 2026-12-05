@@ -86,7 +86,7 @@ async fn crew_ai_ask_impl(args: Value, app: tauri::AppHandle) -> Result<Value, S
         return Ok(json!({ "ok": false, "error": "prompt required" }));
     }
 
-    let sys = "You are the Crew Deck AI — a knowledge assistant for the crew-deck codebase.\n\
+    let sys = "You are the Koolo Deck AI — a knowledge assistant for the crew-deck codebase.\n\
 You are NOT a crew agent. Do NOT call load_my_persona(), do NOT use crew MCP tools\n\
 (send_message, recall, handoff, get_peers, etc.) — those are for the agent terminals,\n\
 not you. You only have Read/Grep/Glob. If asked about crew MCP tools or persona,\n\
