@@ -32,31 +32,17 @@ echo "[distill] gathering signals…" >&2
 
   echo ""
   echo "================================================================"
-  echo "Section 2: RECENT GIT COMMITS (user-authored, last 60 per repo)"
+  echo "Section 2: RECENT GIT COMMITS (user-authored, last 120 in this repo)"
   echo "================================================================"
   echo "Commit messages reveal naming conventions, what the user ships,"
   echo "and how they describe changes."
   echo ""
-  for repo in \
-      "$HOME/koolo-deck" \
-      "$HOME/git/mono" \
-      "$HOME/git/be" \
-      "$HOME/git/admin-ui" \
-      "$HOME/git/bomni-crm" \
-      "$HOME/git/skills" \
-      "$HOME/git/growth-lens" \
-      "$HOME/git/llm-lens" \
-      "$HOME/git/growth-agent-marketplace" \
-      "$HOME/git/qa-tool"; do
-    if [ -d "$repo/.git" ]; then
-      echo ""
-      echo "--- $repo ---"
-      # 120 commits per repo, last 6 months. Older commits drift further
-      # from current habits, so a recency window is more useful than a
-      # raw count.
-      git -C "$repo" log --oneline -120 --since="6 months ago" --author="ly.x" 2>/dev/null || true
-    fi
-  done
+  repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  author="$(git -C "$repo" config user.email || true)"
+  if [ -n "$author" ]; then
+    echo "--- $repo ---"
+    git -C "$repo" log --oneline -120 --since="6 months ago" --fixed-strings --author="$author" 2>/dev/null || true
+  fi
 
   echo ""
   echo "================================================================"
