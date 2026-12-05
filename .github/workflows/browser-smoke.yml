@@ -48,11 +48,14 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/deck-playwright" --no-save --no-package-lock --registry=https://registry.npmjs.org/ playwright@1.61.0
           node "$RUNNER_TEMP/deck-playwright/node_modules/playwright/cli.js" install --with-deps chromium
       - name: Browser storage adapter
-        run: node --experimental-strip-types --test app/renderer/browser-test/storage.test.mjs
+        run: node --experimental-strip-types --test app/renderer/browser-test/storage.test.mjs app/renderer/agent-type.test.mjs
       - name: Real browser and MCP end-to-end
         run: |
           export DECK_PLAYWRIGHT_MODULE="$RUNNER_TEMP/deck-playwright/node_modules/playwright"
           DECK_SMOKE_ROUNDS=10 DECK_SMOKE_BATCHES=2 node scripts/browser-smoke.mjs
+      - name: Native agent and integration regression tests
+        run: |
+          TAURI_CONFIG='{"bundle":{"active":false,"externalBin":[]}}' CARGO_TARGET_DIR="$PWD/src-tauri/target/browser-test" cargo test --locked --manifest-path src-tauri/Cargo.toml --features dev-tools --lib
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -14,6 +14,7 @@
 -->
 <script lang="ts">
   import type { TerminalInstance } from '../../terminal';
+  import { inferAgentType } from '../../agent-type';
   import { activeTermId, availableRoles, terminals, termOrder, removeTerminal, switchTerminal, isCodexCommand, isOpenCodeCommand } from '../../terminal';
   import { computeAgentState } from '../../terminal-agent-state';
   import { titleOf } from '../../mood';
@@ -129,11 +130,7 @@
 const cliLabel = $derived.by(() => {
   void _tick;
   const cmd = config?.startCommand || '';
-  if (!cmd) return '';
-  if (isOpenCodeCommand(cmd)) return 'opencode';
-  if (isCodexCommand(cmd)) return 'codex';
-  if (/(?:^|[\s"'(=])(?:[\w./-]*\/)?claude(?:\s|$)/.test(cmd)) return 'claude';
-  return '';
+  return inst.agentType ?? inferAgentType(cmd);
 });
   const hasTitle = $derived(!!roleTitle);
   const accent = $derived((void _tick, config?.color));
@@ -268,6 +265,7 @@ const cliLabel = $derived.by(() => {
       setTimeout(() => { if (inst.ws?.readyState === WebSocket.OPEN) inst.ws.send('c'); }, 40);
       return;
     }
+    if (inferAgentType(cmd) !== 'claude') return;
     const PASTE_BEGIN = '\x1b[200~';
     const PASTE_END = '\x1b[201~';
     const prompt = '/compact Summarize current state, key decisions, and the next step, then continue.';
@@ -430,7 +428,7 @@ const cliLabel = $derived.by(() => {
       title={displayName}
     >{displayName}</div>
 
-    {#if role && !isCodexCommand(config?.startCommand || '')}
+    {#if role && (cliLabel === 'claude' || cliLabel === 'opencode')}
       <button
         type="button"
         class="agent-card-model"

@@ -653,8 +653,7 @@ fn should_try_opencode_rebind(role: &str) -> bool {
 }
 
 pub async fn try_rebind_opencode_session(rec: &Arc<TerminalRecord>, store: &SessionStore) {
-    let start_command = rec.start_command.lock().await.to_ascii_lowercase();
-    if !start_command.contains("opencode") {
+    if crate::ws_hub::terminal_agent_type(rec).await != "opencode" {
         return;
     }
 
@@ -808,8 +807,8 @@ fn model_context_window(model_id: &str) -> u64 {
         ("GLM-5.2", 1_000_000),
         ("GLM-4.7", 131_072),
         ("glm-4.7-flash", 131_072),
-        ("claude-sonnet-4-6", 200_000),
-        ("claude-opus-4-6", 200_000),
+        ("claude-sonnet-4-6", 1_000_000),
+        ("claude-opus-4-6", 1_000_000),
         ("gpt-5.5", 272_000),
     ];
     if let Some((_, window)) = WINDOWS.iter().find(|(name, _)| *name == model_id) {

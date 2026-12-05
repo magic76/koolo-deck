@@ -1,3 +1,4 @@
+// DEPRECATED: legacy Electron-only MCP registration; Tauri uses Rust MCP registration. Do not import into the active runtime.
 // MCP registration — deploys mcp-bridge.cjs into userData on first launch and
 // writes the CLI-side configs (~/.claude.json + ~/.claude/.mcp.json for Claude,
 // ~/.codex/config.toml for Codex) so installed CLIs pick up the bridge.

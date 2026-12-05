@@ -1,3 +1,4 @@
+import { withAgentType, type AgentType } from '../../agent-type.js';
 // Settings island — shared state + API shims + helpers that outlive
 // the Settings panel lifetime. The panel itself lives at
 // ./SettingsPanel.svelte and is mounted once from sidepanel.ts.
@@ -19,6 +20,7 @@ export interface RoleConfig {
   model: string;
   claudeFlags: string;
   startCommand: string;
+  agentType?: AgentType;
   avatar: string;
   tag?: string;
   sprite?: string;
@@ -39,10 +41,11 @@ const ROLES_KEY = 'agentRoles';
 
 export async function loadAgentRoles(): Promise<RoleConfig[]> {
   const result = await chrome.storage.local.get(ROLES_KEY);
-  return result[ROLES_KEY] || [];
+  return (result[ROLES_KEY] || []).map(withAgentType);
 }
 
 export async function saveAgentRoles(roles: RoleConfig[]): Promise<void> {
+  roles = roles.map(withAgentType);
   await chrome.storage.local.set({ [ROLES_KEY]: roles });
   window.dispatchEvent(new CustomEvent('agent-roles-changed', { detail: roles }));
   // Mirror each role's effective systemContext into its private memory

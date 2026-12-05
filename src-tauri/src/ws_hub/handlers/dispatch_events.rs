@@ -304,14 +304,14 @@ pub async fn handle_dispatch_event(
                     || command.contains(" -r ")
                     || command.contains(" resume ");
                 *rec.persona_loaded.lock().await = is_resume;
-                if !is_resume
-                    && command.contains("codex")
-                    && !command.contains("opencode")
-                {
+                if !is_resume && crate::ws_hub::infer_agent_type(&command) == "codex" {
                     let pty = rec.pty.clone();
+                    let rec_for_persona = rec.clone();
                     tokio::spawn(async move {
                         tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-                        let _ = pty.write("load_my_persona()\r").await;
+                        if crate::ws_hub::terminal_agent_type(&rec_for_persona).await == "codex" {
+                            let _ = pty.write("load_my_persona()\r").await;
+                        }
                     });
                 }
             }
@@ -323,11 +323,16 @@ pub async fn handle_dispatch_event(
                 .unwrap_or("")
                 .to_string();
             if let Some(rec) = store.find(&sid).await {
+                if crate::ws_hub::terminal_agent_type(&rec).await != "claude" {
+                    return DispatchAction::Continue;
+                }
                 *rec.persona_loaded.lock().await = true;
                 let pty = rec.pty.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(std::time::Duration::from_secs(6)).await;
-                    let _ = pty.write("load_my_persona()\r").await;
+                    if crate::ws_hub::terminal_agent_type(&rec).await == "claude" {
+                        let _ = pty.write("load_my_persona()\r").await;
+                    }
                 });
             }
         }
