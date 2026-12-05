@@ -343,7 +343,7 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
         tokio_tungstenite::accept_async(raw).await?
     };
     let (sink, mut stream_rx) = ws.split();
-    let ws_sink: Arc<Mutex<Option<WsSink>>> = Arc::new(Mutex::new(Some(sink)));
+    let mut ws_sink: Arc<Mutex<Option<WsSink>>> = Arc::new(Mutex::new(Some(sink)));
     store.register_broadcast_sink(ws_sink.clone()).await;
     // Hydrate the freshly-connected renderer with persisted state so the
     // plan sidebar and topic board aren't empty until the next broadcast.
@@ -472,11 +472,14 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                         if let Some(orphan) = store.adopt(&sid).await {
                             // Install this connection's sink into the orphan's
                             // ws_sink arc — the already-running pump forwards
-                            // to it from now on. The local ws_sink arc is dead
-                            // for this connection; all sends go through
-                            // orphan.ws_sink (which the rec stores too).
+                            // to it from now on. Transfer registration and
+                            // local replies as well; the old connection sink
+                            // is empty and cannot receive broadcasts or ACKs.
                             let adopted_sink = orphan.ws_sink.clone();
                             *adopted_sink.lock().await = ws_sink.lock().await.take();
+                            store.unregister_broadcast_sink(&ws_sink).await;
+                            store.register_broadcast_sink(adopted_sink.clone()).await;
+                            ws_sink = adopted_sink.clone();
                             send_raw(&adopted_sink, TERM_RESET.to_string()).await;
                             let buf_snapshot = orphan.recent_output.lock().await.clone();
                             for chunk in &buf_snapshot {

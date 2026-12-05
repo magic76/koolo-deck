@@ -118,18 +118,12 @@ async fn handle_handoff(
         .trim();
     let meta = params.get("meta").and_then(Value::as_object);
 
-    let from_role = resolve_caller_role(caller_session, store).await;
-    if from_role.is_empty() {
-        return Err("sender has no live role assigned".into());
-    }
+    let from_role = store.wait_for_bound_role(caller_session).await?;
     if from_role == to_role {
         return Err("cannot handoff to yourself".into());
     }
 
-    let target_rec = store
-        .find_by_role(to_role)
-        .await
-        .ok_or_else(|| format!("no terminal with role '{to_role}'"))?;
+    let target_rec = store.wait_for_live_role(to_role).await?;
 
     let mut lines: Vec<String> = Vec::new();
     lines.push(format!("📨 Handoff from {from_role} → {to_role}"));
@@ -288,11 +282,9 @@ async fn handle_handoff(
         "timestamp": now_ms(),
         "delivered": 1,
         "kind": "handoff",
+        "taskId": task_id,
     });
-    append_message_log(&handoff_msg);
-    store
-        .broadcast_json(&json!({ "type": "agent_message", "message": handoff_msg }))
-        .await;
+    super::messaging::publish_message(store, &handoff_msg).await?;
 
     crate::ws_hub::emit_to_renderers(
         store,
@@ -347,7 +339,7 @@ async fn handle_report_done(
     if role.is_empty() {
         return Err("role is required".into());
     }
-    let caller_role = resolve_caller_role(caller_session, store).await;
+    let caller_role = store.wait_for_bound_role(caller_session).await?;
     if caller_role != role {
         return Err(format!(
             "role mismatch: caller is '{caller_role}' but report_done says '{role}'"
@@ -521,12 +513,10 @@ async fn handle_report_done(
         "timestamp": now_ms(),
         "delivered": 1,
         "kind": "report",
+        "taskId": if resolved_task_id.is_empty() { Value::Null } else { json!(resolved_task_id) },
         "status": if status == "failed" { "failed" } else { "done" },
     });
-    append_message_log(&report_msg);
-    store
-        .broadcast_json(&json!({ "type": "agent_message", "message": report_msg }))
-        .await;
+    super::messaging::publish_message(store, &report_msg).await?;
     store.broadcast_json(&json!({
         "type": "task_completion",
         "taskId": if resolved_task_id.is_empty() { Value::Null } else { json!(resolved_task_id) },
@@ -856,43 +846,6 @@ fn rollup_plan(plan: &mut Value) {
         plan["status"] = json!(if any_failed { "failed" } else { "completed" });
         plan["completedAt"] = json!(now_ms());
     }
-}
-
-fn append_message_log(msg: &Value) {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let date = days_to_date_key((secs / 86400) as i64);
-    let Some(home) = dirs::home_dir() else { return };
-    let dir = home.join(".crew-deck/messages");
-    let _ = std::fs::create_dir_all(&dir);
-    let path = dir.join(format!("{date}.jsonl"));
-    let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-    else {
-        return;
-    };
-    let Ok(line) = serde_json::to_string(msg) else {
-        return;
-    };
-    let _ = std::io::Write::write_all(&mut file, format!("{line}\n").as_bytes());
-}
-
-fn days_to_date_key(days: i64) -> String {
-    let z = days + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    let y = if m <= 2 { y + 1 } else { y };
-    format!("{y:04}-{m:02}-{d:02}")
 }
 
 fn rand_suffix() -> u32 {

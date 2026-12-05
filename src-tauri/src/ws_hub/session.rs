@@ -209,7 +209,10 @@ impl SessionStore {
     }
 
     pub async fn register_broadcast_sink(&self, sink: Arc<Mutex<Option<WsSink>>>) {
-        self.broadcast_sinks.lock().await.push(sink);
+        let mut sinks = self.broadcast_sinks.lock().await;
+        if !sinks.iter().any(|s| Arc::ptr_eq(s, &sink)) {
+            sinks.push(sink);
+        }
     }
 
     pub async fn unregister_broadcast_sink(&self, sink: &Arc<Mutex<Option<WsSink>>>) {
@@ -313,6 +316,39 @@ impl SessionStore {
 
     pub async fn find(&self, session_id: &str) -> Option<Arc<TerminalRecord>> {
         self.live.lock().await.get(session_id).cloned()
+    }
+
+    // terminal_init and set_terminal_role are separate WS frames. MCP can
+    // connect from the fresh shell before the latter frame has been handled.
+    // Wait only for the actual session identity; never infer a sender from
+    // the active role, destination or caller-supplied role.
+    pub async fn wait_for_bound_role(&self, session_id: &str) -> Result<String, String> {
+        if session_id.is_empty() { return Err("sender has no session ID".into()); }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Some(rec) = self.find(session_id).await {
+                    let role = rec.role.lock().await.clone();
+                    if !role.is_empty() {
+                        let bound = self.by_role.lock().await.get(&role).map(String::as_str) == Some(session_id);
+                        if bound { return role; }
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }).await.map_err(|_| "sender role binding timed out (5s); verify the session is live".into())
+    }
+
+    pub async fn wait_for_live_role(&self, role: &str) -> Result<Arc<TerminalRecord>, String> {
+        if role.is_empty() { return Err("recipient role is required".into()); }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Some(rec) = self.find_by_role(role).await {
+                    let matches = rec.role.lock().await.as_str() == role;
+                    if matches { return rec; }
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }).await.map_err(|_| format!("recipient role '{role}' binding timed out (5s)"))
     }
 
     // Hot buffer push with eviction: drop oldest chunks until BOTH

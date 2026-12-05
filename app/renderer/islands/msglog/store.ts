@@ -35,6 +35,7 @@ export interface AgentMessage {
   // Set only on kind='report' — mirrors worker self-reported status so
   // the row can highlight failed reports without re-parsing content.
   status?: 'done' | 'failed';
+  taskId?: string | null;
 }
 
 // Type chip filter — Set of enabled kinds. Default = show everything
@@ -50,7 +51,7 @@ export const typeFilter = persisted<TypeFilter>('msglog.typeFilter', 'all');
 
 export function classifyType(m: AgentMessage): MsgType {
   if (m.to === '*') return 'broadcast';
-  if (m.kind === 'handoff') return 'handoff';
+  if (m.kind === 'handoff' || m.kind === 'report') return 'handoff';
   const c = (m.rawContent || m.content || '').toLowerCase();
   if (c.startsWith('handoff:') || c.includes('nextsteps')) return 'handoff';
   return 'reply';
@@ -125,6 +126,7 @@ export const hideAcks = persisted<boolean>('msglog.hideAcks', true);
 
 function isAckNoise(m: AgentMessage): boolean {
   const clean = (m.content || '').trim();
+  if (m.kind === 'handoff' || m.kind === 'report') return false;
   if (m.replyTo != null && clean.length <= 20) return true;
   return false;
 }
@@ -274,9 +276,14 @@ export function clearAll(): void {
 export function mergeHistory(hist: AgentMessage[]): void {
   if (!hist.length) return;
   messages.update((arr) => {
-    const seen = new Set(arr.map((m) => m.id));
+    const key = (m: AgentMessage) => `${m.id}:${m.timestamp}`;
+    const seen = new Set(arr.map(key));
     const prepend: AgentMessage[] = [];
-    for (const m of hist) if (!seen.has(m.id)) prepend.push(m);
+    for (const m of hist) {
+      if (seen.has(key(m))) continue;
+      seen.add(key(m));
+      prepend.push(m);
+    }
     const merged = [...prepend, ...arr];
     if (merged.length > MAX_IN_MEMORY) merged.splice(0, merged.length - MAX_IN_MEMORY);
     merged.sort((a, b) => a.timestamp - b.timestamp || a.id - b.id);

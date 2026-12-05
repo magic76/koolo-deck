@@ -49,7 +49,7 @@
   const isThreadRoot = $derived(message.replyTo == null);
   const isReply = $derived(message.replyTo != null);
   const msgType = $derived(classifyType(message));
-  const typeLabel = $derived(msgType.charAt(0).toUpperCase() + msgType.slice(1));
+  const typeLabel = $derived(message.kind === 'report' ? 'Report' : msgType.charAt(0).toUpperCase() + msgType.slice(1));
 
   let copied = $state(false);
 
@@ -94,6 +94,8 @@
   class:clickable={isReply}
   class:from-user={message.from === 'user'}
   data-msg-id={message.id}
+  data-msg-kind={message.kind || 'message'}
+  data-task-id={message.taskId || undefined}
   style="--role-hue: {hue};"
   title={isReply ? s.msglog.jumpToParentTitle(message.replyTo!) : undefined}
   onclick={onEntryClick}

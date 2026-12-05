@@ -52,12 +52,23 @@ fn messages_log_path() -> PathBuf {
     dir.join(format!("{date}.jsonl"))
 }
 
-fn append_message_log(msg: &Value) {
+// Every message kind uses the same durable JSONL format and writer.
+fn append_message_log(msg: &Value) -> Result<(), String> {
+    static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = WRITER.lock().map_err(|_| "message log lock poisoned".to_string())?;
     let path = messages_log_path();
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) {
-        let line = serde_json::to_string(msg).unwrap_or_default();
-        let _ = writeln!(f, "{line}");
-    }
+    let mut f = fs::OpenOptions::new().create(true).append(true).open(&path)
+        .map_err(|e| format!("message delivery occurred but history could not be opened: {e}"))?;
+    let mut line = serde_json::to_vec(msg).map_err(|e| e.to_string())?;
+    line.push(b'\n');
+    f.write_all(&line).map_err(|e| format!("message delivery occurred but history write failed: {e}"))?;
+    Ok(())
+}
+
+pub(super) async fn publish_message(store: &SessionStore, msg: &Value) -> Result<(), String> {
+    append_message_log(msg)?;
+    store.broadcast_json(&json!({"type":"agent_message","message":msg})).await;
+    Ok(())
 }
 
 pub async fn handle_send_message(
@@ -212,11 +223,8 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
             "gateway": "telegram",
             "error": telegram_error,
         });
-        append_message_log(&message);
+        publish_message(store, &message).await?;
         store.msg_state.inbox.lock().await.push(message.clone());
-        store
-            .broadcast_json(&json!({ "type": "agent_message", "message": message }))
-            .await;
         if let Some(err) = message.get("error").and_then(Value::as_str) {
             return Err(err.to_string());
         }
@@ -253,10 +261,7 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
             "delivered": 0,
             "gateway": "external-mcp",
         });
-        append_message_log(&message);
-        store
-            .broadcast_json(&json!({ "type": "agent_message", "message": message }))
-            .await;
+        publish_message(store, &message).await?;
         return Ok(
             json!({ "ok": true, "id": message_id, "from": from_role, "to": dest, "delivered": 0, "gateway": "external-mcp" }),
         );
@@ -337,11 +342,8 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
         "timestamp": now_ms(),
         "delivered": delivered,
     });
-    append_message_log(&message);
+    publish_message(store, &message).await?;
     store.check_pending_replies(to, &message).await;
-    store
-        .broadcast_json(&json!({ "type": "agent_message", "message": message }))
-        .await;
 
     if !to.starts_with("tag:") && to != "*" {
         mark_replied(&from_role, to, store).await;
