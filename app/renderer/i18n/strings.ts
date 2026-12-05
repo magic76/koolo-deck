@@ -349,9 +349,6 @@ interface PaneStrings {
     agentRolesTitle: string;
     manageBtn: string;
     agentRolesHint: string;
-    dynamicIslandTitle: string;
-    dynamicIslandToggle: string;
-    dynamicIslandHint: string;
     helpTitle: string;
     showOnboardingBtn: string;
     helpHint: string;
@@ -711,7 +708,7 @@ const en: Strings = {
     },
     appearance: {
       themeTitle: 'Theme',
-      themeHint: 'Switch between dark and light colour schemes. Stored locally; applied on next launch. Most UI uses the design tokens so it follows the theme automatically — a few decorative surfaces (office view, message-fly animation) keep their own colours for now.',
+      themeHint: 'Switch between dark and light colour schemes. Stored locally; applied on next launch. Most UI uses the design tokens so it follows the theme automatically — a few decorative surfaces (message-fly animation) keep their own colours for now.',
       darkLabel: 'Dark',
       lightLabel: 'Light',
     },
@@ -734,10 +731,10 @@ const en: Strings = {
       uninstallingBtn: 'Uninstalling…',
       loadingHint: 'Loading…',
       codexNotInstalledHint: 'Codex CLI not detected. Install Codex CLI first, then reload.',
-      activeHint: '✓ Codex hooks are active. Stop, SessionStart, and PermissionRequest events bridge into Crew Deck.',
+      activeHint: '✓ Codex hooks are active. Stop and SessionStart events bridge into Crew Deck.',
       partialHint: '⚠ Partially installed — click Install to repair (overwrites any prior install of the same hooks).',
       notInstalledHint: 'ⓘ Not installed. Click Install to bridge Codex CLI hooks into Crew Deck.',
-      mainHint: 'Bridges Codex CLI\'s Stop, SessionStart, and PermissionRequest events into Crew Deck so the agent grid tracks turn-end and permission prompts. On first Codex launch after install, open Codex and run <code>/hooks</code> to approve crew-deck hooks (trust gate).',
+      mainHint: 'Bridges Codex CLI\'s Stop and SessionStart events into Crew Deck so the agent grid tracks turn-end. On first Codex launch after install, open Codex and run <code>/hooks</code> to approve crew-deck hooks (trust gate).',
     },
     extension: {
       title: 'Browser Extension',
@@ -773,9 +770,6 @@ const en: Strings = {
       agentRolesTitle: 'Agent Roles',
       manageBtn: 'Manage →',
       agentRolesHint: 'Pre-configured role cards in the sidebar (manager, worker, …). Each role can have its own working directory, system prompt, and launch command.',
-      dynamicIslandTitle: 'Dynamic Island',
-      dynamicIslandToggle: 'Show dynamic island in menu bar',
-      dynamicIslandHint: 'Displays crew status in the macOS menu bar with a hover panel showing active roles.',
       helpTitle: 'Help',
       showOnboardingBtn: 'Show onboarding →',
       helpHint: 'Re-run the welcome checklist — useful after re-installing or when something seems off.',
@@ -907,7 +901,7 @@ const en: Strings = {
     },
     workspaceIO: {
       title: 'Workspace',
-      hint: '<strong>Export</strong> — bundle all workspace settings into a single JSON download. Includes: <ul style="margin:6px 0 6px 18px; line-height:1.6"><li>Agent role config (cwd, system context, model, start command, avatar)</li><li>Sidebar layout (role ordering, groups, teams)</li><li>Header profiles (terminal command, project root)</li><li>All app settings (pet, notch, context poller, worker cmd, workflows, MCP servers)</li></ul> <strong>Import</strong> — pick a JSON file → confirm → overwrite chrome.storage.local. Reload the app to apply. <br><br><strong>Not included</strong>: memory files (<code>~/.claude/memory/</code> are per-project, not workspace-level). <br><br>Use cases: migrate settings to a new machine without re-configuring, commit the JSON for version control, share config across a team.',
+      hint: '<strong>Export</strong> — bundle all workspace settings into a single JSON download. Includes: <ul style="margin:6px 0 6px 18px; line-height:1.6"><li>Agent role config (cwd, system context, model, start command, avatar)</li><li>Sidebar layout (role ordering, groups, teams)</li><li>Header profiles (terminal command, project root)</li><li>All app settings (context poller, worker cmd, workflows, MCP servers)</li></ul> <strong>Import</strong> — pick a JSON file → confirm → overwrite chrome.storage.local. Reload the app to apply. <br><br><strong>Not included</strong>: memory files (<code>~/.claude/memory/</code> are per-project, not workspace-level). <br><br>Use cases: migrate settings to a new machine without re-configuring, commit the JSON for version control, share config across a team.',
       exportBtn: 'Export workspace',
       importBtn: 'Import workspace…',
     },
@@ -1256,7 +1250,7 @@ const zhTW: Strings = {
     },
     appearance: {
       themeTitle: '主題',
-      themeHint: '切換深色與淺色配色。儲存於本機；下次啟動時套用。大部分 UI 使用 design tokens 所以會自動跟隨主題 — 少數裝飾性表面（office view、message-fly 動畫）暫時保留自己的顏色。',
+      themeHint: '切換深色與淺色配色。儲存於本機；下次啟動時套用。大部分 UI 使用 design tokens 所以會自動跟隨主題 — 少數裝飾性表面（message-fly 動畫）暫時保留自己的顏色。',
       darkLabel: '深色',
       lightLabel: '淺色',
     },
@@ -1279,10 +1273,10 @@ const zhTW: Strings = {
       uninstallingBtn: '解除安裝中…',
       loadingHint: '載入中…',
       codexNotInstalledHint: '未偵測到 Codex CLI。請先安裝 Codex CLI，再重新載入。',
-      activeHint: '✓ Codex hooks 已啟用。Stop、SessionStart 和 PermissionRequest 事件已橋接進 Crew Deck。',
+      activeHint: '✓ Codex hooks 已啟用。Stop 和 SessionStart 事件已橋接進 Crew Deck。',
       partialHint: '⚠ 部分安裝 — 點擊安裝來修復（會覆寫先前相同 hook 的安裝）。',
       notInstalledHint: 'ⓘ 尚未安裝。點擊安裝將 Codex CLI hooks 橋接進 Crew Deck。',
-      mainHint: '將 Codex CLI 的 Stop、SessionStart 和 PermissionRequest 事件橋接進 Crew Deck，讓 agent grid 追蹤 turn 結束與 permission 提示。安裝後首次啟動 Codex 時，請開啟 Codex 並執行 <code>/hooks</code> 來核准 crew-deck hooks（信任閘道）。',
+      mainHint: '將 Codex CLI 的 Stop 和 SessionStart 事件橋接進 Crew Deck，讓 agent grid 追蹤 turn 結束。安裝後首次啟動 Codex 時，請開啟 Codex 並執行 <code>/hooks</code> 來核准 crew-deck hooks（信任閘道）。',
     },
     extension: {
       title: '瀏覽器擴充',
@@ -1318,9 +1312,6 @@ const zhTW: Strings = {
       agentRolesTitle: 'Agent Roles',
       manageBtn: '管理 →',
       agentRolesHint: '側欄中預設的 role 卡片（manager、worker…）。每個 role 可以有自己的工作目錄、system prompt 和啟動指令。',
-      dynamicIslandTitle: '動態島',
-      dynamicIslandToggle: '在選單列顯示動態島',
-      dynamicIslandHint: '在 macOS 選單列顯示 crew 狀態，滑鼠移上去會顯示活躍 role 的面板。',
       helpTitle: '說明',
       showOnboardingBtn: '顯示 onboarding →',
       helpHint: '重跑歡迎檢查清單 — 重新安裝後或覺得哪裡怪怪的時很有用。',
@@ -1452,7 +1443,7 @@ const zhTW: Strings = {
     },
     workspaceIO: {
       title: 'Workspace',
-      hint: '<strong>匯出</strong> — 將所有 workspace 設定打包成單一 JSON 下載。包含：<ul style="margin:6px 0 6px 18px; line-height:1.6"><li>Agent role 設定（cwd、system context、model、start command、avatar）</li><li>側欄版面（role 排序、group、team）</li><li>Header profile（terminal 指令、project root）</li><li>所有 app 設定（pet、notch、context poller、worker cmd、workflow、MCP server）</li></ul> <strong>匯入</strong> — 選擇 JSON 檔 → 確認 → 覆寫 chrome.storage.local。重新載入 app 以套用。<br><br><strong>不包含</strong>：memory 檔案（<code>~/.claude/memory/</code> 是 per-project，非 workspace 層級）。<br><br>使用情境：遷移設定到新機器免重新設定、commit JSON 做版本控制、跨 team 共享設定。',
+      hint: '<strong>匯出</strong> — 將所有 workspace 設定打包成單一 JSON 下載。包含：<ul style="margin:6px 0 6px 18px; line-height:1.6"><li>Agent role 設定（cwd、system context、model、start command、avatar）</li><li>側欄版面（role 排序、group、team）</li><li>Header profile（terminal 指令、project root）</li><li>所有 app 設定（context poller、worker cmd、workflow、MCP server）</li></ul> <strong>匯入</strong> — 選擇 JSON 檔 → 確認 → 覆寫 chrome.storage.local。重新載入 app 以套用。<br><br><strong>不包含</strong>：memory 檔案（<code>~/.claude/memory/</code> 是 per-project，非 workspace 層級）。<br><br>使用情境：遷移設定到新機器免重新設定、commit JSON 做版本控制、跨 team 共享設定。',
       exportBtn: '匯出 workspace',
       importBtn: '匯入 workspace…',
     },
@@ -1801,7 +1792,7 @@ const vn: Strings = {
     },
     appearance: {
       themeTitle: 'Chủ đề',
-      themeHint: 'Chuyển giữa giao diện tối và sáng. Lưu cục bộ; áp dụng khi khởi động lại. Hầu hết UI dùng design tokens nên tự theo chủ đề — một vài bề mặt trang trí (office view, animation message-fly) giữ màu riêng.',
+      themeHint: 'Chuyển giữa giao diện tối và sáng. Lưu cục bộ; áp dụng khi khởi động lại. Hầu hết UI dùng design tokens nên tự theo chủ đề — một vài bề mặt trang trí (animation message-fly) giữ màu riêng.',
       darkLabel: 'Tối',
       lightLabel: 'Sáng',
     },
@@ -1824,10 +1815,10 @@ const vn: Strings = {
       uninstallingBtn: 'Đang gỡ…',
       loadingHint: 'Đang tải…',
       codexNotInstalledHint: 'Không phát hiện Codex CLI. Cài Codex CLI trước, rồi tải lại.',
-      activeHint: '✓ Codex hooks đang hoạt động. Sự kiện Stop, SessionStart, và PermissionRequest đã chuyển vào Crew Deck.',
+      activeHint: '✓ Codex hooks đang hoạt động. Sự kiện Stop và SessionStart đã chuyển vào Crew Deck.',
       partialHint: '⚠ Cài một phần — nhấn Cài đặt để sửa (ghi đè mọi lần cài trước của cùng hook).',
       notInstalledHint: 'ⓘ Chưa cài. Nhấn Cài đặt để chuyển Codex CLI hooks vào Crew Deck.',
-      mainHint: 'Chuyển sự kiện Stop, SessionStart, và PermissionRequest của Codex CLI vào Crew Deck để agent grid theo dõi kết thúc turn và prompt permission. Khi khởi động Codex lần đầu sau khi cài, mở Codex và chạy <code>/hooks</code> để duyệt crew-deck hooks (cổng tin cậy).',
+      mainHint: 'Chuyển sự kiện Stop và SessionStart của Codex CLI vào Crew Deck để agent grid theo dõi kết thúc turn. Khi khởi động Codex lần đầu sau khi cài, mở Codex và chạy <code>/hooks</code> để duyệt crew-deck hooks (cổng tin cậy).',
     },
     extension: {
       title: 'Tiện ích trình duyệt',
@@ -1863,9 +1854,6 @@ const vn: Strings = {
       agentRolesTitle: 'Agent Roles',
       manageBtn: 'Quản lý →',
       agentRolesHint: 'Thẻ role预设 trong sidebar (manager, worker…). Mỗi role có thể có thư mục làm việc, system prompt, và lệnh khởi động riêng.',
-      dynamicIslandTitle: 'Dynamic Island',
-      dynamicIslandToggle: 'Hiện dynamic island trong thanh menu',
-      dynamicIslandHint: 'Hiện trạng thái crew trong thanh menu macOS với bảng hover hiển thị role đang hoạt động.',
       helpTitle: 'Trợ giúp',
       showOnboardingBtn: 'Hiện onboarding →',
       helpHint: 'Chạy lại checklist chào mừng — hữu ích sau khi cài lại hoặc khi thấy gì đó lạ.',
@@ -1997,7 +1985,7 @@ const vn: Strings = {
     },
     workspaceIO: {
       title: 'Workspace',
-      hint: '<strong>Xuất</strong> — đóng gói tất cả cài đặt workspace thành một JSON tải xuống. Bao gồm: <ul style="margin:6px 0 6px 18px; line-height:1.6"><li>Cấu hình agent role (cwd, system context, model, lệnh start, avatar)</li><li>Bố cục sidebar (thứ tự role, group, team)</li><li>Header profile (lệnh terminal, project root)</li><li>Tất cả cài đặt app (pet, notch, context poller, worker cmd, workflow, MCP server)</li></ul> <strong>Nhập</strong> — chọn tệp JSON → xác nhận → ghi đè chrome.storage.local. Tải lại app để áp dụng.<br><br><strong>Không bao gồm</strong>: tệp memory (<code>~/.claude/memory/</code> là per-project, không workspace-level).<br><br>Trường hợp: di chuyển cài đặt sang máy mới mà không cấu hình lại, commit JSON cho version control, chia sẻ config trong team.',
+      hint: '<strong>Xuất</strong> — đóng gói tất cả cài đặt workspace thành một JSON tải xuống. Bao gồm: <ul style="margin:6px 0 6px 18px; line-height:1.6"><li>Cấu hình agent role (cwd, system context, model, lệnh start, avatar)</li><li>Bố cục sidebar (thứ tự role, group, team)</li><li>Header profile (lệnh terminal, project root)</li><li>Tất cả cài đặt app (context poller, worker cmd, workflow, MCP server)</li></ul> <strong>Nhập</strong> — chọn tệp JSON → xác nhận → ghi đè chrome.storage.local. Tải lại app để áp dụng.<br><br><strong>Không bao gồm</strong>: tệp memory (<code>~/.claude/memory/</code> là per-project, không workspace-level).<br><br>Trường hợp: di chuyển cài đặt sang máy mới mà không cấu hình lại, commit JSON cho version control, chia sẻ config trong team.',
       exportBtn: 'Xuất workspace',
       importBtn: 'Nhập workspace…',
     },
@@ -2346,7 +2334,7 @@ const zhCN: Strings = {
     },
     appearance: {
       themeTitle: '主题',
-      themeHint: '切换深色与浅色配色。保存于本机；下次启动时套用。大部分 UI 使用 design tokens 所以会自动跟随主题 — 少数装饰性表面（office view、message-fly 动画）暂时保留自己的颜色。',
+      themeHint: '切换深色与浅色配色。保存于本机；下次启动时套用。大部分 UI 使用 design tokens 所以会自动跟随主题 — 少数装饰性表面（message-fly 动画）暂时保留自己的颜色。',
       darkLabel: '深色',
       lightLabel: '浅色',
     },
@@ -2369,10 +2357,10 @@ const zhCN: Strings = {
       uninstallingBtn: '卸载中…',
       loadingHint: '加载中…',
       codexNotInstalledHint: '未检测到 Codex CLI。请先安装 Codex CLI，再重新加载。',
-      activeHint: '✓ Codex hooks 已启用。Stop、SessionStart 和 PermissionRequest 事件已桥接进 Crew Deck。',
+      activeHint: '✓ Codex hooks 已启用。Stop 和 SessionStart 事件已桥接进 Crew Deck。',
       partialHint: '⚠ 部分安装 — 点击安装来修复（会覆盖先前相同 hook 的安装）。',
       notInstalledHint: 'ⓘ 尚未安装。点击安装将 Codex CLI hooks 桥接进 Crew Deck。',
-      mainHint: '将 Codex CLI 的 Stop、SessionStart 和 PermissionRequest 事件桥接进 Crew Deck，让 agent grid 追踪 turn 结束与 permission 提示。安装后首次启动 Codex 时，请打开 Codex 并执行 <code>/hooks</code> 来核准 crew-deck hooks（信任网关）。',
+      mainHint: '将 Codex CLI 的 Stop 和 SessionStart 事件桥接进 Crew Deck，让 agent grid 追踪 turn 结束。安装后首次启动 Codex 时，请打开 Codex 并执行 <code>/hooks</code> 来核准 crew-deck hooks（信任网关）。',
     },
     extension: {
       title: '浏览器扩展',
@@ -2408,9 +2396,6 @@ const zhCN: Strings = {
       agentRolesTitle: 'Agent Roles',
       manageBtn: '管理 →',
       agentRolesHint: '侧栏中预设的 role 卡片（manager、worker…）。每个 role 可以有自己的工作目录、system prompt 和启动命令。',
-      dynamicIslandTitle: '动态岛',
-      dynamicIslandToggle: '在菜单栏显示动态岛',
-      dynamicIslandHint: '在 macOS 菜单栏显示 crew 状态，鼠标移上去会显示活跃 role 的面板。',
       helpTitle: '帮助',
       showOnboardingBtn: '显示 onboarding →',
       helpHint: '重跑欢迎检查清单 — 重新安装后或觉得哪里怪怪的时候很有用。',
@@ -2542,7 +2527,7 @@ const zhCN: Strings = {
     },
     workspaceIO: {
       title: 'Workspace',
-      hint: '<strong>导出</strong> — 将所有 workspace 设定打包成单一 JSON 下载。包含：<ul style="margin:6px 0 6px 18px; line-height:1.6"><li>Agent role 设定（cwd、system context、model、start command、avatar）</li><li>侧栏版面（role 排序、group、team）</li><li>Header profile（terminal 命令、project root）</li><li>所有 app 设定（pet、notch、context poller、worker cmd、workflow、MCP server）</li></ul> <strong>导入</strong> — 选择 JSON 档 → 确认 → 覆写 chrome.storage.local。重新载入 app 以套用。<br><br><strong>不包含</strong>：memory 档案（<code>~/.claude/memory/</code> 是 per-project，非 workspace 层级）。<br><br>使用情境：迁移设定到新机器免重新设定、commit JSON 做版本控制、跨 team 共享设定。',
+      hint: '<strong>导出</strong> — 将所有 workspace 设定打包成单一 JSON 下载。包含：<ul style="margin:6px 0 6px 18px; line-height:1.6"><li>Agent role 设定（cwd、system context、model、start command、avatar）</li><li>侧栏版面（role 排序、group、team）</li><li>Header profile（terminal 命令、project root）</li><li>所有 app 设定（context poller、worker cmd、workflow、MCP server）</li></ul> <strong>导入</strong> — 选择 JSON 档 → 确认 → 覆写 chrome.storage.local。重新载入 app 以套用。<br><br><strong>不包含</strong>：memory 档案（<code>~/.claude/memory/</code> 是 per-project，非 workspace 层级）。<br><br>使用情境：迁移设定到新机器免重新设定、commit JSON 做版本控制、跨 team 共享设定。',
       exportBtn: '导出 workspace',
       importBtn: '导入 workspace…',
     },

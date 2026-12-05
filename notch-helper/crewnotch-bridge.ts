@@ -11,19 +11,9 @@
 // .opencode/plugins/ (project). opencode auto-loads .ts/.js modules there
 // at startup. No package.json or build step required.
 //
-// Layer 3 (permission.asked → notch approval flow): when opencode fires
-// `permission.asked`, the plugin POSTs to /permission on pty-server, which
-// blocks until the Swift notch user clicks Approve/Deny (or 5min timeout
-// auto-denies). The decision is then forwarded to opencode via
-// `client.permission.reply()`. NOTE: the plugin SDK client context does not
-// expose `client.permission.reply()` in current opencode versions — Layer 3
-// is therefore non-functional until opencode exposes that API. The handler
-// is kept so it works automatically once the SDK lands it.
-
 import type { Plugin } from "@opencode-ai/plugin"
 
 const NOTCH_URL = "http://127.0.0.1:18317"
-const PERMISSION_TIMEOUT_MS = 330_000
 
 async function post(payload: Record<string, unknown>): Promise<void> {
   try {
@@ -34,24 +24,6 @@ async function post(payload: Record<string, unknown>): Promise<void> {
     })
   } catch {
     // pty-server / notch not running — swallow
-  }
-}
-
-async function postPermissionBlocking(
-  payload: Record<string, unknown>,
-): Promise<{ decision: "approve" | "deny" } | null> {
-  try {
-    const resp = await fetch(`${NOTCH_URL}/permission`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(PERMISSION_TIMEOUT_MS),
-    })
-    const result = (await resp.json().catch(() => ({}))) as { decision?: string }
-    if (result.decision === "approve") return { decision: "approve" }
-    return { decision: "deny" }
-  } catch {
-    return null
   }
 }
 
@@ -76,40 +48,7 @@ function describeToolCall(props: any): { toolName: string; toolInput: string } {
   return { toolName: name, toolInput }
 }
 
-async function handlePermissionAsked(
-  internalFetch: ((req: Request) => Promise<Response>) | null,
-  serverPort: number,
-  sessionID: string,
-  requestID: string,
-  props: any,
-  cwd: string,
-): Promise<void> {
-  const permType = props?.permission ?? "unknown"
-  const patterns: string[] = props?.patterns ?? []
-  const toolRef = props?.tool ?? {}
-  const toolName = toolRef?.name ?? `permission.${permType}`
-  const args = patterns.length > 0 ? { patterns, permission: permType } : { permission: permType }
-  const result = await postPermissionBlocking({
-    session_id: sessionID,
-    cwd,
-    tool_name: toolName,
-    tool_input: args,
-  })
-  const reply = result?.decision === "approve" ? "once" : "reject"
-  if (!internalFetch) return
-  try {
-    await internalFetch(new Request(`http://localhost:${serverPort}/permission/${requestID}/reply`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reply }),
-    }))
-  } catch {}
-}
-
-export const CrewNotchBridge: Plugin = async ({ directory, client, serverUrl }: any) => {
-  const serverPort = serverUrl ? parseInt(serverUrl.port) || 4096 : 4096
-  const internalFetch: ((req: Request) => Promise<Response>) | null =
-    client?._client?.getConfig?.()?.fetch || null
+export const CrewNotchBridge: Plugin = async ({ directory }: any) => {
   return {
     event: async ({ event }) => {
       const props = (event.properties ?? {}) as any
@@ -168,13 +107,6 @@ export const CrewNotchBridge: Plugin = async ({ directory, client, serverUrl }: 
             cwd,
             message: String(props.error ?? "session error").slice(0, 120),
           })
-          return
-        }
-        case "permission.asked":
-        case "permission.updated": {
-          const requestID: string | undefined = props.id ?? props.requestID
-          if (!requestID) return
-          void handlePermissionAsked(internalFetch, serverPort, sessionID, requestID, props, cwd)
           return
         }
       }

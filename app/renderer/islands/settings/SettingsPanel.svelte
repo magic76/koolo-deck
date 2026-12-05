@@ -94,7 +94,6 @@
     { pane: 'general', category: 'Agents', section: 'Quick Start', label: 'Default Working Directory', keywords: ['project', 'root', 'cwd', 'directory', 'working'] },
     { pane: 'general', category: 'Agents', section: 'Quick Start', label: 'Onboarding', keywords: ['onboarding', 'welcome', 'walkthrough'] },
     { pane: 'general', category: 'Agents', section: 'Agent Roles', label: 'Agent Roles', keywords: ['role', 'agent', 'config', 'manage'] },
-    { pane: 'general', category: 'Agents', section: 'Dynamic Island', label: 'Dynamic Island', keywords: ['notch', 'menu', 'bar', 'island', 'dynamic'] },
     { pane: 'general', category: 'Agents', section: 'Help', label: 'Help', keywords: ['help', 'onboarding', 'welcome'] },
     { pane: 'roles', category: 'Agents', section: 'Agent Roles', label: 'Agent Roles', keywords: ['role', 'agent', 'config', 'manage', 'sidebar'] },
     { pane: 'models', category: 'Agents', section: 'Claude models', label: 'Claude models', keywords: ['model', 'claude', 'ai', 'sonnet', 'opus'] },

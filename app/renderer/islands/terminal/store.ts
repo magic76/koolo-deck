@@ -12,7 +12,6 @@
 import { writable, get } from 'svelte/store';
 import { subscribe as subscribeWs } from '../../stores/ws';
 import { bumpTerminals } from '../../stores/terminals';
-import { pendingPermissions, type PendingPermission } from '../../stores/pending-permissions';
 import { sendUserPropose } from '../consensus/store';
 import { spawnConfetti, drawDispatchFlow } from '../../ux-effects';
 
@@ -363,56 +362,6 @@ subscribeWs('agent_update', (raw) => {
     }
   })();
 });
-
-// ---- permission_update + permission_decide_result WS ingestion -------
-//
-// pty-server broadcasts `permission_update` (full snapshot replacement)
-// to all extensionClients on every new pending request / resolve /
-// timeout, and pushes the current snapshot on terminal_init. We replace
-// the store's contents verbatim — the server is the single source of
-// truth for the pending list.
-//
-// `permission_decide_result` is the reply to an outbound
-// `permission_decide` frame (sent by sendPermissionDecide below). Logged
-// for debugging; Wave 3 may surface a toast on failure.
-
-interface PermissionUpdateMsg {
-  type: 'permission_update';
-  permissions: PendingPermission[];
-}
-
-interface PermissionDecideResultMsg {
-  type: 'permission_decide_result';
-  ok: boolean;
-  id: string;
-}
-
-subscribeWs('permission_update', (raw) => {
-  const msg = raw as unknown as PermissionUpdateMsg;
-  pendingPermissions.set(Array.isArray(msg.permissions) ? msg.permissions : []);
-});
-
-subscribeWs('permission_decide_result', (raw) => {
-  const msg = raw as unknown as PermissionDecideResultMsg;
-  console.log('[pending-permissions] decide result:', msg.ok, msg.id);
-});
-
-/**
- * Send a `permission_decide` frame to pty-server. Uses sendToPtyServer
- * (any live terminal WS) so the frame lands even if no terminal is
- * "active" — pty-server correlates by the pending permission id, not by
- * session. Returns true if the frame was sent, false if no live WS was
- * available.
- *
- * Wave 3's approval modal calls this on Allow/Deny click.
- */
-export async function sendPermissionDecide(
-  id: string,
-  decision: 'allow' | 'deny',
-): Promise<boolean> {
-  await ensureDeps();
-  return _term!.sendToPtyServer({ type: 'permission_decide', id, decision });
-}
 
 // ---- task_completion WS ingestion (UX6 confetti) ------------------------
 //

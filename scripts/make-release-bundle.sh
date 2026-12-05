@@ -55,18 +55,6 @@ cp "$HELPERS_DIR/first-run.command" "$STAGING/"
 cp "$HELPERS_DIR/READ ME FIRST.txt" "$STAGING/"
 chmod +x "$STAGING/first-run.command"
 
-# Notch-helper (dynamic island) — pre-built binary + sprite asset.
-NOTCH_BIN="$REPO_ROOT/notch-helper/CrewNotch"
-if [ -f "$NOTCH_BIN" ]; then
-  echo "→ Including CrewNotch binary..."
-  cp "$NOTCH_BIN" "$STAGING/"
-  chmod +x "$STAGING/CrewNotch"
-fi
-SPRITE_SRC="$REPO_ROOT/notch-helper/Sources/CrewNotchApp/crew-sprite.png"
-if [ -f "$SPRITE_SRC" ]; then
-  cp "$SPRITE_SRC" "$STAGING/"
-fi
-
 # Strip any existing quarantine attrs on the staged .app so the USER's
 # copy doesn't ship pre-quarantined (defense in depth — their download
 # will still re-apply quarantine, but at least we don't ship it that way).

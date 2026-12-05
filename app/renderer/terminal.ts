@@ -1059,9 +1059,6 @@ function connectTerminalWs(inst: TerminalInstance) {
     //                                    (field mutations, tick bump,
     //                                    dispatch / completion animations,
     //                                    office broadcast)
-    //   * permission_update            → islands/terminal/store.ts
-    //                                    (pendingPermissions store replace)
-    //   * permission_decide_result     → islands/terminal/store.ts
     //                                    (debug log; Wave 3 may toast)
     // Dispatcher is a no-op for types nobody subscribed to, so the
     // per-terminal branches below still catch search_files_result /

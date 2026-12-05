@@ -201,3 +201,7 @@ koolo-deck/
   pack.sh            Local Tauri app + bundle ZIP (Apple Silicon)
   AGENTS.md          Shared crew memory (read by agents at runtime)
 ```
+
+## Retired desktop add-ons
+
+Office, Desktop Pet, Dynamic Island and Deck-specific permission approval are retired. Approve or deny tools directly in the Claude Code, Codex or OpenCode terminal; Deck does not override native permission settings. Stop/SessionStart hooks and statusline remain for agent coordination. If you manually installed an older `crew-notch-hook.py`, `crew-notch-hook.sh`, `crew-notch-codex-hook.py` or `crewnotch-bridge.ts`, remove only its PermissionRequest registration or replace the manually installed script/plugin with the telemetry-only version under `notch-helper/`. Do not change unrelated hooks or native CLI approval policies. Restart existing CLI sessions after the change. Quit any previously running CrewNotch helper manually; no old user files are deleted.

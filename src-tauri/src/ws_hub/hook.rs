@@ -2,81 +2,23 @@
 //
 // Claude Code hooks (UserPromptSubmit, PreToolUse, PostToolUse, Stop,
 // Notification) POST here to update agent state in ws_hub. Also handles
-// inject-persona (PTY stdin write after 6s delay) and the permission flow
-// (request / pending / decide) used by CrewNotch.
+// inject-persona (PTY stdin write after 6s delay).
 //
 // Raw tokio::net::TcpListener + hand-rolled HTTP parsing — no axum/hyper dep.
 
-use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::Mutex;
 
 use crate::ws_hub::session::SessionStore;
 
 const HOOK_ADDR: &str = "127.0.0.1:18317";
-const PERMISSION_TIMEOUT_MS: u64 = 5 * 60 * 1000;
 const MAX_HEADER_BYTES: usize = 16 * 1024;
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 static STARTUP_MS: OnceLock<std::sync::Mutex<u64>> = OnceLock::new();
-
-/// Pending permission request — stored in a standalone map (NOT on
-/// SessionStore, to avoid struct changes). CrewNotch polls
-/// `GET /permission/pending` and resolves via `POST /permission/decide`.
-#[derive(serde::Serialize)]
-struct PermissionRequest {
-    id: String,
-    session_id: String,
-    role: String,
-    tool_name: String,
-    tool_input: Value,
-    timestamp: u64,
-    #[serde(skip)]
-    decision_tx: Option<tokio::sync::oneshot::Sender<String>>,
-}
-
-/// Global handle to the permissions map. Set once in start_hook_receiver,
-/// read by ws_hub::build_crew_state_snapshot so crew_state broadcasts carry
-/// the actual pending permission list (was hardcode `permissions: []`,
-/// which is why CrewNotch stopped bouncing notifications).
-pub static PERMISSIONS_GLOBAL:
-    std::sync::OnceLock<Arc<Mutex<HashMap<String, PermissionRequest>>>> =
-    std::sync::OnceLock::new();
-
-/// Snapshot of pending permissions as JSON, shaped the way CrewNotch's
-/// PtyServerClient expects: `{id, tool, input, role, timestamp}`. Note
-/// field aliases — struct stores `tool_name` / `tool_input` (Claude hook
-/// convention) but CrewNotch reads `tool` / `input`.
-pub async fn pending_permissions_json() -> Vec<Value> {
-    let Some(map_arc) = PERMISSIONS_GLOBAL.get() else {
-        return Vec::new();
-    };
-    let map = map_arc.lock().await;
-    map.values()
-        .map(|r| {
-            json!({
-                "id": r.id,
-                "tool": r.tool_name,
-                "input": serde_json::to_string(&r.tool_input).unwrap_or_default(),
-                "role": r.role,
-                "timestamp": r.timestamp,
-            })
-        })
-        .collect()
-}
-
-/// Broadcast a fresh crew_state snapshot to all WS clients (renderer +
-/// CrewNotch + pet). Called after any mutation to the permissions map so
-/// CrewNotch picks up the new pending list immediately, instead of
-/// waiting for the next 2s observer tick.
-async fn broadcast_crew_state(store: &SessionStore) {
-    let snapshot = crate::ws_hub::build_crew_state_snapshot(store).await;
-    crate::ws_hub::emit_to_renderers(store, "crew_state", snapshot).await;
-}
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -86,12 +28,9 @@ fn now_ms() -> u64 {
 }
 
 /// Bind :18317 and accept connections. Each connection is handled in its
-/// own task. The `permissions` map is shared across handlers.
+/// own task.
 pub async fn start_hook_receiver(store: Arc<SessionStore>) {
     STARTUP_MS.get_or_init(|| std::sync::Mutex::new(now_ms()));
-    let permissions: Arc<Mutex<HashMap<String, PermissionRequest>>> =
-        Arc::new(Mutex::new(HashMap::new()));
-    let _ = PERMISSIONS_GLOBAL.set(permissions.clone());
     let listener = match TcpListener::bind(HOOK_ADDR).await {
         Ok(l) => {
             log::info!("[hook] listening on {HOOK_ADDR}");
@@ -111,9 +50,8 @@ pub async fn start_hook_receiver(store: Arc<SessionStore>) {
             }
         };
         let store = store.clone();
-        let perms = permissions.clone();
         tokio::spawn(async move {
-            if let Err(e) = handle_conn(stream, peer, store, perms).await {
+            if let Err(e) = handle_conn(stream, peer, store).await {
                 log::debug!("[hook] conn from {peer} ended: {e}");
             }
         });
@@ -127,7 +65,6 @@ async fn handle_conn(
     mut stream: tokio::net::TcpStream,
     _peer: std::net::SocketAddr,
     store: Arc<SessionStore>,
-    permissions: Arc<Mutex<HashMap<String, PermissionRequest>>>,
 ) -> anyhow::Result<()> {
     // 1. Read until \r\n\r\n for headers.
     let mut header_buf: Vec<u8> = Vec::new();
@@ -183,11 +120,6 @@ async fn handle_conn(
     let (status, resp) = match (method, path) {
         ("POST", "/") => handle_hook_event(body, &store).await,
         ("POST", "/inject-persona") => handle_inject_persona(body, &store).await,
-        ("POST", "/permission") => handle_permission_request(body, &store, permissions).await,
-        ("GET", "/permission/pending") => handle_permission_pending(permissions).await,
-        ("POST", "/permission/decide") => handle_permission_decide(body, &store, permissions).await,
-        ("POST", "/enable") => handle_enable_notch().await,
-        ("POST", "/disable") => handle_disable_notch().await,
         _ => (
             404,
             json!({ "error": format!("unknown route {method} {path}") }),
@@ -404,183 +336,3 @@ async fn handle_inject_persona(body: Value, store: &SessionStore) -> (u16, Value
     (200, json!({ "ok": true, "scheduled": true }))
 }
 
-/// Create a pending permission entry. Returns its id. A timeout task
-/// removes the entry after 5min (auto-deny).
-async fn handle_permission_request(
-    body: Value,
-    store: &SessionStore,
-    permissions: Arc<Mutex<HashMap<String, PermissionRequest>>>,
-) -> (u16, Value) {
-    let id = uuid::Uuid::new_v4().to_string();
-    let session_id = body
-        .get("session_id")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    let role = body
-        .get("role")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    let tool_name = body
-        .get("tool_name")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    let tool_input = body.get("tool_input").cloned().unwrap_or(Value::Null);
-    let timestamp = now_ms();
-    let (tx, rx) = tokio::sync::oneshot::channel::<String>();
-    let req = PermissionRequest {
-        id: id.clone(),
-        session_id: session_id.clone(),
-        role,
-        tool_name,
-        tool_input,
-        timestamp,
-        decision_tx: Some(tx),
-    };
-    permissions.lock().await.insert(id.clone(), req);
-    broadcast_crew_state(store).await;
-    let perms = permissions.clone();
-    let id_for_timeout = id.clone();
-    tokio::spawn(async move {
-        let _ = tokio::time::sleep(Duration::from_millis(PERMISSION_TIMEOUT_MS)).await;
-        let mut map = perms.lock().await;
-        if let Some(mut removed) = map.remove(&id_for_timeout) {
-            if let Some(tx) = removed.decision_tx.take() {
-                let _ = tx.send("deny".to_string());
-            }
-            log::info!("[hook] permission {id_for_timeout} auto-denied after timeout");
-        }
-        // No broadcast here — store isn't available in this task. The 2s
-        // observer_broadcast_loop will pick up the change on its next tick.
-    });
-    // Block until decision arrives (TS mirrors this — hook script blocks
-    // waiting for CrewNotch to respond). The HTTP response carries the decision.
-    let decision =
-        match tokio::time::timeout(Duration::from_millis(PERMISSION_TIMEOUT_MS + 1000), rx).await {
-            Ok(Ok(d)) => d,
-            _ => "deny".to_string(),
-        };
-    (200, json!({ "id": id, "decision": decision }))
-}
-
-/// Return all pending permissions as a JSON array.
-async fn handle_permission_pending(
-    permissions: Arc<Mutex<HashMap<String, PermissionRequest>>>,
-) -> (u16, Value) {
-    let map = permissions.lock().await;
-    let arr: Vec<&PermissionRequest> = map.values().collect();
-    (200, json!({ "pending": arr }))
-}
-
-/// Resolve a pending permission by id. `decision` is "allow" or "deny".
-async fn handle_permission_decide(
-    body: Value,
-    store: &SessionStore,
-    permissions: Arc<Mutex<HashMap<String, PermissionRequest>>>,
-) -> (u16, Value) {
-    let id = body.get("id").and_then(|v| v.as_str()).unwrap_or("");
-    let decision = body.get("decision").and_then(|v| v.as_str()).unwrap_or("");
-    if id.is_empty() {
-        return (400, json!({ "ok": false, "error": "id required" }));
-    }
-    let removed = permissions.lock().await.remove(id);
-    let Some(mut req) = removed else {
-        return (
-            200,
-            json!({ "ok": false, "error": "permission not found (already decided or expired)" }),
-        );
-    };
-    if let Some(tx) = req.decision_tx.take() {
-        let _ = tx.send(decision.to_string());
-    }
-    log::info!("[hook] permission {id} decided: {decision}");
-    broadcast_crew_state(store).await;
-    (200, json!({ "ok": true, "decision": decision }))
-}
-
-fn read_notch_component_state(home: Option<&std::path::Path>) -> bool {
-    let mut notch_enabled = true;
-    if let Some(home) = home {
-        let state_path = home.join(".crew-deck/state.json");
-        if let Ok(data) = std::fs::read(state_path) {
-            if let Ok(json) = serde_json::from_slice::<Value>(&data) {
-                notch_enabled = json
-                    .get("notchHelperEnabled")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(true);
-            }
-        }
-    }
-    notch_enabled
-}
-
-/// Kill existing CrewNotch, then spawn a new detached instance.
-/// Mirrors pty-server/server.ts /enable handler. Searches for the
-/// CrewNotch binary in repo notch-helper/ and ~/.crew-deck/.
-pub async fn handle_enable_notch() -> (u16, Value) {
-    let _ = tokio::process::Command::new("pkill")
-        .arg("-f")
-        .arg("CrewNotch")
-        .output()
-        .await;
-
-    let home = dirs::home_dir();
-    let notch_enabled = read_notch_component_state(home.as_deref());
-    if !notch_enabled {
-        log::info!("[hook] CrewNotch disabled by component state");
-        return (200, json!({ "ok": true, "status": "disabled" }));
-    }
-
-    let candidates: Vec<std::path::PathBuf> = {
-        let mut v = Vec::new();
-        if let Some(h) = &home {
-            v.push(h.join("koolo-deck/notch-helper/CrewNotch"));
-            v.push(h.join("git/koolo-deck/notch-helper/CrewNotch"));
-            v.push(h.join(".crew-deck/CrewNotch"));
-        }
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(parent) = exe.parent() {
-                v.push(parent.join("notch-helper/CrewNotch"));
-            }
-        }
-        v
-    };
-
-    let bin = candidates.iter().find(|p| p.exists());
-    let Some(bin) = bin else {
-        log::warn!("[hook] CrewNotch binary not found in {:?}", candidates);
-        return (200, json!({ "ok": true, "status": "binary_not_found" }));
-    };
-
-    let bin_path = bin.to_path_buf();
-    let result = tokio::process::Command::new(&bin_path)
-        .arg("--no-pet")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
-
-    match result {
-        Ok(child) => {
-            log::info!("[hook] spawned CrewNotch pid={}", child.id().unwrap_or(0));
-            (200, json!({ "ok": true, "status": "enabled" }))
-        }
-        Err(e) => {
-            log::warn!("[hook] failed to spawn CrewNotch: {e}");
-            (200, json!({ "ok": true, "status": "spawn_failed" }))
-        }
-    }
-}
-
-/// Kill any running CrewNotch process.
-async fn handle_disable_notch() -> (u16, Value) {
-    let _ = tokio::process::Command::new("pkill")
-        .arg("-f")
-        .arg("CrewNotch")
-        .output()
-        .await;
-    log::info!("[hook] CrewNotch disabled");
-    (200, json!({ "ok": true, "status": "disabled" }))
-}

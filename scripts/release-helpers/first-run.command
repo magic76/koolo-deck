@@ -63,23 +63,6 @@ if [ "$APP_SRC" != "$APP_DST" ]; then
   xattr -dr com.apple.quarantine "$APP_DST" 2>/dev/null || true
 fi
 
-# Install CrewNotch (dynamic island) binary + assets if present in bundle.
-NOTCH_SRC="$SCRIPT_DIR/CrewNotch"
-NOTCH_DST="$HOME/.crew-deck/CrewNotch"
-if [ -f "$NOTCH_SRC" ]; then
-  mkdir -p "$HOME/.crew-deck"
-  cp "$NOTCH_SRC" "$NOTCH_DST"
-  chmod +x "$NOTCH_DST"
-  xattr -dr com.apple.quarantine "$NOTCH_DST" 2>/dev/null || true
-  echo "🏝  Installed CrewNotch (dynamic island) → ~/.crew-deck/CrewNotch"
-fi
-SPRITE_SRC="$SCRIPT_DIR/crew-sprite.png"
-if [ -f "$SPRITE_SRC" ]; then
-  mkdir -p "$HOME/.crew-deck/assets"
-  cp "$SPRITE_SRC" "$HOME/.crew-deck/assets/sprout.png"
-  echo "   Installed sprite → ~/.crew-deck/assets/sprout.png"
-fi
-
 echo ""
 echo "🚀 Launching Crew Deck..."
 open "$APP_DST"

@@ -31,7 +31,6 @@
   import { t, strings } from '../../i18n/strings';
   import AgentCard from './AgentCard.svelte';
   import CardMenu from './CardMenu.svelte';
-  import PermissionApprovalModal from './PermissionApprovalModal.svelte';
   import { openTeamDocs } from '../../team-docs.js';
 
   // Read dependency so the $derived below refreshes each time any code
@@ -417,7 +416,3 @@
      time, coordinated by menuState. -->
 <CardMenu />
 
-<!-- Permission approval modal — singleton, store-driven. Opens when
-     AgentCard's "🔐 N" badge is clicked. Teleports to <body> via
-     Modal's portal action. -->
-<PermissionApprovalModal />

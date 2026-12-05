@@ -33,10 +33,6 @@ const CODEX_HOOKS: &[CodexHook] = &[
         name: "session-start-persona.js",
         matcher: "SessionStart",
     },
-    CodexHook {
-        name: "codex-permission-request.js",
-        matcher: "PermissionRequest",
-    },
 ];
 const CODEX_SCRIPT_NAMES: &[&str] = &[
     "stop-track.js",
@@ -508,12 +504,6 @@ pub(crate) fn codex_hooks_install() -> Result<Value, String> {
             }
             fs::copy(&source, hooks_dir.join(hook.name)).map_err(|e| e.to_string())?;
         }
-        // Also copy the python bridge used by codex hooks.
-        let py_bridge = bundle_dir.join("crew-notch-codex-hook.py");
-        if py_bridge.exists() {
-            fs::copy(&py_bridge, hooks_dir.join("crew-notch-codex-hook.py")).map_err(|e| e.to_string())?;
-        }
-
         // Read existing config.toml (or empty), strip old crew hook blocks,
         // then append fresh blocks for each hook.
         let mut toml = fs::read_to_string(&config_path).unwrap_or_default();
