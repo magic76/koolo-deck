@@ -33,6 +33,12 @@ jobs:
             app/package-lock.json
             app/renderer/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
+      - name: Verify Cargo lockfile is synchronized
+        run: |
+          # Resolve with Cargo itself, then fail on any uncommitted lockfile change.
+          # Print the exact diff so stale lockfiles can be repaired, not bypassed.
+          cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1 > /dev/null
+          git diff --exit-code -- src-tauri/Cargo.lock
       - name: Install Tauri Linux build dependencies
         run: |
           sudo apt-get update
