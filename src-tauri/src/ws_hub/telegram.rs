@@ -417,9 +417,9 @@ async fn execute(
         Command::Plans => CmdReply::Text(cmd_plans(store).await),
         Command::Send(target, body) => {
             let resolved = resolve_role_or_number(target);
-            CmdReply::Text(cmd_send(&resolved, body, store, cfg).await)
+            cmd_send(&resolved, body, store, cfg).await
         }
-        Command::To(rest) => CmdReply::Text(cmd_to(rest, store, cfg).await),
+        Command::To(rest) => cmd_to(rest, store, cfg).await,
         Command::Sticky(arg) => CmdReply::Text(cmd_sticky(arg, store).await),
         Command::Check(rest) => CmdReply::Text(cmd_check(rest, default_role, store).await),
         Command::Press(rest) => CmdReply::Text(cmd_press(rest, default_role, store, cfg).await),
@@ -439,25 +439,26 @@ async fn execute(
     }
 }
 
-async fn cmd_send(role: &str, body: &str, store: &SessionStore, cfg: &Config) -> String {
+async fn cmd_send(role: &str, body: &str, store: &SessionStore, cfg: &Config) -> CmdReply {
     if !is_valid_role_target(role) {
-        return "Choose one running agent role.".into();
+        return CmdReply::Text("Choose one running agent role.".into());
     }
     match messaging::send_from_telegram(role, body, store, cfg).await {
-        Ok(v) if v["deduplicated"].as_bool() == Some(true) => "Duplicate message skipped.".into(),
-        Ok(v) if v["delivered"].as_u64() == Some(1) => {
-            format!("Delivered to {role}. Agent completion is not yet confirmed.")
+        Ok(v) if v["deduplicated"].as_bool() == Some(true) => {
+            CmdReply::Text("Duplicate message skipped.".into())
         }
-        Ok(_) => "Message not delivered.".into(),
-        Err(e) => format!("Not delivered: {e}").chars().take(3800).collect(),
+        // Successful delivery is silent; the agent replies via crew MCP.
+        Ok(v) if v["delivered"].as_u64() == Some(1) => CmdReply::Silent,
+        Ok(_) => CmdReply::Text("Message not delivered.".into()),
+        Err(e) => CmdReply::Text(format!("Not delivered: {e}").chars().take(3800).collect()),
     }
 }
 
-async fn cmd_to(rest: &str, store: &SessionStore, cfg: &Config) -> String {
+async fn cmd_to(rest: &str, store: &SessionStore, cfg: &Config) -> CmdReply {
     let roles = live_roles(store).await;
     match resolve_to_routing(rest, &roles) {
         Some((role, body)) => cmd_send(&role, &body, store, cfg).await,
-        None => "Usage: to <role|number> <message>".into(),
+        None => CmdReply::Text("Usage: to <role|number> <message>".into()),
     }
 }
 

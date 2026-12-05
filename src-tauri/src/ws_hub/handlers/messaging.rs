@@ -170,7 +170,7 @@ async fn send_from_role(
         }
         let targets = resolve_targets(to, &from_role, store).await?;
         if targets.len() != 1 || !targets[0].pty.has_foreground_agent().await {
-            return Err("Role must have exactly one running foreground Claude, Codex or OpenCode agent".into());
+            return Err("Role must have an active foreground CLI (not an idle shell)".into());
         }
         Some(targets[0].clone())
     } else {
@@ -208,7 +208,13 @@ async fn send_from_role(
     }
 
     let re_part = reply_to.map(|r| format!(" | re:{r}")).unwrap_or_default();
-    let framed = format!("[from {from_role} | id:{message_id}{re_part}] {pasted_body}");
+    let framed = if telegram {
+        format!(
+            "[from user via Telegram | id:{message_id}{re_part} | reply with crew MCP send_message(to:\"user\", content:\"...\")] {pasted_body}"
+        )
+    } else {
+        format!("[from {from_role} | id:{message_id}{re_part}] {pasted_body}")
+    };
 
     if to == "user" {
         let message = json!({
