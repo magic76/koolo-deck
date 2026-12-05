@@ -435,6 +435,8 @@ interface PaneStrings {
     reregMcpBtn: string;
   };
   telegram: {
+    remoteLabel: string;
+    remoteHint: string;
     title: string;
     enabledLabel: string;
     hint: string;
@@ -830,9 +832,11 @@ const en: Strings = {
       reregMcpBtn: 'Re-register MCP',
     },
     telegram: {
+      remoteLabel: 'Allow remote commands',
+      remoteHint: 'Private chat only. Use /help, /agents, /status or /send ROLE MESSAGE. Start the agent locally first. Do not share the bot with other services.',
       title: 'Telegram',
       enabledLabel: 'Enabled',
-      hint: 'When an agent sends <code>send_message({to:"user", content})</code>, Crew Deck sends it to this chat. Setup: message <code>@BotFather</code> in Telegram → create a bot → paste its token below → message your bot → click <b>Auto-detect</b> to fill the chat id. Telegram replies are not routed back to agents. Stored locally in <code>~/.crew-deck/state.json</code>.',
+      hint: 'When an agent sends <code>send_message({to:"user", content})</code>, Crew Deck sends it to this chat. Setup: message <code>@BotFather</code> in Telegram → create a bot → paste its token below → message your bot → click <b>Auto-detect</b> to fill the chat id. Use explicit commands when remote control is enabled. Stored locally in <code>~/.crew-deck/state.json</code>.',
       botTokenLabel: 'Bot Token',
       botTokenSavedPlaceholder: '(saved — leave masked to keep)',
       botTokenPlaceholder: '12345:AAH-xxxxxxxx (from @BotFather)',
@@ -1346,9 +1350,11 @@ const zhTW: Strings = {
       reregMcpBtn: '重新註冊 MCP',
     },
     telegram: {
+      remoteLabel: '允許遠端指令',
+      remoteHint: '僅限私人聊天室本人。使用 /help、/agents、/status 或 /send 角色 訊息。先在本機啟動 Agent；請勿與其他服務共用此 Bot。',
       title: 'Telegram',
       enabledLabel: '啟用',
-      hint: 'agent 呼叫 <code>send_message({to:"user", content})</code> 時，Crew Deck 會將訊息傳送到這個聊天。設定：在 Telegram 傳訊給 <code>@BotFather</code> 建立 bot，貼上 bot token，再傳訊給你的 bot，最後點擊 <b>自動偵測</b> 填入 chat id。Telegram 回覆不會送回 agent。設定儲存在本機 <code>~/.crew-deck/state.json</code>。',
+      hint: 'agent 呼叫 <code>send_message({to:"user", content})</code> 時，Crew Deck 會將訊息傳送到這個聊天。設定：在 Telegram 傳訊給 <code>@BotFather</code> 建立 bot，貼上 bot token，再傳訊給你的 bot，最後點擊 <b>自動偵測</b> 填入 chat id。開啟遠端控制後可使用指定指令。設定儲存在本機 <code>~/.crew-deck/state.json</code>。',
       botTokenLabel: 'Bot Token',
       botTokenSavedPlaceholder: '（已儲存 — 留空遮罩以保留）',
       botTokenPlaceholder: '12345:AAH-xxxxxxxx（來自 @BotFather）',
@@ -1862,9 +1868,11 @@ const vn: Strings = {
       reregMcpBtn: 'Đăng ký lại MCP',
     },
     telegram: {
+      remoteLabel: 'Cho phép lệnh từ xa',
+      remoteHint: 'Chỉ chat riêng. Dùng /help, /agents, /status hoặc /send ROLE MESSAGE. Khởi động agent tại máy trước; không dùng chung bot với dịch vụ khác.',
       title: 'Telegram',
       enabledLabel: 'Bật',
-      hint: 'Khi agent gửi <code>send_message({to:"user", content})</code>, Crew Deck sẽ gửi tin nhắn đến cuộc trò chuyện này. Để thiết lập: nhắn <code>@BotFather</code>, tạo bot, dán token bên dưới, nhắn bot rồi nhấn <b>Tự động phát hiện</b> để điền chat id. Tin nhắn trả lời trên Telegram không được chuyển tiếp cho agent. Lưu tại <code>~/.crew-deck/state.json</code>.',
+      hint: 'Khi agent gửi <code>send_message({to:"user", content})</code>, Crew Deck sẽ gửi tin nhắn đến cuộc trò chuyện này. Để thiết lập: nhắn <code>@BotFather</code>, tạo bot, dán token bên dưới, nhắn bot rồi nhấn <b>Tự động phát hiện</b> để điền chat id. Khi bật điều khiển từ xa, dùng lệnh rõ ràng. Lưu tại <code>~/.crew-deck/state.json</code>.',
       botTokenLabel: 'Bot Token',
       botTokenSavedPlaceholder: '(đã lưu — để masked để giữ)',
       botTokenPlaceholder: '12345:AAH-xxxxxxxx (từ @BotFather)',
@@ -2378,9 +2386,11 @@ const zhCN: Strings = {
       reregMcpBtn: '重新注册 MCP',
     },
     telegram: {
+      remoteLabel: '允许远程指令',
+      remoteHint: '仅限私人聊天本人。使用 /help、/agents、/status 或 /send 角色 消息。先在本机启动 Agent；请勿与其他服务共用此 Bot。',
       title: 'Telegram',
       enabledLabel: '启用',
-      hint: 'agent 呼叫 <code>send_message({to:"user", content})</code> 时，Crew Deck 会将消息发送到这个聊天。设置：在 Telegram 联系 <code>@BotFather</code> 创建 bot，粘贴 token，再向 bot 发消息，最后点击 <b>自动检测</b> 填入 chat id。Telegram 回复不会转发给 agent。设置保存在本机 <code>~/.crew-deck/state.json</code>。',
+      hint: 'agent 呼叫 <code>send_message({to:"user", content})</code> 时，Crew Deck 会将消息发送到这个聊天。设置：在 Telegram 联系 <code>@BotFather</code> 创建 bot，粘贴 token，再向 bot 发消息，最后点击 <b>自动检测</b> 填入 chat id。启用远程控制后可使用指定指令。设置保存在本机 <code>~/.crew-deck/state.json</code>。',
       botTokenLabel: 'Bot Token',
       botTokenSavedPlaceholder: '（已保存 — 留空遮罩以保留）',
       botTokenPlaceholder: '12345:AAH-xxxxxxxx（来自 @BotFather）',

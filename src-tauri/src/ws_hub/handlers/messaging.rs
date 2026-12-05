@@ -65,6 +65,16 @@ pub async fn handle_send_message(
     caller_session: &str,
     store: &SessionStore,
 ) -> Result<Value, String> {
+    let from_role = resolve_caller_role(caller_session, store).await;
+    send_from_role(params, from_role, store, false).await
+}
+
+// Only the in-process Telegram receiver can use the authenticated user sender.
+pub(super) async fn send_from_telegram(role: &str, content: &str, store: &SessionStore) -> Result<Value, String> {
+    send_from_role(&json!({"to":role,"content":content}), "user".into(), store, true).await
+}
+
+async fn send_from_role(params: &Value, from_role: String, store: &SessionStore, telegram: bool) -> Result<Value, String> {
     let to = params.get("to").and_then(|v| v.as_str()).unwrap_or("");
     let content = params.get("content").and_then(|v| v.as_str()).unwrap_or("");
     let priority = if params.get("priority").and_then(|v| v.as_str()) == Some("urgent") {
@@ -86,10 +96,21 @@ pub async fn handle_send_message(
         return Err("to and content are required".into());
     }
 
-    let from_role = resolve_caller_role(caller_session, store).await;
     if from_role.is_empty() {
         return Err("sender has no role assigned — set a role first".into());
     }
+
+    // Never route Telegram messages to broadcast, special destinations or raw shells.
+    let remote_target = if telegram {
+        if to == "*" || to == "user" || to.starts_with("tag:") || is_external_mcp_dest(to) {
+            return Err("Choose one running agent role".into());
+        }
+        let targets = resolve_targets(to, &from_role, store).await?;
+        if targets.len() != 1 || !targets[0].pty.has_foreground_agent().await {
+            return Err("Role must have exactly one running foreground Claude, Codex or OpenCode agent".into());
+        }
+        Some(targets[0].clone())
+    } else { None };
 
     let dedup_key = format!("{from_role}|{to}|{}", sha1_hex(content));
     if store.msg_state.check_dedup(&dedup_key).await {
@@ -234,7 +255,10 @@ pub async fn handle_send_message(
     }
 
     // Resolve targets
-    let targets = resolve_targets(to, &from_role, store).await?;
+    let targets = match remote_target {
+        Some(rec) => vec![rec],
+        None => resolve_targets(to, &from_role, store).await?,
+    };
     let target_count = targets.len();
     if target_count == 0 && to != "*" && !to.starts_with("tag:") {
         return Err(format!("no terminal with role '{to}'"));
@@ -252,9 +276,19 @@ pub async fn handle_send_message(
             .as_millis() as u64;
         *rec.last_input_at.lock().await = now;
         wait_for_idle(rec).await;
+        if telegram && (rec.role.lock().await.as_str() != to || !rec.pty.has_foreground_agent().await) {
+            return Err("Agent is no longer in the foreground".into());
+        }
         if rec.pty.write(&paste).await.is_ok() {
             tokio::time::sleep(Duration::from_millis(150)).await;
-            let _ = rec.pty.write("\r").await;
+            if telegram {
+                if !rec.pty.has_foreground_agent().await {
+                    return Err("Agent left the foreground before submission".into());
+                }
+                rec.pty.write("\r").await.map_err(|_| "Agent input failed".to_string())?;
+            } else {
+                let _ = rec.pty.write("\r").await;
+            }
             delivered += 1;
         }
         let target_role = rec.role.lock().await.clone();

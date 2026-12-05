@@ -45,7 +45,7 @@ const DEFAULT_PROTOCOL = [
   '- delegating sub-task → handoff({to, summary, nextSteps})',
   '- learned pattern / gotcha → remember({category:"gotcha"|"pattern"})',
   '- need info → get_peers() + send_message',
-  '- blocked, need user decision → send_message({to:"user", content}) then END TURN — sends a Telegram notification when configured. Telegram is outbound-only; if the user replies in the app, continue from that message.',
+  '- blocked, need user decision → send_message({to:"user", content}) then END TURN — sends a Telegram notification when configured. If the user replies in the app or via the enabled Telegram /send command, continue from that message.',
   '- urgent → priority:"urgent"',
 ].join('\n');
 
@@ -1657,7 +1657,7 @@ async function migrateRoleProtocols(): Promise<void> {
           '- blocked, need user decision → notify_user({summary})',
           '- blocked, need user decision → send_message({to:"user", content})',
         ];
-        const NEW_LINE = '- blocked, need user decision → send_message({to:"user", content}) then END TURN — sends a Telegram notification when configured. Telegram is outbound-only; if the user replies in the app, continue from that message.';
+        const NEW_LINE = '- blocked, need user decision → send_message({to:"user", content}) then END TURN — sends a Telegram notification when configured. If the user replies in the app or via the enabled Telegram /send command, continue from that message.';
         let updated = role.protocol;
         let hit = false;
         for (const legacy of LEGACY_LINES) {

@@ -62,6 +62,16 @@ Or build a local Tauri app and bundle ZIP on Apple Silicon macOS (requires Rust,
 # → app/release/crew-deck-<version>-arm64-bundle.zip
 ```
 
+## Telegram remote commands (MVP)
+
+In Settings → Notifications → Telegram, configure the existing bot token and **private** chat ID, enable notifications, then opt in to remote commands and save. Use a dedicated bot: another poller or an existing webhook will conflict. No cloud service or additional database is needed. Deck must be running.
+
+- `/help` — available commands
+- `/agents` or `/status` — roles and foreground-agent availability
+- `/send ROLE MESSAGE` — send a user message to exactly one already-running supported AI CLI. The agent may respond using its existing `send_message(to:"user")` tool. No raw terminal command, auto-launch, group control or permission approval.
+
+Only the configured private chat's matching sender ID is accepted. Commands queued before enabling or restarting are intentionally skipped. Plain-text replies are not routed; use /send. Turn off remote commands and save before changing bot configuration or using auto-detect. Foreground-process detection is conservative and best-effort; unrecognized launchers are rejected. Verify with a dedicated bot before relying on remote control.
+
 ## Usage highlights
 
 **Sidebar** groups terminals into Team / Ephemeral / Shells. Each agent

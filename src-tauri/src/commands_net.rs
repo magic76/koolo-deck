@@ -184,6 +184,7 @@ fn normalize_telegram(raw: Option<&Value>) -> Value {
     let obj = raw.and_then(value_object).unwrap_or(&empty);
     json!({
         "enabled": bool_field(obj, "enabled"),
+        "receiveCommands": bool_field(obj, "receiveCommands"),
         "botToken": string_field(obj, "botToken"),
         "chatId": string_field(obj, "chatId"),
     })
@@ -199,6 +200,7 @@ pub fn telegram_get() -> Result<Value, String> {
     let token = string_field(obj, "botToken");
     Ok(json!({
         "enabled": bool_field(obj, "enabled"),
+        "receiveCommands": bool_field(obj, "receiveCommands"),
         "botToken": mask_secret(&token, 6, 4),
         "chatId": string_field(obj, "chatId"),
         "hasToken": !token.is_empty(),
@@ -232,6 +234,11 @@ pub fn telegram_set(next: Value) -> Result<Value, String> {
         Some(value) => value.trim().to_string(),
         None => string_field(cur_obj, "chatId"),
     };
+    let receive_commands = next_obj.get("receiveCommands").and_then(Value::as_bool)
+        .unwrap_or_else(|| bool_field(cur_obj, "receiveCommands"));
+    if receive_commands && (chat_id.parse::<i64>().ok().filter(|id| *id > 0).is_none() || token.is_empty()) {
+        return Ok(json!({"ok":false,"error":"Remote commands require a private chat ID and bot token"}));
+    }
     state
         .as_object_mut()
         .ok_or_else(|| "state.json not an object".to_string())?
@@ -239,6 +246,7 @@ pub fn telegram_set(next: Value) -> Result<Value, String> {
             "telegram".to_string(),
             json!({
                 "enabled": bool_field(&next_obj, "enabled"),
+                "receiveCommands": receive_commands,
                 "botToken": token,
                 "chatId": chat_id,
             }),
@@ -398,6 +406,9 @@ pub fn telegram_test(args: Value) -> Result<Value, String> {
 #[tauri::command]
 pub fn telegram_discover_chat_id(args: Value) -> Result<Value, String> {
     let cur = telegram_get_full()?;
+    if cur.get("enabled").and_then(Value::as_bool) == Some(true) && cur.get("receiveCommands").and_then(Value::as_bool) == Some(true) {
+        return Ok(json!({"ok":false,"error":"Disable remote commands and save before auto-detecting the chat ID"}));
+    }
     let cur_obj = cur
         .as_object()
         .ok_or_else(|| "Telegram config not an object".to_string())?;
