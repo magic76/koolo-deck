@@ -66,15 +66,18 @@ pub async fn handle_send_message(
     store: &SessionStore,
 ) -> Result<Value, String> {
     let from_role = resolve_caller_role(caller_session, store).await;
-    send_from_role(params, from_role, store, false).await
+    send_from_role(params, from_role, store, None).await
 }
 
 // Only the in-process Telegram receiver can use the authenticated user sender.
-pub(super) async fn send_from_telegram(role: &str, content: &str, store: &SessionStore) -> Result<Value, String> {
-    send_from_role(&json!({"to":role,"content":content}), "user".into(), store, true).await
+pub(in crate::ws_hub) async fn send_from_telegram(
+    role: &str, content: &str, store: &SessionStore, authorization: &crate::ws_hub::telegram::Config,
+) -> Result<Value, String> {
+    send_from_role(&json!({"to":role,"content":content}), "user".into(), store, Some(authorization)).await
 }
 
-async fn send_from_role(params: &Value, from_role: String, store: &SessionStore, telegram: bool) -> Result<Value, String> {
+async fn send_from_role(params: &Value, from_role: String, store: &SessionStore, remote: Option<&crate::ws_hub::telegram::Config>) -> Result<Value, String> {
+    let telegram = remote.is_some();
     let to = params.get("to").and_then(|v| v.as_str()).unwrap_or("");
     let content = params.get("content").and_then(|v| v.as_str()).unwrap_or("");
     let priority = if params.get("priority").and_then(|v| v.as_str()) == Some("urgent") {
@@ -276,13 +279,16 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
             .as_millis() as u64;
         *rec.last_input_at.lock().await = now;
         wait_for_idle(rec).await;
-        if telegram && (rec.role.lock().await.as_str() != to || !rec.pty.has_foreground_agent().await) {
-            return Err("Agent is no longer in the foreground".into());
+        if let Some(authorization) = remote {
+            if rec.role.lock().await.as_str() != to || !rec.pty.has_foreground_agent().await {
+                return Err("Agent is no longer in the foreground".into());
+            }
+            if !authorization.is_current() { return Err("Remote control was disabled or changed".into()); }
         }
         if rec.pty.write(&paste).await.is_ok() {
             tokio::time::sleep(Duration::from_millis(150)).await;
-            if telegram {
-                if !rec.pty.has_foreground_agent().await {
+            if let Some(authorization) = remote {
+                if !authorization.is_current() || !rec.pty.has_foreground_agent().await {
                     return Err("Agent left the foreground before submission".into());
                 }
                 rec.pty.write("\r").await.map_err(|_| "Agent input failed".to_string())?;

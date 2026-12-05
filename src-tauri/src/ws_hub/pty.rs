@@ -190,7 +190,7 @@ impl Pty {
         {
             let group = self.master.lock().await.process_group_leader();
             let Some(pid) = group.filter(|pid| *pid > 0) else { return false; };
-            if Some(pid as u32) == self.pid { return false; }
+            if self.pid.is_none() || Some(pid as u32) == self.pid { return false; }
             let result = tokio::task::spawn_blocking(move || {
                 let output = std::process::Command::new("ps")
                     .args(["-p", &pid.to_string(), "-o", "comm=", "-o", "args="])

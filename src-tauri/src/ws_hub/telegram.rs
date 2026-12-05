@@ -6,7 +6,11 @@ use crate::ws_hub::{handlers::messaging, session::SessionStore};
 const HELP: &str = "Crew Deck\n/help — commands\n/agents or /status — agent status\n/send ROLE MESSAGE — message a running agent\nUse explicit commands in this private chat.";
 
 #[derive(Clone, PartialEq, Eq)]
-struct Config { token: String, chat: i64 }
+pub(super) struct Config { token: String, chat: i64 }
+
+impl Config {
+    pub(super) fn is_current(&self) -> bool { config().as_ref() == Some(self) }
+}
 
 fn config() -> Option<Config> {
     let v = crate::commands_net::telegram_get_full().ok()?;
@@ -60,7 +64,7 @@ async fn request(client: &reqwest::Client, cfg: &Config, method: &str, payload: 
     if response["ok"].as_bool() == Some(true) { Ok(response["result"].clone()) } else { Err(()) }
 }
 
-async fn execute(command: Command<'_>, store: &SessionStore) -> String {
+async fn execute(command: Command<'_>, store: &SessionStore, authorization: &Config) -> String {
     match command {
         Command::Help => HELP.into(),
         Command::Invalid => "Unknown or invalid command. Use /help.".into(),
@@ -77,7 +81,7 @@ async fn execute(command: Command<'_>, store: &SessionStore) -> String {
             if lines.is_empty() { "No agent terminals. Start an agent in Deck first.".into() }
             else { lines.join("\n").chars().take(3800).collect() }
         }
-        Command::Send(role, body) => match messaging::send_from_telegram(role, body, store).await {
+        Command::Send(role, body) => match messaging::send_from_telegram(role, body, store, authorization).await {
             Ok(v) if v["deduplicated"].as_bool() == Some(true) => "Duplicate message skipped.".into(),
             Ok(v) if v["delivered"].as_u64() == Some(1) => format!("Delivered to {role}. Agent completion is not yet confirmed."),
             Ok(_) => "Message not delivered.".into(),
@@ -121,7 +125,7 @@ pub async fn run(store: Arc<SessionStore>) {
             offset = id.saturating_add(1);
             let Some(text) = authorized_text(update, cfg.chat, since, now()) else { continue; };
             if !text.starts_with('/') { continue; }
-            let response = execute(parse(text), &store).await;
+            let response = execute(parse(text), &store, &cfg).await;
             if config().as_ref() == Some(&cfg) && request(&client, &cfg, "sendMessage", json!({"chat_id":cfg.chat,"text":response})).await.is_err() {
                 log::warn!("[telegram] command acknowledgement failed (not retried)");
             }

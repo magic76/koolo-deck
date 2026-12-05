@@ -234,7 +234,7 @@ pub fn telegram_set(next: Value) -> Result<Value, String> {
         Some(value) => value.trim().to_string(),
         None => string_field(cur_obj, "chatId"),
     };
-    let receive_commands = next_obj.get("receiveCommands").and_then(Value::as_bool)
+    let receive_commands = bool_field(&next_obj, "enabled") && next_obj.get("receiveCommands").and_then(Value::as_bool)
         .unwrap_or_else(|| bool_field(cur_obj, "receiveCommands"));
     if receive_commands && (chat_id.parse::<i64>().ok().filter(|id| *id > 0).is_none() || token.is_empty()) {
         return Ok(json!({"ok":false,"error":"Remote commands require a private chat ID and bot token"}));

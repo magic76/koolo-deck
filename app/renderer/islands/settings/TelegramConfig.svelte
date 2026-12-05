@@ -42,7 +42,7 @@
 
   async function save(): Promise<void> {
     if (!api?.telegramSet) return;
-    const r = await api.telegramSet({ enabled, receiveCommands, botToken, chatId });
+    const r = await api.telegramSet({ enabled, receiveCommands: enabled && receiveCommands, botToken, chatId });
     if (r.ok) { flash('Saved.'); await load(); }
     else flash(r.error || 'Save failed', true);
   }
