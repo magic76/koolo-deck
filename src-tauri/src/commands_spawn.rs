@@ -112,6 +112,32 @@ fn read_json_or_empty(path: &Path) -> Value {
         .unwrap_or_else(|| json!({}))
 }
 
+// Never replace a malformed or unreadable user settings file with an empty object.
+fn read_settings_checked(path: &Path) -> Result<Value, String> {
+    match fs::read_to_string(path) {
+        Ok(raw) => {
+            let value: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+            if !value.is_object() { return Err("settings must be a JSON object".into()); }
+            Ok(value)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn write_settings_if_changed(path: &Path, before: &Value, after: &Value) -> Result<(), String> {
+    if before == after { return Ok(()); }
+    write_json_pretty(path, after)
+}
+
+fn copy_if_changed(source: &Path, target: &Path) -> Result<(), String> {
+    let bundled = fs::read(source).map_err(|e| e.to_string())?;
+    if fs::read(target).ok().as_deref() != Some(bundled.as_slice()) {
+        fs::write(target, bundled).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 fn write_json_pretty(path: &Path, value: &Value) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -360,67 +386,49 @@ pub(crate) fn claude_hooks_status() -> Result<Value, String> {
     Ok(json!({ "allInstalled": all_installed, "hooks": hooks }))
 }
 
+fn install_claude_hooks_at(settings_path: &Path, hooks_dir: &Path, bundle_dir: &Path, backup_path: &Path) -> Result<(), String> {
+    let before = read_settings_checked(settings_path)?;
+    let mut settings = before.clone();
+    let root = settings.as_object_mut().ok_or("settings must be an object")?;
+    let hooks_value = root.entry("hooks".to_string()).or_insert_with(|| json!({}));
+    let hooks = hooks_value.as_object_mut().ok_or("hooks must be an object")?;
+    for hook in CLAUDE_HOOKS {
+        let list = hooks.entry(hook.matcher.to_string()).or_insert_with(|| json!([]))
+            .as_array_mut().ok_or("hook matcher must be an array")?;
+        let command = format!("node \"{}\"", hooks_dir.join(hook.name).display());
+        // Keep all other hook groups and commands intact. Only update our own
+        // canonical command, identified by the full managed file path.
+        if !list.iter().any(|entry| hook_entry_references_script(entry, &[&command])) {
+            list.push(json!({"hooks": [{"type": "command", "command": command, "timeout": 5}]}));
+        }
+    }
+    // Validate every source before touching the installed copies or settings.
+    for hook in CLAUDE_HOOKS {
+        if !bundle_dir.join(hook.name).is_file() {
+            return Err(format!("bundled hook missing: {}", hook.name));
+        }
+    }
+    fs::create_dir_all(hooks_dir).map_err(|e| e.to_string())?;
+    for hook in CLAUDE_HOOKS {
+        copy_if_changed(&bundle_dir.join(hook.name), &hooks_dir.join(hook.name))?;
+    }
+    if before != settings {
+        if let Some(old_hooks) = before.get("hooks") {
+            if !backup_path.exists() { write_json_pretty(backup_path, old_hooks)?; }
+        }
+    }
+    write_settings_if_changed(settings_path, &before, &settings)
+}
+
 #[tauri::command]
 pub(crate) fn claude_hooks_install() -> Result<Value, String> {
     let result = (|| -> Result<(), String> {
-        let hooks_dir = claude_hooks_dir()?;
-        let bundle_dir = claude_hooks_bundle_dir()?;
-        fs::create_dir_all(&hooks_dir).map_err(|error| error.to_string())?;
-        for hook in CLAUDE_HOOKS {
-            let source = bundle_dir.join(hook.name);
-            if !source.exists() {
-                return Err(format!(
-                    "bundled hook missing: {} (looked at {})",
-                    hook.name,
-                    source.display()
-                ));
-            }
-            fs::copy(&source, hooks_dir.join(hook.name)).map_err(|error| error.to_string())?;
-        }
-
-        let settings_path = claude_settings_path()?;
-        let mut settings = read_json_or_empty(&settings_path);
-        let had_hooks = settings.get("hooks").is_some();
-        if had_hooks {
-            let backup_path = claude_dir()?.join("crew-deck/previous-hooks.json");
-            if !backup_path.exists() {
-                if let Some(parent) = backup_path.parent() {
-                    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-                }
-                let hooks_value = settings.get("hooks").cloned().unwrap_or_else(|| json!({}));
-                let serialized = serde_json::to_string_pretty(&hooks_value)
-                    .map_err(|error| error.to_string())?;
-                fs::write(backup_path, serialized).map_err(|error| error.to_string())?;
-            }
-        }
-
-        let root = object_mut(&mut settings)?;
-        let hooks_value = root.entry("hooks".to_string()).or_insert_with(|| json!({}));
-        let hooks = object_mut(hooks_value)?;
-        for hook in CLAUDE_HOOKS {
-            let list_value = hooks
-                .entry(hook.matcher.to_string())
-                .or_insert_with(|| json!([]));
-            if !list_value.is_array() {
-                *list_value = json!([]);
-            }
-            let list = list_value
-                .as_array_mut()
-                .ok_or_else(|| "hook matcher is not an array".to_string())?;
-            if !list
-                .iter()
-                .any(|entry| hook_entry_references_script(entry, &[hook.name]))
-            {
-                list.push(json!({
-                    "hooks": [{
-                        "type": "command",
-                        "command": format!("node \"{}\"", hooks_dir.join(hook.name).display()),
-                        "timeout": 5,
-                    }]
-                }));
-            }
-        }
-        write_json_pretty(&settings_path, &settings)
+        install_claude_hooks_at(
+            &claude_settings_path()?,
+            &claude_hooks_dir()?,
+            &claude_hooks_bundle_dir()?,
+            &claude_dir()?.join("crew-deck/previous-hooks.json"),
+        )
     })();
     Ok(match result {
         Ok(()) => json!({ "ok": true }),
@@ -588,36 +596,35 @@ pub(crate) fn statusline_status() -> Result<Value, String> {
     }))
 }
 
+fn install_statusline_at(settings_path: &Path, script_path: &Path, backup_path: &Path) -> Result<(), String> {
+    if !script_path.is_file() {
+        return Err(format!("script not found at {}", script_path.display()));
+    }
+    let before = read_settings_checked(settings_path)?;
+    let mut settings = before.clone();
+    let command = format!("node \"{}\"", script_path.display());
+    let previous = before.get("statusLine");
+    let current_command = previous.and_then(|v| v.get("command")).and_then(Value::as_str).unwrap_or("");
+    if current_command == command {
+        return Ok(());
+    }
+    if let Some(old) = previous {
+        // Preserve a previous custom statusline in full, including options.
+        // A bundle relocation must not overwrite that original backup.
+        if !current_command.contains(STATUSLINE_MARKER) || !backup_path.exists() {
+            write_json_pretty(backup_path, old)?;
+        }
+    }
+    let root = settings.as_object_mut().ok_or("settings must be an object")?;
+    root.insert("statusLine".to_string(), json!({"type": "command", "command": command}));
+    write_settings_if_changed(settings_path, &before, &settings)
+}
+
 #[tauri::command]
 pub(crate) fn statusline_install() -> Result<Value, String> {
     let result = (|| -> Result<(), String> {
-        let script_path = statusline_script_path()?;
-        if !script_path.exists() {
-            return Err(format!("script not found at {}", script_path.display()));
-        }
-        let settings_path = claude_settings_path()?;
-        let mut settings = read_json_or_empty(&settings_path);
-        let previous = settings
-            .get("statusLine")
-            .and_then(|value| value.get("command"))
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .unwrap_or_default();
-        if !previous.is_empty() && !previous.contains(STATUSLINE_MARKER) {
-            let backup_path = claude_dir()?.join("crew-deck/previous-statusline.json");
-            write_json_pretty(&backup_path, &json!({ "command": previous }))?;
-        }
-        let root = object_mut(&mut settings)?;
-        let status_line_value = root
-            .entry("statusLine".to_string())
-            .or_insert_with(|| json!({}));
-        let status_line = object_mut(status_line_value)?;
-        status_line.insert("type".to_string(), json!("command"));
-        status_line.insert(
-            "command".to_string(),
-            json!(format!("node \"{}\"", script_path.display())),
-        );
-        write_json_pretty(&settings_path, &settings)
+        install_statusline_at(&claude_settings_path()?, &statusline_script_path()?,
+            &claude_dir()?.join("crew-deck/previous-statusline.json"))
     })();
     Ok(match result {
         Ok(()) => json!({ "ok": true }),
@@ -631,20 +638,11 @@ pub(crate) fn statusline_uninstall() -> Result<Value, String> {
         let settings_path = claude_settings_path()?;
         let backup_path = claude_dir()?.join("crew-deck/previous-statusline.json");
         let mut settings = read_json_or_empty(&settings_path);
-        let restored = read_json_or_empty(&backup_path)
-            .get("command")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|command| !command.is_empty())
-            .map(str::to_string);
-        if let Some(command) = restored {
+        let mut restored = read_json_or_empty(&backup_path);
+        if restored.get("command").and_then(Value::as_str).is_some_and(|c| !c.trim().is_empty()) {
+            if restored.get("type").is_none() { restored["type"] = json!("command"); }
             let root = object_mut(&mut settings)?;
-            let status_line_value = root
-                .entry("statusLine".to_string())
-                .or_insert_with(|| json!({}));
-            let status_line = object_mut(status_line_value)?;
-            status_line.insert("type".to_string(), json!("command"));
-            status_line.insert("command".to_string(), json!(command));
+            root.insert("statusLine".to_string(), restored);
             write_json_pretty(&settings_path, &settings)?;
             return Ok(true);
         }
@@ -857,4 +855,49 @@ pub(crate) fn paste_image_as_path() -> Result<Value, String> {
     }
     #[cfg(not(target_os = "macos"))]
     Ok(json!({ "ok": false, "reason": "macOS only" }))
+}
+
+
+#[cfg(test)]
+mod integration_install_tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_integrations_preserve_settings_and_user_hooks() {
+        let root = std::env::temp_dir().join(format!("deck-integrations-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let settings = root.join("settings.json");
+        let bundle = root.join("bundle");
+        let hooks = root.join("hooks");
+        let hooks_backup = root.join("previous-hooks.json");
+        let status_backup = root.join("previous-statusline.json");
+        let script = root.join(STATUSLINE_MARKER);
+        fs::create_dir_all(&bundle).unwrap();
+        for hook in CLAUDE_HOOKS { fs::write(bundle.join(hook.name), "version 1").unwrap(); }
+        fs::write(&script, "statusline").unwrap();
+        let user_hook = json!({"hooks":[{"type":"command","command":"my-stop-hook"}]});
+        let custom_status = json!({"type":"command","command":"my-statusline","padding":3});
+        write_json_pretty(&settings, &json!({"hooks":{"Stop":[user_hook.clone()]},"statusLine":custom_status.clone(),"other":true})).unwrap();
+        install_claude_hooks_at(&settings, &hooks, &bundle, &hooks_backup).unwrap();
+        install_statusline_at(&settings, &script, &status_backup).unwrap();
+        let parsed = read_settings_checked(&settings).unwrap();
+        assert_eq!(parsed["hooks"]["Stop"][0], user_hook);
+        assert_eq!(parsed["other"], true);
+        assert_eq!(read_settings_checked(&status_backup).unwrap(), custom_status);
+        // Noncanonical formatting lets the test detect even a same-value rewrite.
+        let exact = serde_json::to_string(&parsed).unwrap();
+        fs::write(&settings, &exact).unwrap();
+        install_claude_hooks_at(&settings, &hooks, &bundle, &hooks_backup).unwrap();
+        install_statusline_at(&settings, &script, &status_backup).unwrap();
+        assert_eq!(fs::read_to_string(&settings).unwrap(), exact);
+        fs::write(bundle.join(CLAUDE_HOOKS[0].name), "version 2").unwrap();
+        install_claude_hooks_at(&settings, &hooks, &bundle, &hooks_backup).unwrap();
+        assert_eq!(fs::read_to_string(hooks.join(CLAUDE_HOOKS[0].name)).unwrap(), "version 2");
+        assert_eq!(fs::read_to_string(&settings).unwrap(), exact);
+        fs::write(&settings, "{ invalid").unwrap();
+        assert!(install_claude_hooks_at(&settings, &hooks, &bundle, &hooks_backup).is_err());
+        assert!(install_statusline_at(&settings, &script, &status_backup).is_err());
+        assert_eq!(fs::read_to_string(&settings).unwrap(), "{ invalid");
+        fs::remove_dir_all(root).unwrap();
+    }
 }

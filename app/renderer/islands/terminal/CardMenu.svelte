@@ -130,6 +130,7 @@
       model: c.model || '',
       claudeFlags: c.claudeFlags || '',
       startCommand: c.startCommand || '',
+      agentType: c.agentType || 'shell',
       avatar: c.avatar || '🤖',
       tag: c.tag || '',
       sprite: c.sprite || '',
@@ -143,7 +144,7 @@
     await new Promise((r) => setTimeout(r, 200));
     setTerminalRole(newInst, newName);
     await new Promise((r) => setTimeout(r, 200));
-    const baseCmd = c.startCommand || 'claude';
+    const baseCmd = c.startCommand || '/bin/sh';
     if (newInst.ws?.readyState === WebSocket.OPEN) {
       newInst.ws.send('\x03');
       await new Promise((r) => setTimeout(r, 300));

@@ -1,3 +1,4 @@
+import { inferAgentType, withAgentType, type AgentType } from './agent-type.js';
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
@@ -59,6 +60,7 @@ export {
 const PTY_WS_URL = `ws://${(window as any).__crewDeckBrowserTest ? "127.0.0.1" : "localhost"}:${(window as any).__crewDeckPort || 18316}`;
 
 export interface TerminalInstance {
+  agentType?: AgentType;
   id: number;
   label: string;
   sessionId: string; // stable across reconnects — used to reclaim the correct orphaned shell
@@ -162,6 +164,7 @@ interface RoleConfig {
   model: string;
   claudeFlags: string;
   startCommand: string;
+  agentType?: AgentType;
   avatar: string;
   tag?: string;
   sprite?: string;
@@ -184,11 +187,11 @@ export let availableRoles: RoleConfig[] = [];
 
 // Load roles on module init and listen for changes
 chrome.storage.local.get("agentRoles", (result) => {
-  availableRoles = result.agentRoles || [];
+  availableRoles = (result.agentRoles || []).map(withAgentType);
   renderTerminalTabs();
 });
 window.addEventListener("agent-roles-changed", ((e: CustomEvent) => {
-  availableRoles = e.detail || [];
+  availableRoles = (e.detail || []).map(withAgentType);
   renderTerminalTabs();
   // Role configs (incl. startCommand) changed — refresh every terminal's
   // Launch button so edits in Settings reflect immediately.
@@ -259,6 +262,8 @@ export function waitForTerminalReady(
   inst: TerminalInstance,
   opts: { timeoutMs?: number } = {},
 ): Promise<boolean> {
+  const type = inst.agentType ?? inferAgentType(availableRoles.find(r => r.role === inst.role)?.startCommand);
+  if (type === 'shell') return Promise.resolve(false);
   const timeoutMs = opts.timeoutMs ?? 20000;
   // Already has a waiter (double-spawn?) — let the prior one race to
   // finish; new caller piggybacks by returning an immediately-resolving
@@ -295,7 +300,7 @@ function feedReadinessWaiter(inst: TerminalInstance, chunk: string) {
   w.buffer += chunk;
   // Bound buffer so long pre-ready streams don't grow unbounded.
   if (w.buffer.length > 16384) w.buffer = w.buffer.slice(-8192);
-  if (READINESS_MARKERS.test(w.buffer)) w.resolve(true);
+  if (inst.agentType === 'claude' && READINESS_MARKERS.test(w.buffer)) w.resolve(true);
 }
 
 export function requestFileSearch(
@@ -463,6 +468,7 @@ export function takeRoleFreshStart(role: string): Promise<boolean> {
 }
 
 export function recordLaunchCommand(inst: TerminalInstance, cmd: string): void {
+  inst.agentType = inferAgentType(cmd);
   if (!inst.ws || inst.ws.readyState !== WebSocket.OPEN) return;
   try {
     inst.ws.send(JSON.stringify({ type: "launch_command", command: cmd }));
@@ -470,11 +476,11 @@ export function recordLaunchCommand(inst: TerminalInstance, cmd: string): void {
 }
 
 export function isCodexCommand(cmd: string): boolean {
-  return /(?:^|[\s"'(=])(?:[\w./-]*\/)?codex(?:\s|$)/.test(cmd);
+  return inferAgentType(cmd) === 'codex';
 }
 
 export function isOpenCodeCommand(cmd: string): boolean {
-  return /(?:^|[\s"'(=])(?:[\w./-]*\/)?opencode(?:\s|$)/.test(cmd);
+  return inferAgentType(cmd) === 'opencode';
 }
 
 function hasResumeArg(cmd: string): boolean {
@@ -596,7 +602,7 @@ async function autoLaunchTerminal(inst: TerminalInstance): Promise<void> {
   // Fresh start: skip ALL resume injection (claude/codex/opencode) and strip
   // any resume flags baked into the startCommand, so the respawn starts clean.
   if (freshStart) {
-    cmd = cmd
+    if (inferAgentType(cmd) !== 'shell') cmd = cmd
       .replace(/--resume\s+\S+/g, '')
       .replace(/-r\s+\S+/g, '')
       .replace(/(?:-s|--session)\s+\S+/g, '')
@@ -620,7 +626,7 @@ async function autoLaunchTerminal(inst: TerminalInstance): Promise<void> {
   cmd = withOpencodeModel(cmd, cfg?.model);
   cmd = withOpencodePersonaPrompt(cmd);
   // Load saved Claude session for this role (survives terminal remove/re-add)
-  if (!inst.claudeSessionId) {
+  if (inferAgentType(cmd) === 'claude' && !inst.claudeSessionId) {
     const stored = await new Promise<Record<string, string>>((resolve) => {
       chrome.storage.local.get('roleClaudeSessions', (r) =>
         resolve((r as any).roleClaudeSessions || {}),
@@ -629,7 +635,7 @@ async function autoLaunchTerminal(inst: TerminalInstance): Promise<void> {
     if (stored[inst.role!]) inst.claudeSessionId = stored[inst.role!];
   }
   if (inst.claudeSessionId && !cmd.includes('--resume') && !cmd.includes('-r ')) {
-    if (!isCodexCommand(cmd) && !isOpenCodeCommand(cmd)) {
+    if (inferAgentType(cmd) === 'claude') {
       cmd = cmd.replace('--continue', '').trim() + ` --resume ${inst.claudeSessionId}`;
     }
     // codex resume handled by applyCodexResume() below

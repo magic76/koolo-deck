@@ -1,3 +1,4 @@
+import { inferAgentType } from './agent-type.js';
 // MCP Scope picker for the Role editor. Reads user-scope MCPs from
 // ~/.claude.json, shows a checklist, writes a role-specific subset to
 // ~/.claude/role-configs/<role>.json, and optionally updates the role's
@@ -28,7 +29,7 @@ const STRICT_FLAG = '--strict-mcp-config';
 const CONFIG_FLAG = '--mcp-config';
 
 function isAutoLaunchCommand(cmd: string): boolean {
-  if (!cmd) return false;
+  if (inferAgentType(cmd) !== 'claude') return false;
   const hasStrict = cmd.includes(STRICT_FLAG);
   // Accept either our canonical path or any --mcp-config pointing at a
   // file under role-configs/ — if the user hand-wrote the path once, the
@@ -46,8 +47,7 @@ function isAutoLaunchCommand(cmd: string): boolean {
 // (no `claude` anywhere) still stays manual — we only take over things
 // that plausibly feed Claude CLI.
 function looksLikeClaudeLauncher(cmd: string): boolean {
-  if (!cmd) return false;
-  if (!/\bclaude\b/.test(cmd)) return false;
+  if (inferAgentType(cmd) !== 'claude') return false;
   if (cmd.includes(CONFIG_FLAG) || cmd.includes(STRICT_FLAG)) return false;
   return true;
 }
@@ -57,7 +57,7 @@ function buildLaunchCommand(existing: string, configPath: string): string {
   // contains the claude stub. If the user added other flags
   // (--dangerously-skip-permissions, a custom binary, etc.) we preserve
   // them but replace the --mcp-config path and make sure --strict is there.
-  const base = (existing || '').trim() || 'claude --continue';
+  const base = existing.trim();
 
   // Drop any existing --mcp-config + its argument.
   let cleaned = base.replace(/--mcp-config\s+\S+/g, '').replace(/\s{2,}/g, ' ').trim();
@@ -300,6 +300,7 @@ export function createMcpPickerSection(args: CreateArgs): HTMLElement {
   }
 
   async function persist() {
+    if (inferAgentType(getLaunchCommand()) !== 'claude') return;
     const selectedList = Array.from(selected);
     const res = await writeRoleSelection(role.role, selectedList);
     if (!res.ok) {
@@ -317,7 +318,7 @@ export function createMcpPickerSection(args: CreateArgs): HTMLElement {
     //   3. claude-launcher-shaped command missing the flags — append the
     //      flags while preserving whatever else the user wrote
     const current = getLaunchCommand();
-    if (isAutoLaunchCommand(current) || !current.trim() || looksLikeClaudeLauncher(current)) {
+    if (isAutoLaunchCommand(current) || looksLikeClaudeLauncher(current)) {
       const next = buildLaunchCommand(current, configPath);
       setLaunchCommand(next);
     }

@@ -1,3 +1,4 @@
+import { inferAgentType } from './agent-type.js';
 // Dedicated Agent Roles editor — master-detail layout, templates, command preview,
 // launch-mode radio (preset vs custom), duplicate/export/import, full-screen system
 // context editor. Replaces the inline roles list that used to live inside Settings.
@@ -338,8 +339,8 @@ async function getTerminalCmd(): Promise<string> {
 
 function buildCommandPreview(role: RoleConfig, _globalCmd: string): string {
   const cwdPart = role.cwd ? `cd ${role.cwd} && ` : '';
-  const base = role.startCommand?.trim() || 'claude';
-  const flags = role.claudeFlags?.trim() ? ` ${role.claudeFlags.trim()}` : '';
+  const base = role.startCommand?.trim() || _globalCmd || '/bin/sh';
+  const flags = inferAgentType(base) === 'claude' && role.claudeFlags?.trim() ? ` ${role.claudeFlags.trim()}` : '';
   return `${cwdPart}${base}${flags}`;
 }
 
@@ -1006,7 +1007,7 @@ function renderRoleDetail() {
   // === Launch Command ===
   const launchField = createField(
     'Launch Command',
-    'The command this role runs when its terminal starts. Leave blank to use claude. Append flags to skip prompts: claude --dangerously-skip-permissions or codex --yolo'
+    'The command this role runs when its terminal starts. Leave blank to use the configured terminal command. Append flags to skip prompts: claude --dangerously-skip-permissions or codex --yolo'
   );
 
   // Migrate: if role has legacy claudeFlags, merge them into the displayed
@@ -1019,7 +1020,7 @@ function renderRoleDetail() {
 
   const cmdPrefixRow = document.createElement('div');
   cmdPrefixRow.className = 'roles-cmd-prefix-row';
-  const PREFIXES = ['claude', 'codex', 'opencode'];
+  const PREFIXES = ['claude', 'codex', 'opencode', '/bin/sh'];
   for (const prefix of PREFIXES) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -1098,6 +1099,8 @@ function renderRoleDetail() {
 
   async function renderPreview() {
     const g = await getTerminalCmd();
+    r.agentType = inferAgentType(cmdInput.value);
+    mcpSection.hidden = r.agentType !== 'claude';
     previewBox.textContent = buildCommandPreview(r, g);
   }
   renderPreview();

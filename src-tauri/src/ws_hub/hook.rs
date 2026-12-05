@@ -323,10 +323,14 @@ async fn handle_inject_persona(body: Value, store: &SessionStore) -> (u16, Value
             return (200, json!({ "ok": false, "error": "no terminal found" }));
         }
     };
+    if crate::ws_hub::terminal_agent_type(&rec).await != "claude" {
+        return (200, json!({ "ok": true, "scheduled": false }));
+    }
     *rec.persona_loaded.lock().await = true;
     let pty = rec.pty.clone();
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(6)).await;
+        if crate::ws_hub::terminal_agent_type(&rec).await != "claude" { return; }
         if let Err(e) = pty.write("load_my_persona()\r").await {
             log::warn!("[hook] inject-persona write failed: {e}");
         } else {

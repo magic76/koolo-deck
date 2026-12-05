@@ -1,3 +1,4 @@
+import { inferAgentType, withAgentType, type AgentType } from './agent-type.js';
 import { activeTabId, getSession } from '../../shared/state.js';
 import { createTerminal, removeTerminal, switchTerminal, setTerminalRole, terminals, sendToPtyServer, waitForTerminalReady, recordLaunchCommand, applyCodexResume, applyOpencodeResume, withOpencodeModel, withOpencodePersonaPrompt, isCodexCommand, isOpenCodeCommand } from './terminal.js';
 import { subscribe as subscribeWs } from './stores/ws.js';
@@ -9,6 +10,7 @@ interface RoleConfig {
   model: string;
   claudeFlags: string;
   startCommand: string;
+  agentType?: AgentType;
   avatar: string;
   tag?: string;
   sprite?: string;
@@ -224,7 +226,7 @@ export async function handleMcpRequest(req: any): Promise<any> {
       // Role-bound terminals use the role's startCommand; if the user left
       // it blank, default to `claude`. Global terminalCmd/startCmd are only
       // used by plain (unroled) shells, not by role spawns.
-      let baseCmd = (config.startCommand?.trim() || 'claude').trim();
+      let baseCmd = (config.startCommand?.trim() || result.terminalCmd || result.startCmd || '/bin/sh').trim();
       if ((window as any).__crewDeckBrowserTest && !overrideCommand && /^(?:\/bin\/)?sh$/.test(baseCmd)) {
         // The hub already creates an interactive /bin/sh; do not launch
         // nested shells or wait for an AI-specific readiness banner.
@@ -241,7 +243,7 @@ export async function handleMcpRequest(req: any): Promise<any> {
       // Fresh start: strip any resume flags from startCommand.
       // Claude: --resume / -r; OpenCode: -s / --session. Codex's `resume`
       // subcommand is handled by applyCodexResume below with freshStart:true.
-      if (freshStart) {
+      if (freshStart && inferAgentType(baseCmd) !== 'shell') {
         baseCmd = baseCmd
           .replace(/\s+--resume\s+\S+/g, '')
           .replace(/\s+-r\s+\S+/g, '')
@@ -252,7 +254,7 @@ export async function handleMcpRequest(req: any): Promise<any> {
       // Auto-resume: if we have a saved Claude session for this role, append
       // the resume flag to its configured direct CLI command.
       // Skip for opencode — it has its own resume path via applyOpencodeResume.
-      if (!freshStart && !isOpenCodeCommand(baseCmd) && !baseCmd.includes('--resume') && !baseCmd.includes('-r ')) {
+      if (!freshStart && inferAgentType(baseCmd) === 'claude' && !baseCmd.includes('--resume') && !baseCmd.includes('-r ')) {
         const savedSessions: Record<string, string> = await new Promise((resolve) => {
           chrome.storage.local.get('roleClaudeSessions', (r: any) =>
             resolve(r.roleClaudeSessions || {}));
@@ -309,7 +311,7 @@ export async function handleMcpRequest(req: any): Promise<any> {
             // prints the original cd error so the user sees what gave
             // up, but execution continues.
             const cwdPart = config.cwd ? `cd ${config.cwd} || cd; ` : '';
-            const flagsPart = config.claudeFlags?.trim() ? ` ${config.claudeFlags.trim()}` : '';
+            const flagsPart = inferAgentType(baseCmd) === 'claude' && config.claudeFlags?.trim() ? ` ${config.claudeFlags.trim()}` : '';
             // `hash -r` clears zsh/bash command hash before launch —
             // self-updating CLIs replace their binary at
             // the same path, poisoning the previous session's hash entry
@@ -361,7 +363,7 @@ export async function handleMcpRequest(req: any): Promise<any> {
           // launches when the configured directory doesn't exist on this
           // machine (helper bootstrap default of ~/koolo-deck etc.).
           const cwdPart = config.cwd ? `cd ${config.cwd} || cd; ` : '';
-          const flagsPart = config.claudeFlags?.trim() ? ` ${config.claudeFlags.trim()}` : '';
+          const flagsPart = inferAgentType(baseCmd) === 'claude' && config.claudeFlags?.trim() ? ` ${config.claudeFlags.trim()}` : '';
           // hash -r — see comment in the relaunch branch above. Same
           // rationale: clear zsh/bash command hash before fresh spawn so
           // a previously-stale entry can't shadow the real binary.
@@ -448,11 +450,12 @@ export async function handleMcpRequest(req: any): Promise<any> {
           model: '',
           claudeFlags: '',
           startCommand: baseCmd,
+          agentType: inferAgentType(baseCmd),
           avatar: '🛠️',
           tag: 'ephemeral',
           sprite: '',
         });
-        await chrome.storage.local.set({ agentRoles: roles });
+        await chrome.storage.local.set({ agentRoles: roles.map(withAgentType) });
         window.dispatchEvent(new CustomEvent('agent-roles-changed', { detail: roles }));
       }
 
@@ -531,14 +534,15 @@ export async function handleMcpRequest(req: any): Promise<any> {
           systemContext: (req.systemContext as string | undefined) ?? '',
           model: (req.model as string | undefined) ?? '',
           claudeFlags: (req.claudeFlags as string | undefined) ?? '',
-          startCommand: (req.startCommand as string | undefined)?.trim() || 'claude',
+          startCommand: (req.startCommand as string | undefined)?.trim() || '/bin/sh',
+          agentType: inferAgentType((req.startCommand as string | undefined)?.trim()),
           avatar: (req.avatar as string | undefined) ?? '🤖',
           tag: (req.tag as string | undefined) ?? '',
           sprite: (req.sprite as string | undefined) ?? '',
         };
         roles.push(created);
         await new Promise<void>((resolve) => {
-          chrome.storage.local.set({ agentRoles: roles }, () => resolve());
+          chrome.storage.local.set({ agentRoles: roles.map(withAgentType) }, () => resolve());
         });
         window.dispatchEvent(new CustomEvent('agent-roles-changed', { detail: roles }));
         return { ok: true, role: roleName, created: true, changed: ['__create__'] };
@@ -553,10 +557,11 @@ export async function handleMcpRequest(req: any): Promise<any> {
         }
       }
 
+      entry.agentType = inferAgentType(entry.startCommand);
       if (changed.length === 0) return { ok: true, role: roleName, changed: [] };
 
       await new Promise<void>((resolve) => {
-        chrome.storage.local.set({ agentRoles: roles }, () => resolve());
+        chrome.storage.local.set({ agentRoles: roles.map(withAgentType) }, () => resolve());
       });
       window.dispatchEvent(new CustomEvent('agent-roles-changed', { detail: roles }));
 

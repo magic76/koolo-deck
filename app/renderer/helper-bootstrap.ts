@@ -29,6 +29,7 @@ interface RoleSeed {
   model: string;
   claudeFlags: string;
   startCommand: string;
+  agentType: 'claude';
   avatar: string;
   tag?: string;
   title?: string;
@@ -73,6 +74,7 @@ function buildHelperRole(cwd: string): RoleSeed {
     // roles in shared-cwd setups (be/fe in mono share cwd but each
     // gets their own per-role memory file).
     startCommand: 'claude --model sonnet',
+    agentType: 'claude',
     avatar: '🆘',
     tag: 'helper',
     title: 'Crew Deck Helper',
@@ -136,26 +138,13 @@ export async function ensureHelperRoleSeeded(): Promise<boolean> {
   return true;
 }
 
-// Force-(re)install crew-statusline + Claude hooks on every boot. Both
-// install IPCs are idempotent (overwrite the user's `~/.claude/settings.json`
-// with the current bundled paths). Why re-install instead of skipping
-// when already installed: a new app version may bundle a different
-// statusline script path or hook script content, and a settings.json
-// pointing at the OLD path keeps quietly working but runs stale code.
-// Re-running install on every boot guarantees the latest bundled files
-// are what `~/.claude/settings.json` actually points at.
-//
-// The install IPC backs up any non-crew statusline command before
-// overwriting (see app/ipc/statusline.ts), so a user's pre-existing
-// custom statusline isn't lost across the first install.
-//
-// Best-effort — failures log but don't block boot.
+// Ensure bundled Claude integrations; native installers skip unchanged settings.
+// Codex hooks are independently managed by the user in Settings.
 export async function ensureClaudeIntegrationsInstalled(): Promise<void> {
   const api = (window as unknown as {
     crewDeckAPI?: {
       statuslineInstall?: () => Promise<{ ok: boolean; error?: string }>;
       claudeHooksInstall?: () => Promise<{ ok: boolean; error?: string }>;
-      codexHooksUninstall?: () => Promise<{ ok: boolean; error?: string }>;
     };
   }).crewDeckAPI;
   if (!api) return;
@@ -176,11 +165,4 @@ export async function ensureClaudeIntegrationsInstalled(): Promise<void> {
     console.warn('[claude-integrations] hooks ensure threw:', (e as Error).message);
   }
 
-  try {
-    const r = await api.codexHooksUninstall?.();
-    if (r?.ok) console.log('[claude-integrations] Codex hooks removed/kept disabled');
-    else if (r) console.warn('[claude-integrations] Codex hooks uninstall failed:', r.error);
-  } catch (e) {
-    console.warn('[claude-integrations] Codex hooks uninstall threw:', (e as Error).message);
-  }
 }
