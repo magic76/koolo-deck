@@ -23,6 +23,17 @@ pub const GRACE_PERIOD: Duration = Duration::from_secs(60);
 pub const MAX_REPLAY_LINES: usize = 2000;
 pub const MAX_BUFFER_CHUNKS: usize = 2000;
 pub const MAX_BUFFER_BYTES: usize = 50 * 1024 * 1024;
+const ROLE_BIND_TIMEOUT_MS: u64 = 5_000;
+const ROLE_BIND_POLL: Duration = Duration::from_millis(50);
+
+fn role_bind_timeout() -> Duration {
+    let ms = std::env::var("CREW_DECK_ROLE_BIND_TIMEOUT_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .unwrap_or(ROLE_BIND_TIMEOUT_MS);
+    Duration::from_millis(ms.min(60_000))
+}
 
 pub const TERM_RESET: &str =
     "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1015l\x1b[0m";
@@ -80,15 +91,17 @@ pub struct TerminalRecord {
 }
 
 pub struct OrphanedShell {
-    pub pty: Arc<Pty>,
-    pub session_id: String,
-    pub ws_sink: SinkArc,
-    pub recent_output: Mutex<Vec<String>>,
+    pub record: Arc<TerminalRecord>,
     pub killed_at: Instant,
 }
 
 pub struct SessionStore {
+    // Serializes terminal initialization and disconnect/adoption. Never
+    // let a late disconnect remove a newly adopted connection.
+    pub terminal_lifecycle: Mutex<()>,
     pub live: Mutex<HashMap<String, Arc<TerminalRecord>>>,
+    // Current role reservation, which can point to an unbound session
+    // until that session's explicit set_terminal_role arrives.
     pub by_role: Mutex<HashMap<String, String>>,
     pub orphans: Mutex<Vec<OrphanedShell>>,
     pub msg_state: Arc<MessageState>,
@@ -178,6 +191,7 @@ impl MessageState {
 impl SessionStore {
     pub fn new() -> Self {
         SessionStore {
+            terminal_lifecycle: Mutex::new(()),
             live: Mutex::new(HashMap::new()),
             by_role: Mutex::new(HashMap::new()),
             orphans: Mutex::new(Vec::new()),
@@ -194,22 +208,63 @@ impl SessionStore {
         }
     }
 
-    pub async fn register(&self, rec: Arc<TerminalRecord>) {
+    // Caller holds terminal_lifecycle. Reserve a new role at terminal_init,
+    // but do not bind it until the actual session's role frame arrives.
+    pub async fn register(&self, rec: Arc<TerminalRecord>, intended_role: &str, adopted: bool) {
         let sid = rec.session_id.clone();
-        let role = rec.role.lock().await.clone();
-        if !role.is_empty() {
-            self.by_role.lock().await.insert(role, sid.clone());
+        let mut index = self.by_role.lock().await;
+        let mut live = self.live.lock().await;
+        index.retain(|_, owner| owner != &sid);
+        if !intended_role.is_empty() {
+            // An old orphan reconnecting must not reclaim a replacement.
+            if !adopted || !index.contains_key(intended_role) {
+                index.insert(intended_role.to_string(), sid.clone());
+            }
         }
-        self.live.lock().await.insert(sid, rec);
+        live.insert(sid, rec);
     }
 
-    pub async fn unregister(&self, session_id: &str) {
-        self.live.lock().await.remove(session_id);
-        self.by_role.lock().await.retain(|_, sid| sid != session_id);
+    // Background config refreshes are not new role assignments. A displaced
+    // session cannot reclaim the role reserved by a newer terminal.
+    pub async fn bind_role(&self, rec: &Arc<TerminalRecord>, role: &str, explicit: bool) -> bool {
+        let mut actual = rec.role.lock().await;
+        let mut index = self.by_role.lock().await;
+        let live = self.live.lock().await;
+        if !live.get(&rec.session_id).is_some_and(|current| Arc::ptr_eq(current, rec)) {
+            return false;
+        }
+        if !role.is_empty() && !explicit
+            && index.get(role).is_some_and(|owner| owner != &rec.session_id) {
+            return false;
+        }
+        index.retain(|_, owner| owner != &rec.session_id);
+        if !role.is_empty() {
+            index.insert(role.to_string(), rec.session_id.clone());
+        }
+        *actual = role.to_string();
+        true
+    }
+
+    // Caller holds terminal_lifecycle. Remove all routable state before
+    // putting the shell into the separate orphan grace-period collection.
+    pub async fn unregister(&self, rec: &Arc<TerminalRecord>) -> bool {
+        let mut actual = rec.role.lock().await;
+        let mut index = self.by_role.lock().await;
+        let mut live = self.live.lock().await;
+        if !live.get(&rec.session_id).is_some_and(|current| Arc::ptr_eq(current, rec)) {
+            return false;
+        }
+        index.retain(|_, owner| owner != &rec.session_id);
+        live.remove(&rec.session_id);
+        actual.clear();
+        true
     }
 
     pub async fn register_broadcast_sink(&self, sink: Arc<Mutex<Option<WsSink>>>) {
-        self.broadcast_sinks.lock().await.push(sink);
+        let mut sinks = self.broadcast_sinks.lock().await;
+        if !sinks.iter().any(|s| Arc::ptr_eq(s, &sink)) {
+            sinks.push(sink);
+        }
     }
 
     pub async fn unregister_broadcast_sink(&self, sink: &Arc<Mutex<Option<WsSink>>>) {
@@ -266,53 +321,99 @@ impl SessionStore {
         }
     }
 
-    // Disconnect without kill: null the sink (pump keeps running, pushing to
-    // buffer only), seed orphan with the sink arc + recent output tail.
+    // A disconnected shell can be adopted by session ID during the grace
+    // period, but is never a live sender or recipient.
     pub async fn orphan(&self, rec: Arc<TerminalRecord>) {
-        let recent = {
-            let buf = rec.output_buffer.lock().await;
-            let start = buf.len().saturating_sub(MAX_REPLAY_LINES);
-            buf[start..].to_vec()
-        };
+        if !self.unregister(&rec).await { return; }
+        *rec.ws_sink.lock().await = None;
         self.orphans.lock().await.push(OrphanedShell {
-            pty: rec.pty.clone(),
-            session_id: rec.session_id.clone(),
-            ws_sink: rec.ws_sink.clone(),
-            recent_output: Mutex::new(recent),
+            record: rec,
             killed_at: Instant::now(),
         });
     }
 
     pub async fn adopt(&self, session_id: &str) -> Option<OrphanedShell> {
         let mut orphans = self.orphans.lock().await;
-        if let Some(idx) = orphans.iter().position(|o| o.session_id == session_id) {
-            Some(orphans.swap_remove(idx))
-        } else {
-            None
-        }
+        let idx = orphans.iter().position(|o| o.record.session_id == session_id)?;
+        Some(orphans.swap_remove(idx))
     }
 
     pub async fn sweep_expired(&self) {
-        let mut orphans = self.orphans.lock().await;
-        let now = Instant::now();
-        let mut keep = Vec::with_capacity(orphans.len());
-        for o in orphans.drain(..) {
-            if now.duration_since(o.killed_at) >= GRACE_PERIOD {
-                let _ = o.pty.kill().await;
-            } else {
-                keep.push(o);
+        let expired = {
+            let mut orphans = self.orphans.lock().await;
+            let mut expired = Vec::new();
+            let mut keep = Vec::new();
+            for orphan in orphans.drain(..) {
+                if orphan.killed_at.elapsed() >= GRACE_PERIOD {
+                    expired.push(orphan);
+                } else {
+                    keep.push(orphan);
+                }
             }
+            *orphans = keep;
+            expired
+        };
+        for orphan in expired {
+            if let Some(pump) = orphan.record._pump.lock().await.take() {
+                pump.abort();
+            }
+            let _ = orphan.record.pty.kill().await;
         }
-        *orphans = keep;
     }
 
     pub async fn find_by_role(&self, role: &str) -> Option<Arc<TerminalRecord>> {
         let sid = self.by_role.lock().await.get(role).cloned()?;
-        self.live.lock().await.get(&sid).cloned()
+        let rec = self.find(&sid).await?;
+        let actual = rec.role.lock().await;
+        let index = self.by_role.lock().await;
+        let live = self.live.lock().await;
+        let valid = actual.as_str() == role
+            && index.get(role) == Some(&sid)
+            && live.get(&sid).is_some_and(|current| Arc::ptr_eq(current, &rec));
+        if !valid { return None; }
+        drop(live);
+        drop(index);
+        drop(actual);
+        Some(rec)
     }
 
     pub async fn find(&self, session_id: &str) -> Option<Arc<TerminalRecord>> {
         self.live.lock().await.get(session_id).cloned()
+    }
+
+    // terminal_init and set_terminal_role are separate WS frames. MCP can
+    // connect from the fresh shell before the latter frame has been handled.
+    // Wait only for the actual session identity; never infer a sender from
+    // the active role, destination or caller-supplied role.
+    pub async fn wait_for_bound_role(&self, session_id: &str) -> Result<String, String> {
+        if session_id.is_empty() { return Err("sender has no session ID".into()); }
+        let timeout = role_bind_timeout();
+        tokio::time::timeout(timeout, async {
+            loop {
+                if let Some(rec) = self.find(session_id).await {
+                    let role = rec.role.lock().await.clone();
+                    if !role.is_empty() && self.find_by_role(&role).await
+                        .is_some_and(|current| Arc::ptr_eq(&current, &rec)) {
+                        return role;
+                    }
+                }
+                tokio::time::sleep(ROLE_BIND_POLL).await;
+            }
+        }).await.map_err(|_| format!("sender role binding timed out ({}ms); verify the session is live", timeout.as_millis()))
+    }
+
+    pub async fn wait_for_live_role(&self, role: &str) -> Result<Arc<TerminalRecord>, String> {
+        if role.is_empty() { return Err("recipient role is required".into()); }
+        // A fresh budget begins here, independently of the sender wait.
+        let timeout = role_bind_timeout();
+        tokio::time::timeout(timeout, async {
+            loop {
+                if let Some(rec) = self.find_by_role(role).await {
+                    return rec;
+                }
+                tokio::time::sleep(ROLE_BIND_POLL).await;
+            }
+        }).await.map_err(|_| format!("recipient role '{role}' binding timed out ({}ms)", timeout.as_millis()))
     }
 
     // Hot buffer push with eviction: drop oldest chunks until BOTH
@@ -320,9 +421,13 @@ impl SessionStore {
     // server.ts:409 eviction loop. Evicted chunks are archived to
     // ~/.crew-deck/archive/<sessionId>.jsonl (P10 cold storage).
     pub async fn push_output(&self, session_id: &str, chunk: String) {
-        let rec = {
-            let live = self.live.lock().await;
-            live.get(session_id).cloned()
+        // Preserve output during the orphan grace period without making
+        // that shell routable by role or by MCP sender session.
+        let rec = match self.find(session_id).await {
+            Some(rec) => Some(rec),
+            None => self.orphans.lock().await.iter()
+                .find(|orphan| orphan.record.session_id == session_id)
+                .map(|orphan| orphan.record.clone()),
         };
         let Some(rec) = rec else { return };
         let chunk_bytes = chunk.len();

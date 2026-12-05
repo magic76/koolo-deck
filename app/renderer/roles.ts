@@ -1290,8 +1290,14 @@ function uniqueName(base: string): string {
   return `${base}${i}`;
 }
 
-async function save() {
-  await saveAgentRoles(currentRoles);
+// Serialize writes from field blur, create and submit. The same array identity
+// identifies our own change event, so it cannot replace a live form mid-edit.
+let roleSaveQueue: Promise<void> = Promise.resolve();
+function save(): Promise<void> {
+  const roles = currentRoles;
+  const pending = roleSaveQueue.then(() => saveAgentRoles(roles));
+  roleSaveQueue = pending.catch(error => { console.error('[roles] save failed', error); });
+  return pending;
 }
 
 // ---------- Templates popup ----------
@@ -1546,15 +1552,25 @@ async function applyTemplateAndShowForm(type: string): Promise<void> {
     const submitBtn = document.createElement('button');
     submitBtn.className = 'spawn-new-submit';
     submitBtn.textContent = 'Create Role';
-    submitBtn.addEventListener('click', () => {
+    submitBtn.addEventListener('click', async () => {
       const cwdInput = document.querySelector<HTMLInputElement>('#roles-form .roles-cwd-row input');
-      if (!cwdInput?.value.trim()) {
+      const cwd = cwdInput?.value.trim() || '';
+      if (!cwd || (!cwd.startsWith('/') && !cwd.startsWith('~'))) {
         cwdInput?.focus();
         cwdInput?.classList.add('input-error');
         setTimeout(() => cwdInput?.classList.remove('input-error'), 1200);
         return;
       }
-      closeRolesView(false);
+      const draft = spawnNewDraftIdx === null ? undefined : currentRoles[spawnNewDraftIdx];
+      if (!draft) return;
+      draft.cwd = cwd;
+      submitBtn.disabled = true;
+      try {
+        await save();
+        await closeRolesView(false);
+      } finally {
+        submitBtn.disabled = false;
+      }
     });
 
     actions.append(backBtn, cancelBtn, submitBtn);
@@ -1828,7 +1844,8 @@ export function initRoles() {
   });
 
   // React to external role changes (e.g. imported via settings) while visible
-  window.addEventListener('agent-roles-changed', (async () => {
+  window.addEventListener('agent-roles-changed', (async (event: CustomEvent<RoleConfig[]>) => {
+    if (event.detail === currentRoles) return;
     if (!document.getElementById('roles-view')!.classList.contains('hidden')) {
       currentRoles = await loadAgentRoles();
       if (selectedIdx !== null && selectedIdx >= currentRoles.length) selectedIdx = null;

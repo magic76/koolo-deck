@@ -52,12 +52,39 @@ fn messages_log_path() -> PathBuf {
     dir.join(format!("{date}.jsonl"))
 }
 
-fn append_message_log(msg: &Value) {
+// Every message kind uses the same durable JSONL format and writer.
+fn append_message_log(msg: &Value) -> Result<(), String> {
+    static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = WRITER.lock().map_err(|_| "message log lock poisoned".to_string())?;
     let path = messages_log_path();
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) {
-        let line = serde_json::to_string(msg).unwrap_or_default();
-        let _ = writeln!(f, "{line}");
+    let mut f = fs::OpenOptions::new().create(true).append(true).open(&path)
+        .map_err(|e| format!("message history could not be opened: {e}"))?;
+    let mut line = serde_json::to_vec(msg).map_err(|e| e.to_string())?;
+    line.push(b'\n');
+    f.write_all(&line).map_err(|e| format!("message history write failed: {e}"))?;
+    Ok(())
+}
+
+// A failed history append must not turn an already-delivered message into a
+// retryable delivery failure. Log-only destinations still require persistence.
+pub(super) async fn publish_message(store: &SessionStore, msg: &Value) -> Result<Option<String>, String> {
+    let warning = match append_message_log(msg) {
+        Ok(()) => None,
+        Err(error) if msg.get("delivered").and_then(Value::as_u64).unwrap_or(0) > 0 => {
+            eprintln!("[ws_hub] message history warning: {error}");
+            Some(error)
+        }
+        Err(error) => return Err(error),
+    };
+    store.broadcast_json(&json!({"type":"agent_message","message":msg})).await;
+    Ok(warning)
+}
+
+pub(super) fn with_history_warning(mut response: Value, warning: Option<String>) -> Value {
+    if let Some(warning) = warning {
+        response["historyWarning"] = json!(warning);
     }
+    response
 }
 
 pub async fn handle_send_message(
@@ -67,11 +94,6 @@ pub async fn handle_send_message(
 ) -> Result<Value, String> {
     let from_role = resolve_caller_role(caller_session, store).await;
     send_from_role(params, from_role, store, None).await
-}
-
-// Local UI uses the connection's assigned role, not a client-supplied identity.
-pub(super) async fn send_from_panel(params: &Value, sender: String, store: &SessionStore) -> Result<Value, String> {
-    send_from_role(params, sender, store, None).await
 }
 
 // Only the in-process Telegram receiver can use the authenticated user sender.
@@ -212,16 +234,13 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
             "gateway": "telegram",
             "error": telegram_error,
         });
-        append_message_log(&message);
+        let history_warning = publish_message(store, &message).await?;
         store.msg_state.inbox.lock().await.push(message.clone());
-        store
-            .broadcast_json(&json!({ "type": "agent_message", "message": message }))
-            .await;
         if let Some(err) = message.get("error").and_then(Value::as_str) {
             return Err(err.to_string());
         }
         return Ok(
-            json!({ "ok": true, "id": message_id, "from": from_role, "to": to, "delivered": delivered, "gateway": "telegram" }),
+            with_history_warning(json!({ "ok": true, "id": message_id, "from": from_role, "to": to, "delivered": delivered, "gateway": "telegram" }), history_warning),
         );
     }
 
@@ -253,10 +272,7 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
             "delivered": 0,
             "gateway": "external-mcp",
         });
-        append_message_log(&message);
-        store
-            .broadcast_json(&json!({ "type": "agent_message", "message": message }))
-            .await;
+        publish_message(store, &message).await?;
         return Ok(
             json!({ "ok": true, "id": message_id, "from": from_role, "to": dest, "delivered": 0, "gateway": "external-mcp" }),
         );
@@ -337,11 +353,8 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
         "timestamp": now_ms(),
         "delivered": delivered,
     });
-    append_message_log(&message);
+    let history_warning = publish_message(store, &message).await?;
     store.check_pending_replies(to, &message).await;
-    store
-        .broadcast_json(&json!({ "type": "agent_message", "message": message }))
-        .await;
 
     if !to.starts_with("tag:") && to != "*" {
         mark_replied(&from_role, to, store).await;
@@ -385,7 +398,7 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
             obj.insert("taskId".to_string(), json!(task_id));
         }
     }
-    Ok(resp)
+    Ok(with_history_warning(resp, history_warning))
 }
 
 pub async fn handle_check_inbox(params: &Value, store: &SessionStore) -> Result<Value, String> {
@@ -478,7 +491,8 @@ async fn resolve_targets(
     let mut targets = Vec::new();
     for rec in &records {
         let role = rec.role.lock().await.clone();
-        if role.is_empty() || role == from_role {
+        if role.is_empty() || role == from_role
+            || !store.find_by_role(&role).await.is_some_and(|current| Arc::ptr_eq(&current, rec)) {
             continue;
         }
         if to == "*" {
@@ -820,8 +834,8 @@ pub async fn handle_send_message_and_wait(
     let message_id = sent.get("id").and_then(Value::as_u64).unwrap_or(0);
     let delivered = sent.get("delivered").and_then(Value::as_u64).unwrap_or(0);
 
-    match tokio::time::timeout(Duration::from_secs(timeout_secs), rx).await {
-        Ok(Ok(reply)) => Ok(
+    let response = match tokio::time::timeout(Duration::from_secs(timeout_secs), rx).await {
+        Ok(Ok(reply)) => Ok::<Value, String>(
             json!({ "ok": true, "id": message_id, "from": from_role, "to": to, "delivered": delivered, "reply": reply }),
         ),
         Ok(Err(_)) => Ok(
@@ -836,7 +850,8 @@ pub async fn handle_send_message_and_wait(
                 json!({ "ok": true, "id": message_id, "from": from_role, "to": to, "delivered": delivered, "reply": null, "timedOut": true }),
             )
         }
-    }
+    }?;
+    Ok(with_history_warning(response, sent.get("historyWarning").and_then(Value::as_str).map(ToOwned::to_owned)))
 }
 
 // --- P5: wait_for_marker + wait_for_many_markers ---

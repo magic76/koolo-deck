@@ -227,25 +227,20 @@ pub async fn handle_dispatch_event(
             }
         }
         "hot_reload" => {}
-        "user_chat" => {
-            let request_id = parsed.get("requestId").and_then(Value::as_str).unwrap_or("");
-            let to = parsed.get("to").and_then(Value::as_str).unwrap_or("");
-            let content = parsed.get("content").and_then(Value::as_str).unwrap_or("");
-            let from = parsed.get("from").and_then(Value::as_str).unwrap_or("user");
-            let sender = if from == "user" { "user".to_string() }
-                else if let Some(rec) = rec_arc { rec.role.lock().await.clone() }
-                else { String::new() };
-            let result = if sender != from || sender.is_empty() || to.is_empty() || content.trim().is_empty()
-                || to == "user" || to == "*" || to.starts_with("tag:") || store.find_by_role(to).await.is_none() {
-                Err("Select a live sender and recipient".to_string())
-            } else {
-                super::messaging::send_from_panel(&json!({"to":to,"content":content}), sender, store).await
-            };
-            let response = match result {
-                Ok(data) => json!({"type":"user_chat_result","requestId":request_id,"ok":data["delivered"].as_u64().unwrap_or(0)>0,"deduplicated":data["deduplicated"],"data":data}),
-                Err(error) => json!({"type":"user_chat_result","requestId":request_id,"ok":false,"error":error}),
-            };
-            send_json(ws_sink, response).await;
+        "browser_test_identity" if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() => {
+            let reservations = store.by_role.lock().await.clone();
+            let live_sessions: Vec<String> = store.live.lock().await.keys().cloned().collect();
+            let mut bound = serde_json::Map::new();
+            for role in reservations.keys() {
+                if let Some(rec) = store.find_by_role(role).await {
+                    bound.insert(role.clone(), json!(rec.session_id));
+                }
+            }
+            send_json(ws_sink, json!({
+                "type":"browser_test_identity",
+                "roundId":std::env::var("CREW_DECK_BROWSER_TEST_ROUND_ID").unwrap_or_default(),
+                "reservations":reservations, "bound":bound, "liveSessions":live_sessions
+            })).await;
         }
         "browser_test_history" if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() => {
             let result = crate::commands_fs::msglog_load_history(None);
@@ -411,17 +406,17 @@ pub async fn handle_dispatch_event(
             if let (Some(rec), Some(role)) =
                 (rec_arc, parsed.get("role").and_then(|v| v.as_str()))
             {
-                *rec.role.lock().await = role.to_string();
+                if parsed.get("sessionId").and_then(Value::as_str) != Some(rec.session_id.as_str())
+                    || !store.bind_role(rec, role, parsed.get("explicitAssignment").and_then(Value::as_bool) == Some(true)).await {
+                    eprintln!("[ws_hub] ignored stale role binding role={role} session={}", rec.session_id);
+                    return DispatchAction::Continue;
+                }
                 let start_command =
                     crate::ws_hub::start_command_from_config(parsed.get("config"))
                         .or_else(|| crate::ws_hub::start_command_for_role(role))
                         .unwrap_or_default();
                 *rec.start_command.lock().await = start_command;
-                let mut by_role = store.by_role.lock().await;
-                by_role.retain(|_, sid| sid != &rec.session_id);
-                if !role.is_empty() { by_role.insert(role.to_string(), rec.session_id.clone()); }
-                drop(by_role);
-                crate::ws_hub::emit_to_renderers(
+                 crate::ws_hub::emit_to_renderers(
                     store,
                     "agent_update",
                     json!({

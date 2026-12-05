@@ -8,14 +8,26 @@ command -v node >/dev/null || { echo "Node is required" >&2; exit 1; }
 command -v npm >/dev/null || { echo "npm is required" >&2; exit 1; }
 # Fail before launching anything if either dedicated port is in use.
 node -e 'const net=require("node:net"); (async()=>{for(const port of [5174,18318]) await new Promise((ok,no)=>{const s=net.createServer();s.once("error",no);s.listen(port,"127.0.0.1",()=>s.close(ok))})})().catch(e=>{console.error(e.message);process.exit(1)})'
-# Both independent npm projects are required (renderer imports app dependencies).
-npm --prefix app ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
-npm --prefix app/renderer ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
-# Real frontendDist, with packaging-only sidecar checks disabled for this build.
-npm --prefix app run build:app-ui
+# Only the smoke runner reuses binaries it built earlier in the same run.
 TARGET_DIR="$ROOT/src-tauri/target/browser-test"
-TAURI_CONFIG='{"bundle":{"active":false,"externalBin":[]}}' CARGO_TARGET_DIR="$TARGET_DIR" \
-  cargo build --locked --manifest-path src-tauri/Cargo.toml --features dev-tools --bin ws_hub_smoke --bin mcp_proxy
+case "${1:-}" in
+  "")
+    # Both independent npm projects are required (renderer imports app dependencies).
+    npm --prefix app ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
+    npm --prefix app/renderer ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
+    # Real frontendDist, with packaging-only sidecar checks disabled for this build.
+    npm --prefix app run build:app-ui
+    TAURI_CONFIG='{"bundle":{"active":false,"externalBin":[]}}' CARGO_TARGET_DIR="$TARGET_DIR" \
+      cargo build --locked --manifest-path src-tauri/Cargo.toml --features dev-tools --bin ws_hub_smoke --bin mcp_proxy
+    ;;
+  --reuse-build)
+    [[ -x "$TARGET_DIR/debug/ws_hub_smoke" && -x "$TARGET_DIR/debug/mcp_proxy" && -x app/renderer/node_modules/.bin/vite && -d app/node_modules ]] || {
+      echo "Browser test build is missing; run without --reuse-build first" >&2
+      exit 1
+    }
+    ;;
+  *) echo "Usage: bash scripts/browser-test.sh [--reuse-build]" >&2; exit 2 ;;
+esac
 TEST_HOME="$(mktemp -d "${TMPDIR:-/tmp}/deck-browser-test.XXXXXXXX")"
 HUB_PID=""; UI_PID=""
 cleanup() {
@@ -27,9 +39,12 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 mkdir -p "$TEST_HOME/.crew-deck" "$TEST_HOME/tmp"
 STATE="$TEST_HOME/.crew-deck/state.json"
-printf '%s\n' '{"welcomeDismissed":true,"helperBootstrapped":true,"agentRoles":[],"terminalCmd":"/bin/sh","startCmd":"/bin/sh"}' > "$STATE"
+ROUND_ID="${CREW_DECK_BROWSER_TEST_ROUND_ID:-manual-$$}"
+[[ "$ROUND_ID" =~ ^[a-zA-Z0-9-]+$ ]] || { echo "Invalid browser-test round ID" >&2; exit 1; }
+printf '{"welcomeDismissed":true,"helperBootstrapped":true,"agentRoles":[],"terminalCmd":"/bin/sh","startCmd":"/bin/sh","_deckSmokeRound":"%s"}\n' "$ROUND_ID" > "$STATE"
+echo "Browser test round identity: $ROUND_ID"
 # Strip inherited credentials; the test shell can use the built MCP proxy on PATH.
-env -i HOME="$TEST_HOME" TMPDIR="$TEST_HOME/tmp" PATH="$TARGET_DIR/debug:$PATH" SHELL=/bin/sh LANG=en_US.UTF-8 CREW_DECK_BROWSER_TEST=1 "$TARGET_DIR/debug/ws_hub_smoke" &
+env -i HOME="$TEST_HOME" TMPDIR="$TEST_HOME/tmp" PATH="$TARGET_DIR/debug:$PATH" SHELL=/bin/sh LANG=en_US.UTF-8 CREW_DECK_BROWSER_TEST=1 CREW_DECK_BROWSER_TEST_ROUND_ID="$ROUND_ID" CREW_DECK_ROLE_BIND_TIMEOUT_MS="${CREW_DECK_ROLE_BIND_TIMEOUT_MS:-5000}" "$TARGET_DIR/debug/ws_hub_smoke" &
 HUB_PID=$!
 # Wait for the real listener (and fail if the child dies).
 for i in {1..100}; do

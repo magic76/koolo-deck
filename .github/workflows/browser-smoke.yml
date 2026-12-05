@@ -52,7 +52,7 @@ jobs:
       - name: Real browser and MCP end-to-end
         run: |
           export DECK_PLAYWRIGHT_MODULE="$RUNNER_TEMP/deck-playwright/node_modules/playwright"
-          node scripts/browser-smoke.mjs
+          DECK_SMOKE_ROUNDS=10 DECK_SMOKE_BATCHES=2 node scripts/browser-smoke.mjs
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

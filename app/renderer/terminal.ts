@@ -961,6 +961,7 @@ function connectTerminalWs(inst: TerminalInstance) {
       JSON.stringify({
         type: "terminal_init",
         sessionId: inst.sessionId,
+        intendedRole: inst.role,
         cols,
         rows,
         cwd,
@@ -2228,6 +2229,7 @@ export function setTerminalRole(inst: TerminalInstance, role: string) {
         type: "set_terminal_role",
         sessionId: inst.sessionId,
         role,
+        explicitAssignment: true,
         config,
       }),
     );

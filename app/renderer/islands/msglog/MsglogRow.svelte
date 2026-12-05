@@ -1,55 +1,30 @@
-<!--
-  Single msglog entry — card-based layout with type-specific left border,
-  meta row (avatar + from → to + type tag), markdown body, and footer
-  with timestamp + Reply/Copy actions. Takes the previous message as a
-  prop so canMergeHead can hide the meta row when the same sender
-  continues a burst.
-
-  Click-to-jump: replies scroll their parent into view + flash. Callback
-  prop `onJumpToParent` lets the panel root own the smooth-scroll.
-  Reply button prefills the chat input via `onReply` callback.
--->
+<!-- Read-only message card: one metadata row and the message body. -->
 <script lang="ts">
   import MsglogBody from './MsglogBody.svelte';
   import {
-    canMergeHead, fmtRelative, roleHue, getRoleCfg, classifyType,
+    fmtRelative, roleHue, getRoleCfg, classifyType,
     type AgentMessage,
   } from './store';
   import { enterPeek } from '../../chat-mode';
   import { effectiveLocale } from '../../i18n/locale';
-  import { t, strings } from '../../i18n/strings';
+  import { strings } from '../../i18n/strings';
 
   const s = $derived($strings);
   void $effectiveLocale;
 
   let {
     message,
-    prev,
     onJumpToParent,
-    onReply,
   }: {
     message: AgentMessage;
-    prev: AgentMessage | null;
     onJumpToParent?: (parentId: number) => void;
-    onReply?: (m: AgentMessage) => void;
   } = $props();
 
-  let chatMode = $state(document.body.classList.contains('chat-mode'));
-  $effect(() => {
-    const obs = new MutationObserver(() => {
-      chatMode = document.body.classList.contains('chat-mode');
-    });
-    obs.observe(document.body, { attributes: true, attributeFilter: ['class'] });
-    return () => obs.disconnect();
-  });
-
-  const merged = $derived(!chatMode && canMergeHead(prev, message));
   const roleCfg = $derived(getRoleCfg(message.from));
   const hue = $derived(roleHue(message.from));
-  const isThreadRoot = $derived(message.replyTo == null);
   const isReply = $derived(message.replyTo != null);
   const msgType = $derived(classifyType(message));
-  const typeLabel = $derived(msgType.charAt(0).toUpperCase() + msgType.slice(1));
+  const typeLabel = $derived(message.kind === 'report' ? 'Report' : msgType.charAt(0).toUpperCase() + msgType.slice(1));
 
   let copied = $state(false);
 
@@ -63,11 +38,6 @@
     e.stopPropagation();
     if (!message.from) return;
     enterPeek(message.from);
-  }
-
-  function onReplyClick(e: MouseEvent): void {
-    e.stopPropagation();
-    onReply?.(message);
   }
 
   async function onCopyClick(e: MouseEvent): Promise<void> {
@@ -90,17 +60,17 @@
   class="msglog-entry msg-card msg-{msgType}"
   class:urgent={message.priority === 'urgent'}
   class:reply={isReply}
-  class:merged
   class:clickable={isReply}
   class:from-user={message.from === 'user'}
   data-msg-id={message.id}
+  data-msg-kind={message.kind || 'message'}
+  data-task-id={message.taskId || undefined}
   style="--role-hue: {hue};"
   title={isReply ? s.msglog.jumpToParentTitle(message.replyTo!) : undefined}
   onclick={onEntryClick}
   role="presentation"
 >
-  {#if !merged}
-    <div class="msg-meta">
+  <div class="msg-meta">
       {#if message.from !== 'user'}
         <div
           class="msg-avatar"
@@ -125,30 +95,28 @@
       <span class="msg-arrow">→</span>
       <span class="msg-to">{toLabel(message.to)}</span>
       <span class="msg-type-tag tag-{msgType}">{typeLabel}</span>
-    </div>
-  {/if}
-
-  <MsglogBody content={message.content} rawContent={message.rawContent} />
-
-  <div class="msg-footer">
-    <span class="msg-time" title={new Date(message.timestamp).toLocaleString()}>
-      {fmtRelative(message.timestamp)}
-    </span>
-    <div class="msg-actions">
+      <span class="msg-time" title={new Date(message.timestamp).toLocaleString()}>
+        {fmtRelative(message.timestamp)}
+      </span>
       <button
         type="button"
-        class="act-btn"
-        onclick={onReplyClick}
-        onpointerdown={(e) => e.stopPropagation()}
-      >{s.msglog.reply}</button>
-      <button
-        type="button"
-        class="act-btn"
+        class="msg-copy"
+        aria-label={s.msglog.copy}
+        title={copied ? s.msglog.copied : s.msglog.copy}
         onclick={onCopyClick}
         onpointerdown={(e) => e.stopPropagation()}
-      >{copied ? s.msglog.copied : s.msglog.copy}</button>
-    </div>
+      >
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          {#if copied}
+            <path d="m5 12 4 4L19 6" />
+          {:else}
+            <rect x="8" y="8" width="13" height="13" rx="2" />
+            <path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" />
+          {/if}
+        </svg>
+      </button>
   </div>
+  <MsglogBody content={message.content} rawContent={message.rawContent} />
 </div>
 
 <style>
@@ -156,8 +124,8 @@
     background: color-mix(in srgb, var(--fg) 2%, transparent);
     border: 1px solid color-mix(in srgb, var(--fg) 5%, transparent);
     border-radius: 6px;
-    padding: 10px 12px;
-    margin: 0 10px 8px;
+    padding: 5px 8px;
+    margin: 0 8px 4px;
     transition: background 0.15s, border-color 0.15s;
     position: relative;
   }
@@ -177,10 +145,6 @@
     background: color-mix(in srgb, var(--fg) 5%, transparent);
     border-color: color-mix(in srgb, var(--fg) 10%, transparent);
   }
-  .msglog-entry.merged {
-    padding-top: 6px;
-    margin-top: -4px;
-  }
   .msglog-entry.clickable { cursor: pointer; }
   .msglog-entry.urgent {
     border-left: 3px solid #c85a5a;
@@ -189,15 +153,13 @@
   .msglog-entry.from-user {
     background: rgba(60, 100, 200, 0.12);
   }
-  .msglog-entry.from-user .msg-meta {
-    justify-content: flex-end;
-  }
 
   .msg-meta {
     display: flex;
     align-items: center;
-    gap: 6px;
-    margin-bottom: 6px;
+    gap: 4px;
+    margin-bottom: 3px;
+    min-width: 0;
   }
   .msg-avatar {
     width: 18px;
@@ -246,7 +208,7 @@
     text-transform: uppercase;
     letter-spacing: 0.3px;
     font-weight: 600;
-    margin-left: auto;
+    flex-shrink: 0;
   }
   .msg-type-tag.tag-reply {
     background: rgba(78, 201, 176, 0.15);
@@ -261,34 +223,42 @@
     color: #f0a848;
   }
 
-  .msg-footer {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 6px;
-    font-size: 9px;
-    color: var(--fg-faint);
+  .msg-from, .msg-to {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .msg-actions {
+  .msg-time {
     margin-left: auto;
-    display: flex;
-    gap: 4px;
-  }
-  .act-btn {
-    background: transparent;
-    border: 1px solid color-mix(in srgb, var(--fg) 6%, transparent);
-    color: var(--fg-faint);
-    padding: 1px 6px;
-    border-radius: 3px;
+    flex-shrink: 0;
     font-size: 9px;
+    color: var(--fg-muted);
+    white-space: nowrap;
+  }
+  .msg-copy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 3px;
+    color: var(--fg-muted);
     cursor: pointer;
-    transition: color 0.15s, border-color 0.15s;
-    font-family: inherit;
+    opacity: 0;
+    pointer-events: none;
   }
-  .act-btn:hover {
-    color: var(--fg);
-    border-color: color-mix(in srgb, var(--fg) 15%, transparent);
+  .msglog-entry:hover .msg-copy,
+  .msglog-entry:focus-within .msg-copy {
+    opacity: 1;
+    pointer-events: auto;
   }
+  .msg-copy:hover { color: var(--fg); }
+  .msg-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
   :global(.msglog-entry.flash) {
     animation: msglog-flash 1.5s ease-out;

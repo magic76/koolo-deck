@@ -118,18 +118,18 @@ async fn handle_handoff(
         .trim();
     let meta = params.get("meta").and_then(Value::as_object);
 
-    let from_role = resolve_caller_role(caller_session, store).await;
-    if from_role.is_empty() {
-        return Err("sender has no live role assigned".into());
+    // A live binding also counts: renderer persistence can lag behind
+    // role assignment, and ad-hoc roles may never be persisted.
+    if crate::ws_hub::role_config(to_role).is_none()
+        && store.find_by_role(to_role).await.is_none() {
+        return Err(format!("recipient role '{to_role}' is not configured"));
     }
+    let from_role = store.wait_for_bound_role(caller_session).await?;
     if from_role == to_role {
         return Err("cannot handoff to yourself".into());
     }
 
-    let target_rec = store
-        .find_by_role(to_role)
-        .await
-        .ok_or_else(|| format!("no terminal with role '{to_role}'"))?;
+    let target_rec = store.wait_for_live_role(to_role).await?;
 
     let mut lines: Vec<String> = Vec::new();
     lines.push(format!("📨 Handoff from {from_role} → {to_role}"));
@@ -207,34 +207,28 @@ async fn handle_handoff(
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-    let dedup_key = format!("handoff|{to_role}|{}", stable_hash(&payload_text));
+    let dedup_key = format!("handoff|{from_role}|{to_role}|{}|{}", target_rec.session_id, stable_hash(&payload_text));
     if store.msg_state.check_dedup(&dedup_key).await {
         let echoed_task_id = latest_dispatch_task(&from_role, to_role, store).await;
+        if echoed_task_id.is_null() {
+            return Err(format!("handoff to '{to_role}' session '{}' is still pending", target_rec.session_id));
+        }
         return Ok(
             json!({ "ok": true, "deduplicated": true, "to": to_role, "from": from_role, "taskId": echoed_task_id, "bytes": text.len() }),
         );
     }
 
-    let pre_chunks =
-        *target_rec.output_start_chunk.lock().await + target_rec.output_buffer.lock().await.len();
-    idle_gated_write(&target_rec, &text).await?;
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    let post_chunks =
-        *target_rec.output_start_chunk.lock().await + target_rec.output_buffer.lock().await.len();
-    let mut retried = false;
-    if post_chunks <= pre_chunks && std::env::var_os("CREW_DECK_BROWSER_TEST").is_none() {
-        retried = true;
-        let paste = format!("{PASTE_BEGIN}{text}{PASTE_END}");
-        let _ = target_rec.pty.write("\r").await;
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        target_rec
-            .pty
-            .write(&paste)
-            .await
-            .map_err(|e| e.to_string())?;
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        let _ = target_rec.pty.write("\r").await;
+    let session_id = target_rec.session_id.clone();
+    eprintln!("[handoff] writing role={to_role} session={session_id}");
+    if let Err(error) = idle_gated_write(store, &target_rec, to_role, &text).await {
+        // Failed delivery must not poison the dedup window.
+        store.msg_state.recent_sends.lock().await.remove(&dedup_key);
+        eprintln!("[handoff] delivery failed role={to_role} session={session_id}: {error}");
+        return Err(format!("handoff to '{to_role}' session '{session_id}' failed: {error}"));
     }
+    eprintln!("[handoff] wrote role={to_role} session={session_id}");
+    // No speculative resend based on unrelated/no output: the original
+    // write may have succeeded. Browser mode additionally verifies receipt.
 
     let task_id = format!("handoff-{}-{:04}", now_ms(), rand_suffix());
     let task_preview: String = text.chars().take(80).collect();
@@ -288,11 +282,9 @@ async fn handle_handoff(
         "timestamp": now_ms(),
         "delivered": 1,
         "kind": "handoff",
+        "taskId": task_id,
     });
-    append_message_log(&handoff_msg);
-    store
-        .broadcast_json(&json!({ "type": "agent_message", "message": handoff_msg }))
-        .await;
+    let history_warning = super::messaging::publish_message(store, &handoff_msg).await?;
 
     crate::ws_hub::emit_to_renderers(
         store,
@@ -307,7 +299,10 @@ async fn handle_handoff(
     .await;
 
     Ok(
-        json!({ "ok": true, "to": to_role, "from": from_role, "taskId": task_id, "bytes": text.len(), "retried": retried }),
+        super::messaging::with_history_warning(
+            json!({ "ok": true, "to": to_role, "from": from_role, "taskId": task_id, "bytes": text.len(), "retried": false, "targetSessionId": session_id }),
+            history_warning,
+        ),
     )
 }
 
@@ -347,7 +342,7 @@ async fn handle_report_done(
     if role.is_empty() {
         return Err("role is required".into());
     }
-    let caller_role = resolve_caller_role(caller_session, store).await;
+    let caller_role = store.wait_for_bound_role(caller_session).await?;
     if caller_role != role {
         return Err(format!(
             "role mismatch: caller is '{caller_role}' but report_done says '{role}'"
@@ -364,6 +359,25 @@ async fn handle_report_done(
                 None => String::new(),
             }
         }
+    };
+
+    // Resolve and validate before dedup, verification, dispatch mutations or inbox writes.
+    // Preserve the existing unsolicited-report behavior only when no task ID exists.
+    let dispatcher = if resolved_task_id.is_empty() {
+        "crew".to_string()
+    } else {
+        let entries = store.dispatch_map.lock().await;
+        let entry = entries.get(&resolved_task_id)
+            .ok_or_else(|| format!("unknown taskId '{resolved_task_id}'"))?;
+        if entry.worker_role != role {
+            return Err(format!("taskId '{resolved_task_id}' is not assigned to role '{role}'"));
+        }
+        entry.dispatcher_role.clone()
+    };
+    let test_target = if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() {
+        Some(store.find_by_role(&dispatcher).await.ok_or("report dispatcher has no live terminal")?)
+    } else {
+        None
     };
 
     let attempt = match params.get("attempt").and_then(Value::as_u64) {
@@ -470,6 +484,11 @@ async fn handle_report_done(
         }
     }
 
+    // The browser test uses a real PTY. Do not enqueue a failed delivery.
+    if let Some(target) = test_target {
+        target.pty.write_test_message(&format!("[report from {role}] {summary}")).await.map_err(|e| e.to_string())?;
+    }
+
     if !resolved_task_id.is_empty() {
         let mut dmap = store.dispatch_map.lock().await;
         if let Some(entry) = dmap.get_mut(&resolved_task_id) {
@@ -505,12 +524,6 @@ async fn handle_report_done(
         "taskId": if resolved_task_id.is_empty() { Value::Null } else { json!(resolved_task_id) },
     });
     store.msg_state.inbox.lock().await.push(event.clone());
-    let dispatcher = dispatcher_for_task(store, &resolved_task_id).await.unwrap_or_else(|| "crew".to_string());
-    // Deliver the report to the real dispatcher test PTY as well as the inbox/log.
-    if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() {
-        let target = store.find_by_role(&dispatcher).await.ok_or("report dispatcher has no live terminal")?;
-        target.pty.write_test_message(&format!("[report from {role}] {summary}")).await.map_err(|e| e.to_string())?;
-    }
     let report_msg = json!({
         "id": store.msg_state.next_id().await,
         "from": role,
@@ -521,12 +534,10 @@ async fn handle_report_done(
         "timestamp": now_ms(),
         "delivered": 1,
         "kind": "report",
+        "taskId": if resolved_task_id.is_empty() { Value::Null } else { json!(resolved_task_id) },
         "status": if status == "failed" { "failed" } else { "done" },
     });
-    append_message_log(&report_msg);
-    store
-        .broadcast_json(&json!({ "type": "agent_message", "message": report_msg }))
-        .await;
+    let history_warning = super::messaging::publish_message(store, &report_msg).await?;
     store.broadcast_json(&json!({
         "type": "task_completion",
         "taskId": if resolved_task_id.is_empty() { Value::Null } else { json!(resolved_task_id) },
@@ -552,7 +563,10 @@ async fn handle_report_done(
     }
 
     Ok(
-        json!({ "ok": true, "role": role, "queued": true, "taskId": if resolved_task_id.is_empty() { Value::Null } else { json!(resolved_task_id) }, "status": status, "attempt": attempt }),
+        super::messaging::with_history_warning(
+            json!({ "ok": true, "role": role, "queued": true, "taskId": if resolved_task_id.is_empty() { Value::Null } else { json!(resolved_task_id) }, "status": status, "attempt": attempt }),
+            history_warning,
+        ),
     )
 }
 
@@ -666,18 +680,10 @@ async fn handle_get_progress(params: &Value, store: &SessionStore) -> Result<Val
     Ok(json!({ "role": role, "progressLog": log, "lastProgressAt": last }))
 }
 
-async fn resolve_caller_role(caller_session: &str, store: &SessionStore) -> String {
-    if caller_session.is_empty() {
-        return String::new();
-    }
-    match store.find(caller_session).await {
-        Some(r) => r.role.lock().await.clone(),
-        None => String::new(),
-    }
-}
-
 async fn idle_gated_write(
-    rec: &crate::ws_hub::session::TerminalRecord,
+    store: &SessionStore,
+    rec: &std::sync::Arc<crate::ws_hub::session::TerminalRecord>,
+    role: &str,
     text: &str,
 ) -> Result<(), String> {
     let start = now_ms();
@@ -694,13 +700,24 @@ async fn idle_gated_write(
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     *rec.last_input_at.lock().await = now_ms();
+    // Recheck after the idle gate, not only when the target is resolved.
+    // Keep role/index/live stable across the actual write (the test receipt
+    // is read directly from the PTY reader, not the hub pump).
+    let actual_role = rec.role.lock().await;
+    let index = store.by_role.lock().await;
+    let live = store.live.lock().await;
+    if actual_role.as_str() != role
+        || index.get(role).map(String::as_str) != Some(rec.session_id.as_str())
+        || !live.get(&rec.session_id).is_some_and(|current| std::sync::Arc::ptr_eq(current, rec)) {
+        return Err("recipient binding changed before PTY write".into());
+    }
     if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() {
         return rec.pty.write_test_message(text).await.map_err(|e| e.to_string());
     }
     let paste = format!("{PASTE_BEGIN}{text}{PASTE_END}");
     rec.pty.write(&paste).await.map_err(|e| e.to_string())?;
     tokio::time::sleep(Duration::from_millis(150)).await;
-    let _ = rec.pty.write("\r").await;
+    rec.pty.write("\r").await.map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -727,18 +744,6 @@ async fn latest_dispatch_task(from_role: &str, to_role: &str, store: &SessionSto
         }
     }
     task_id
-}
-
-async fn dispatcher_for_task(store: &SessionStore, task_id: &str) -> Option<String> {
-    if task_id.is_empty() {
-        return None;
-    }
-    store
-        .dispatch_map
-        .lock()
-        .await
-        .get(task_id)
-        .map(|entry| entry.dispatcher_role.clone())
 }
 
 async fn update_plan_step(store: &SessionStore, plan_id: &str, step_id: &str, patch: Value) {
@@ -856,43 +861,6 @@ fn rollup_plan(plan: &mut Value) {
         plan["status"] = json!(if any_failed { "failed" } else { "completed" });
         plan["completedAt"] = json!(now_ms());
     }
-}
-
-fn append_message_log(msg: &Value) {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let date = days_to_date_key((secs / 86400) as i64);
-    let Some(home) = dirs::home_dir() else { return };
-    let dir = home.join(".crew-deck/messages");
-    let _ = std::fs::create_dir_all(&dir);
-    let path = dir.join(format!("{date}.jsonl"));
-    let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-    else {
-        return;
-    };
-    let Ok(line) = serde_json::to_string(msg) else {
-        return;
-    };
-    let _ = std::io::Write::write_all(&mut file, format!("{line}\n").as_bytes());
-}
-
-fn days_to_date_key(days: i64) -> String {
-    let z = days + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    let y = if m <= 2 { y + 1 } else { y };
-    format!("{y:04}-{m:02}-{d:02}")
 }
 
 fn rand_suffix() -> u32 {

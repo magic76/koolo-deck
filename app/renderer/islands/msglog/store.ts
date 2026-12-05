@@ -35,14 +35,8 @@ export interface AgentMessage {
   // Set only on kind='report' — mirrors worker self-reported status so
   // the row can highlight failed reports without re-parsing content.
   status?: 'done' | 'failed';
+  taskId?: string | null;
 }
-
-// Type chip filter — Set of enabled kinds. Default = show everything
-// (empty Set sentinel that matchesFilter treats as "no filter applied").
-// Persisted across sessions so user's preference sticks.
-export type MsgKind = 'message' | 'handoff' | 'report';
-const KIND_DEFAULTS: MsgKind[] = ['message', 'handoff', 'report'];
-export const kindFilter = persisted<MsgKind[]>('msglog.kindFilter', KIND_DEFAULTS);
 
 export type MsgType = 'reply' | 'handoff' | 'broadcast';
 export type TypeFilter = 'all' | MsgType;
@@ -50,7 +44,7 @@ export const typeFilter = persisted<TypeFilter>('msglog.typeFilter', 'all');
 
 export function classifyType(m: AgentMessage): MsgType {
   if (m.to === '*') return 'broadcast';
-  if (m.kind === 'handoff') return 'handoff';
+  if (m.kind === 'handoff' || m.kind === 'report') return 'handoff';
   const c = (m.rawContent || m.content || '').toLowerCase();
   if (c.startsWith('handoff:') || c.includes('nextsteps')) return 'handoff';
   return 'reply';
@@ -125,6 +119,7 @@ export const hideAcks = persisted<boolean>('msglog.hideAcks', true);
 
 function isAckNoise(m: AgentMessage): boolean {
   const clean = (m.content || '').trim();
+  if (m.kind === 'handoff' || m.kind === 'report') return false;
   if (m.replyTo != null && clean.length <= 20) return true;
   return false;
 }
@@ -139,18 +134,10 @@ function matchesFilter(
   team: string,
   tokens: string[],
   roles: RoleConfigLite[],
-  kinds: MsgKind[],
   type: TypeFilter,
 ): boolean {
   if (hide && isAckNoise(m)) return false;
   if (type !== 'all' && classifyType(m) !== type) return false;
-  // Kind chip filter — empty array means "no kinds selected" so nothing
-  // matches; full default array contains all kinds. Treat undefined kind
-  // as 'message' for backward compat with pre-feature log entries.
-  if (kinds.length < KIND_DEFAULTS.length) {
-    const k = (m.kind || 'message') as MsgKind;
-    if (!kinds.includes(k)) return false;
-  }
   if (team) {
     if (team.startsWith('team:')) {
       const id = team.slice(5);
@@ -172,8 +159,8 @@ function matchesFilter(
 // Derived visible list — recomputes when any filter dim or the buffer
 // changes. Components subscribe via `$visible`.
 export const visible = derived(
-  [messages, hideAcks, teamFilter, participantFilter, roleCache, kindFilter, typeFilter],
-  ([$m, $h, $t, $p, $r, $k, $tf]) => $m.filter((x) => matchesFilter(x, $h, $t, $p, $r, $k, $tf)),
+  [messages, hideAcks, teamFilter, participantFilter, roleCache, typeFilter],
+  ([$m, $h, $t, $p, $r, $tf]) => $m.filter((x) => matchesFilter(x, $h, $t, $p, $r, $tf)),
 );
 
 // ---- Mutations --------------------------------------------------------
@@ -199,70 +186,12 @@ subscribeWs('agent_message', (msg) => {
   if (typeof m.id !== 'number' || isSeenAgentMessage(m.id)) return;
   pushMessage(m);
   incrementUnreadBadges(m.to, m.from);
-  // Agent replied — clear its thinking indicator if active.
-  if (m.from && m.from !== 'user') {
-    thinkingEntries.update((map) => {
-      if (map.has(m.from)) { map.delete(m.from); }
-      return map;
-    });
-  }
 });
 
-// --- Thinking indicators (transient "xxx is thinking…" entries) ---
-//
-// Pure frontend: set when user sends a message from the chat input,
-// cleared when agent_update shows the role's Stop hook fired (lastStopAt
-// updated) or when the role sends an agent_message back. No backend
-// involvement — progress is derived from local agent events.
-
-export interface ThinkingEntry {
-  role: string;
-  content: string;
-  timestamp: number;
-}
-
-export const thinkingEntries = writable<Map<string, ThinkingEntry>>(new Map());
-
-// Clear thinking on agent_update with lastStopAt (role finished its turn).
+// Browser verification loads the actual persisted history through the hub.
 subscribeWs('browser_test_history_result', (msg) => {
   if (Array.isArray(msg.messages)) mergeHistory(msg.messages as AgentMessage[]);
 });
-
-subscribeWs('agent_update', (msg: any) => {
-  const role = msg.role as string;
-  if (!role) return;
-  if (msg.lastStopAt != null) {
-    thinkingEntries.update((m) => {
-      if (m.has(role)) m.delete(role);
-      return m;
-    });
-  }
-});
-
-// Update thinking content with live tool calls from backend.
-subscribeWs('agent_thinking', (msg: any) => {
-  const role = msg.role as string;
-  if (!role) return;
-  thinkingEntries.update((m) => {
-    const existing = m.get(role);
-    if (existing) {
-      existing.content = msg.content || existing.content;
-      existing.timestamp = msg.timestamp || Date.now();
-    }
-    return m;
-  });
-});
-
-// Safety: clear after 120s even if no Stop fires (agent crashed, etc.)
-setInterval(() => {
-  const now = Date.now();
-  thinkingEntries.update((m) => {
-    for (const [role, entry] of m) {
-      if (now - entry.timestamp > 120_000) m.delete(role);
-    }
-    return m;
-  });
-}, 10_000);
 
 export function clearAll(): void {
   messages.set([]);
@@ -274,9 +203,14 @@ export function clearAll(): void {
 export function mergeHistory(hist: AgentMessage[]): void {
   if (!hist.length) return;
   messages.update((arr) => {
-    const seen = new Set(arr.map((m) => m.id));
+    const key = (m: AgentMessage) => `${m.id}:${m.timestamp}`;
+    const seen = new Set(arr.map(key));
     const prepend: AgentMessage[] = [];
-    for (const m of hist) if (!seen.has(m.id)) prepend.push(m);
+    for (const m of hist) {
+      if (seen.has(key(m))) continue;
+      seen.add(key(m));
+      prepend.push(m);
+    }
     const merged = [...prepend, ...arr];
     if (merged.length > MAX_IN_MEMORY) merged.splice(0, merged.length - MAX_IN_MEMORY);
     merged.sort((a, b) => a.timestamp - b.timestamp || a.id - b.id);
@@ -304,16 +238,4 @@ export function roleHue(role: string): number {
   let h = 0;
   for (let i = 0; i < role.length; i++) h = (h * 31 + role.charCodeAt(i)) >>> 0;
   return h % 360;
-}
-
-// Head-merge window — consecutive msgs with same (from, to) within 60s
-// collapse their header into the previous entry for tighter threads.
-const MERGE_WINDOW_MS = 60_000;
-export function canMergeHead(prev: AgentMessage | null, curr: AgentMessage): boolean {
-  if (!prev) return false;
-  if (prev.from !== curr.from) return false;
-  if (prev.to !== curr.to) return false;
-  if (curr.timestamp - prev.timestamp > MERGE_WINDOW_MS) return false;
-  if (curr.priority !== prev.priority) return false;
-  return true;
 }
