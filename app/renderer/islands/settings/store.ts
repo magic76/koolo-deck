@@ -109,6 +109,7 @@ export const activePane = writable<SettingsPane>('general');
 
 export interface TelegramConfig {
   enabled: boolean;
+  receiveCommands?: boolean;
   botToken: string;
   chatId: string;
   hasToken: boolean;
@@ -191,7 +192,7 @@ export interface SettingsApi {
 
   // Telegram
   telegramGet?(): Promise<TelegramConfig>;
-  telegramSet?(cfg: { enabled: boolean; botToken: string; chatId: string }): Promise<{ ok: boolean }>;
+  telegramSet?(cfg: { enabled: boolean; receiveCommands: boolean; botToken: string; chatId: string }): Promise<{ ok: boolean; error?: string }>;
   telegramTest?(args?: { botToken?: string; chatId?: string }): Promise<{ ok: boolean; error?: string }>;
   telegramDiscoverChatId?(args?: { botToken?: string }): Promise<{ ok: boolean; error?: string; chatId?: string; firstName?: string; username?: string }>;
 

@@ -12,6 +12,7 @@
   const available = !!api?.telegramGet;
 
   let enabled = $state(false);
+  let receiveCommands = $state(false);
   let botToken = $state('');
   let chatId = $state('');
   let hasToken = $state(false);
@@ -31,6 +32,7 @@
     if (!api?.telegramGet) return;
     const r = await api.telegramGet();
     enabled = !!r.enabled;
+    receiveCommands = !!r.receiveCommands;
     botToken = r.botToken;
     hasToken = !!r.hasToken;
     chatId = r.chatId || '';
@@ -40,9 +42,9 @@
 
   async function save(): Promise<void> {
     if (!api?.telegramSet) return;
-    const r = await api.telegramSet({ enabled, botToken, chatId });
+    const r = await api.telegramSet({ enabled, receiveCommands: enabled && receiveCommands, botToken, chatId });
     if (r.ok) { flash('Saved.'); await load(); }
-    else flash('Save failed', true);
+    else flash(r.error || 'Save failed', true);
   }
 
   async function test(): Promise<void> {
@@ -100,6 +102,14 @@
         <button id="btn-tg-discover" type="button" title={s.pane.telegram.autoDetectBtnTitle} onclick={discover}>{s.pane.telegram.autoDetectBtn}</button>
       </div>
       <div class="settings-hint">{@html s.pane.telegram.chatIdHint}</div>
+    </div>
+
+    <div class="settings-row" style="margin-top:8px">
+      <label class="switch">
+        <input type="checkbox" bind:checked={receiveCommands} disabled={!enabled} />
+        <span>{s.pane.telegram.remoteLabel}</span>
+      </label>
+      <div class="settings-hint">{s.pane.telegram.remoteHint}</div>
     </div>
 
     <div style="display:flex;gap:6px;align-items:center;margin-top:10px;flex-wrap:wrap">

@@ -15,6 +15,7 @@ mod pty;
 mod session;
 mod spawn_registry;
 mod stuck_detector;
+mod telegram;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -108,9 +109,14 @@ pub async fn run(addr: SocketAddr) -> anyhow::Result<()> {
     if std::env::var_os("CREW_DECK_BROWSER_TEST").is_none() {
         tokio::spawn(hook::start_hook_receiver(store.clone()));
     }
+
     tokio::spawn(stuck_detector_loop(store.clone()));
     tokio::spawn(spawn_registry_gc_loop());
     tokio::spawn(observer_broadcast_loop(store.clone()));
+    // Never poll a real bot from the standalone smoke/test hub.
+    if addr.port() == 18316 && std::env::var_os("CREW_DECK_BROWSER_TEST").is_none() {
+        tokio::spawn(telegram::run(store.clone()));
+    }
     loop {
         let (stream, peer) = listener.accept().await?;
         let store = store.clone();
