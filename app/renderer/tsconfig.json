@@ -11,5 +11,5 @@
     "types": ["chrome", "svelte"]
   },
   "include": ["**/*.ts"],
-  "exclude": ["vite.config.ts", "node_modules", "dist"]
+  "exclude": ["vite.config.ts", "browser-test/vite-plugin.ts", "node_modules", "dist"]
 }

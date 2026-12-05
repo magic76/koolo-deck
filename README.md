@@ -72,6 +72,10 @@ In Settings → Notifications → Telegram, configure the existing bot token and
 
 Only the configured private chat's matching sender ID is accepted. Commands queued before enabling or restarting are intentionally skipped. Plain-text replies are not routed; use /send. Turn off remote commands and save before changing bot configuration or using auto-detect. Foreground-process detection is conservative and best-effort; unrecognized launchers are rejected. Verify with a dedicated bot before relying on remote control.
 
+## Browser verification (local development only)
+
+Run `bash scripts/browser-test.sh` on a development Mac after installing dependencies. Open **http://127.0.0.1:5174/sidepanel.html** in a fresh browser context (e.g. Playwright). This uses the real Svelte renderer, Rust hub on 18318, PTY and coordination protocol; browser settings are backed by a temporary test state file. The native Tauri IPC is intentionally unavailable, so native dialogs, screen capture, filesystem tools and Telegram are not validated here. The shell starts in the temporary HOME, without inherited API tokens or login-shell startup. No desktop hook listener is started. Press Ctrl+C to stop both services and discard test state. This is data isolation, not an OS security sandbox; run trusted tests only, on loopback or a disposable development machine. Do not expose either port publicly. Real CLI authentication and macOS-native acceptance still require separate testing.
+
 ## Usage highlights
 
 **Sidebar** groups terminals into Team / Ephemeral / Shells. Each agent
