@@ -491,7 +491,8 @@ async fn resolve_targets(
     let mut targets = Vec::new();
     for rec in &records {
         let role = rec.role.lock().await.clone();
-        if role.is_empty() || role == from_role {
+        if role.is_empty() || role == from_role
+            || !store.find_by_role(&role).await.is_some_and(|current| Arc::ptr_eq(&current, rec)) {
             continue;
         }
         if to == "*" {

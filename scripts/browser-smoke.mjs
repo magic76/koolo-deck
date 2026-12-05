@@ -1,6 +1,8 @@
 // No mock transport. Uses actual Vite, xterm, real PTYs, Rust hub and MCP proxy.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
@@ -11,10 +13,25 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.DECK_PLAYWRIGHT_MODULE || 'playwright');
 const url = 'http://127.0.0.1:5174/sidepanel.html';
 const bindTimeoutMs = 4000;
+const seenSessionIds = new Set();
+async function portsFree() {
+  for (const port of [5174, 18318]) {
+    const free = await new Promise(resolve => {
+      const server = createServer();
+      server.once('error', () => resolve(false));
+      server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
+    });
+    if (!free) return false;
+  }
+  return true;
+}
 async function runRound(round, reuseBuild) {
+assert.ok(await portsFree(), 'previous service still listening; refusing to use stale endpoints');
+const roundId = randomUUID();
+console.log('Round identity ' + roundId);
 const service = spawn('bash', ['scripts/browser-test.sh', ...(reuseBuild ? ['--reuse-build'] : [])], {
   cwd: root, stdio: 'inherit', detached: true,
-  env: {...process.env, CREW_DECK_ROLE_BIND_TIMEOUT_MS: String(bindTimeoutMs)},
+  env: {...process.env, CREW_DECK_ROLE_BIND_TIMEOUT_MS: String(bindTimeoutMs), CREW_DECK_BROWSER_TEST_ROUND_ID: roundId},
 });
 let exited = false;
 service.on('exit', () => { exited = true; });
@@ -24,8 +41,8 @@ async function until(check, label, ms = 60000) {
   const deadline = Date.now() + ms;
   let lastError;
   while (Date.now() < deadline) {
-    try { if (await check()) return; } catch (e) { lastError = e; }
     if (exited) throw new Error('browser-test.sh exited');
+    try { if (await check() && !exited) return; } catch (e) { lastError = e; }
     await sleep(250);
   }
   throw new Error('Timed out: ' + label + (lastError ? ': ' + lastError : ''));
@@ -36,7 +53,9 @@ const mcp = (tool, args, expectation) => 'node ' + shellQuote(script) + ' ' + sh
 try {
   await until(async () => {
     const r = await fetch(url, { signal: AbortSignal.timeout(3000) });
-    return r.ok && (await r.text()).includes('browser-test/bootstrap.ts');
+    if (!r.ok || !(await r.text()).includes('browser-test/bootstrap.ts')) return false;
+    const state = await fetch('http://127.0.0.1:5174/__deck_test/state', {cache:'no-store',signal:AbortSignal.timeout(3000)});
+    return state.ok && (await state.json())._deckSmokeRound === roundId;
   }, 'Vite ready', 20 * 60 * 1000);
   browser = await chromium.launch({ headless: true });
   page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -52,7 +71,8 @@ try {
       if (typeof message === 'string') {
         try {
           const value = JSON.parse(message);
-          if (value.type === 'set_terminal_role' && ['testa','testb'].includes(value.role) && !releasedBindings.has(value.role)) {
+          if (value.type === 'set_terminal_role' && ['testa','testb'].includes(value.role)
+              && !String(value.sessionId).startsWith('smoke-stale-') && !releasedBindings.has(value.role)) {
             heldBindings.set(value.role, { server, message });
             return;
           }
@@ -63,6 +83,52 @@ try {
   });
   await page.goto(url);
   await page.locator('#msglog-panel-inline').waitFor({ state: 'attached', timeout: 30000 });
+  // Probe the actual hub, not just Vite. Every round must have a
+  // different identity and start without any routable role or reservation.
+  const hubIdentity = () => page.evaluate(() => new Promise((resolve, reject) => {
+    const ws = new WebSocket('ws://127.0.0.1:18318');
+    const timeout = setTimeout(() => { ws.close(); reject(new Error('hub identity timeout')); }, 3000);
+    ws.onopen = () => ws.send(JSON.stringify({type:'browser_test_identity'}));
+    ws.onmessage = event => {
+      let data;
+      try { data = JSON.parse(event.data); } catch { return; }
+      if (data.type !== 'browser_test_identity') return;
+      clearTimeout(timeout); ws.close(); resolve(data);
+    };
+    ws.onerror = () => { clearTimeout(timeout); reject(new Error('hub identity socket failed')); };
+  }));
+  const fresh = await hubIdentity();
+  assert.equal(fresh.roundId, roundId, 'Vite and hub must belong to the same fresh round');
+  assert.deepEqual(fresh.reservations, {}, 'no previous round bindings');
+  assert.deepEqual(fresh.bound, {}, 'no previous round live roles');
+  // Create real old PTYs, not fake index entries. First disconnect one
+  // and check orphan removal, then keep a second connected as a displaced
+  // session while the real renderer starts the new recipient.
+  async function oldRecipient(suffix) {
+    const sid = 'smoke-stale-' + roundId + '-' + suffix;
+    await page.evaluate(async sid => {
+      const socket = new WebSocket('ws://127.0.0.1:18318');
+      const entry = {socket, output:''};
+      (window.__smokeOldRecipients ||= {})[sid] = entry;
+      socket.onmessage = event => { entry.output += String(event.data); };
+      await new Promise((resolve,reject) => {
+        socket.onopen = resolve;
+        socket.onerror = reject;
+      });
+      socket.send(JSON.stringify({type:'terminal_init',sessionId:sid,intendedRole:'testb',cols:120,rows:24,cwd:'~'}));
+      socket.send(JSON.stringify({type:'set_terminal_role',sessionId:sid,role:'testb'}));
+    }, sid);
+    await until(async () => (await hubIdentity()).bound.testb === sid, 'old real recipient bound');
+    return sid;
+  }
+  const orphanId = await oldRecipient('orphan');
+  await page.evaluate(sid => window.__smokeOldRecipients[sid].socket.close(), orphanId);
+  await until(async () => {
+    const state = await hubIdentity();
+    return !state.reservations.testb && !state.bound.testb && !state.liveSessions.includes(orphanId);
+  }, 'disconnected PTY removed from live role routing');
+  const displacedId = await oldRecipient('connected');
+
   // Use the same role settings and spawn functions used by the GUI;
   // this isolates the smoke from cosmetic form changes, not the backend.
   await page.evaluate(async () => {
@@ -147,6 +213,24 @@ try {
     const { terminals } = await import('/terminal.ts');
     return [...terminals.values()].find(t => t.role === 'testb').sessionId;
   });
+  const senderSessionId = await page.evaluate(async () => {
+    const { terminals } = await import('/terminal.ts');
+    return [...terminals.values()].find(t => t.role === 'testa').sessionId;
+  });
+  for (const sid of [senderSessionId, targetSessionId]) {
+    assert.ok(!seenSessionIds.has(sid), 'session ID reused across smoke rounds: ' + sid);
+    seenSessionIds.add(sid);
+  }
+  assert.equal(heldBindings.get('testb') && JSON.parse(heldBindings.get('testb').message).sessionId, targetSessionId);
+  await until(async () => {
+    const state = await hubIdentity();
+    return state.reservations.testb === targetSessionId && !state.bound.testb;
+  }, 'new recipient reserved but not yet bound');
+  // A late config frame from the displaced connected terminal must not
+  // override the new session's reservation.
+  await page.evaluate(sid => window.__smokeOldRecipients[sid].socket.send(JSON.stringify({
+    type:'set_terminal_role',sessionId:sid,role:'testb',
+  })), displacedId);
   const dualWait = {label:'DUAL_WAIT',targetSessionId,minMs:4000};
   await write('testa', mcp('handoff', {to:'testb',summary:'HANDOFF_FROM_A',context:'Linux smoke'}, dualWait));
   await until(async () => (await screen('testa')).includes('DECK_MCP_STARTED_DUAL_WAIT'), 'MCP request started');
@@ -155,11 +239,22 @@ try {
   assert.ok(!(await screen('testb')).includes('HANDOFF_FROM_A'), 'unbound sender cannot deliver');
   releaseBinding('testa');
   await sleep(2300);
-  assert.ok(!(await screen('testa')).includes('DECK_EXPECT_FAIL_DUAL_WAIT'));
+  const waitingOutput = await screen('testa');
+  assert.ok(!waitingOutput.includes('DECK_EXPECT_FAIL_DUAL_WAIT') && !waitingOutput.includes('DECK_EXPECT_PASS_DUAL_WAIT'), 'handoff must still be waiting for recipient binding');
   assert.ok(!(await screen('testb')).includes('HANDOFF_FROM_A'), 'unbound recipient cannot receive');
+  const pending = await hubIdentity();
+  assert.equal(pending.reservations.testb, targetSessionId);
+  assert.equal(pending.bound.testb, undefined);
+  assert.ok(!(await page.evaluate(sid => window.__smokeOldRecipients[sid].output, displacedId)).includes('HANDOFF_FROM_A'), 'old session must not receive handoff');
   releaseBinding('testb');
   await until(async () => (await screen('testa')).includes('DECK_EXPECT_PASS_DUAL_WAIT') && (await screen('testb')).includes('HANDOFF_FROM_A'), 'A MCP handoff delivered to B');
   assert.equal((await screen('testb')).split('HANDOFF_FROM_A').length - 1, 1, 'one actual PTY delivery');
+  assert.ok(!(await page.evaluate(sid => window.__smokeOldRecipients[sid].output, displacedId)).includes('HANDOFF_FROM_A'), 'displaced PTY never receives handoff');
+  await page.evaluate(sid => window.__smokeOldRecipients[sid].socket.close(), displacedId);
+  await until(async () => {
+    const state = await hubIdentity();
+    return !state.liveSessions.includes(displacedId) && state.bound.testb === targetSessionId;
+  }, 'stale disconnect cannot remove new recipient binding');
   const firstHandoff = page.locator('#msglog-list .msglog-entry[data-msg-kind="handoff"]');
   await firstHandoff.waitFor({state:'visible'});
   const taskId = await firstHandoff.getAttribute('data-task-id');
@@ -297,10 +392,17 @@ try {
 } finally {
   await browser?.close();
   // Kill the entire local test process group so no PTYs or dev servers leak.
-  if (!exited) {
-    try { process.kill(-service.pid, 'SIGTERM'); } catch {}
-    await until(() => exited, 'test service exit', 10000).catch(() => { try { process.kill(-service.pid, 'SIGKILL'); } catch {} });
+  // Even if the leader already exited, descendants may still exist.
+  // Signal only our own detached process group, never a process found by port.
+  try { process.kill(-service.pid, 'SIGTERM'); } catch {}
+  const deadline = Date.now() + 10000;
+  while ((!exited || !(await portsFree())) && Date.now() < deadline) await sleep(100);
+  if (!exited || !(await portsFree())) {
+    try { process.kill(-service.pid, 'SIGKILL'); } catch {}
+    const killDeadline = Date.now() + 5000;
+    while ((!exited || !(await portsFree())) && Date.now() < killDeadline) await sleep(100);
   }
+  assert.ok(exited && await portsFree(), 'test process group/ports did not shut down; refusing next round');
 }
 }
 

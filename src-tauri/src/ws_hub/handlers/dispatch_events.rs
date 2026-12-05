@@ -227,6 +227,21 @@ pub async fn handle_dispatch_event(
             }
         }
         "hot_reload" => {}
+        "browser_test_identity" if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() => {
+            let reservations = store.by_role.lock().await.clone();
+            let live_sessions: Vec<String> = store.live.lock().await.keys().cloned().collect();
+            let mut bound = serde_json::Map::new();
+            for role in reservations.keys() {
+                if let Some(rec) = store.find_by_role(role).await {
+                    bound.insert(role.clone(), json!(rec.session_id));
+                }
+            }
+            send_json(ws_sink, json!({
+                "type":"browser_test_identity",
+                "roundId":std::env::var("CREW_DECK_BROWSER_TEST_ROUND_ID").unwrap_or_default(),
+                "reservations":reservations, "bound":bound, "liveSessions":live_sessions
+            })).await;
+        }
         "browser_test_history" if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() => {
             let result = crate::commands_fs::msglog_load_history(None);
             let response = match result {
@@ -391,17 +406,17 @@ pub async fn handle_dispatch_event(
             if let (Some(rec), Some(role)) =
                 (rec_arc, parsed.get("role").and_then(|v| v.as_str()))
             {
-                *rec.role.lock().await = role.to_string();
+                if parsed.get("sessionId").and_then(Value::as_str) != Some(rec.session_id.as_str())
+                    || !store.bind_role(rec, role, parsed.get("explicitAssignment").and_then(Value::as_bool) == Some(true)).await {
+                    eprintln!("[ws_hub] ignored stale role binding role={role} session={}", rec.session_id);
+                    return DispatchAction::Continue;
+                }
                 let start_command =
                     crate::ws_hub::start_command_from_config(parsed.get("config"))
                         .or_else(|| crate::ws_hub::start_command_for_role(role))
                         .unwrap_or_default();
                 *rec.start_command.lock().await = start_command;
-                let mut by_role = store.by_role.lock().await;
-                by_role.retain(|_, sid| sid != &rec.session_id);
-                if !role.is_empty() { by_role.insert(role.to_string(), rec.session_id.clone()); }
-                drop(by_role);
-                crate::ws_hub::emit_to_renderers(
+                 crate::ws_hub::emit_to_renderers(
                     store,
                     "agent_update",
                     json!({

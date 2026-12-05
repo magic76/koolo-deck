@@ -424,6 +424,12 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                             .map(String::from);
                     }
                     "terminal_init" => {
+                        // Init and teardown must be ordered across sockets.
+                        let lifecycle = store.terminal_lifecycle.lock().await;
+                        if rec_arc.is_some() {
+                            send_json(&ws_sink, json!({"type":"terminal_init_error","error":"terminal already initialized"})).await;
+                            continue;
+                        }
                         store.sweep_expired().await;
                         let sid = parsed
                             .get("sessionId")
@@ -439,6 +445,14 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                                         .as_millis()
                                 )
                             });
+                        let intended_role = parsed.get("intendedRole").and_then(Value::as_str).unwrap_or("");
+                        if store.find(&sid).await.is_some() {
+                            // The original socket has not finished teardown yet.
+                            // Reconnect normally; never spawn a second PTY with
+                            // the same session ID or overwrite the live record.
+                            eprintln!("[ws_hub] session {sid} still connected; refusing duplicate init");
+                            break;
+                        }
                         let cols = parsed.get("cols").and_then(|v| v.as_u64()).unwrap_or(80) as u16;
                         let rows = parsed.get("rows").and_then(|v| v.as_u64()).unwrap_or(24) as u16;
                         let cwd = parsed
@@ -454,87 +468,45 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                             cwd.clone()
                         };
 
-                        let existing_rec = store.find(&sid).await;
-                        let (adopted_role, adopted_start_command) = if let Some(existing) =
-                            &existing_rec
-                        {
-                            let role = existing.role.lock().await.clone();
-                            let start_command = existing.start_command.lock().await.clone();
-                            let start_command = if start_command.is_empty() && !role.is_empty() {
-                                start_command_for_role(&role).unwrap_or_default()
-                            } else {
-                                start_command
-                            };
-                            (role, start_command)
-                        } else {
-                            (String::new(), String::new())
-                        };
-
                         if let Some(orphan) = store.adopt(&sid).await {
-                            // Install this connection's sink into the orphan's
-                            // ws_sink arc — the already-running pump forwards
-                            // to it from now on. Transfer registration and
-                            // local replies as well; the old connection sink
-                            // is empty and cannot receive broadcasts or ACKs.
-                            let adopted_sink = orphan.ws_sink.clone();
-                            *adopted_sink.lock().await = ws_sink.lock().await.take();
+                            // Reuse the actual PTY and record, not its stale
+                            // role binding. The renderer must bind again.
+                            let rec = orphan.record;
+                            let adopted_sink = rec.ws_sink.clone();
+                            let new_sink = ws_sink.lock().await.take();
                             store.unregister_broadcast_sink(&ws_sink).await;
                             store.register_broadcast_sink(adopted_sink.clone()).await;
                             ws_sink = adopted_sink.clone();
-                            send_raw(&adopted_sink, TERM_RESET.to_string()).await;
-                            let buf_snapshot = orphan.recent_output.lock().await.clone();
-                            for chunk in &buf_snapshot {
-                                send_raw(&adopted_sink, chunk.clone()).await;
-                            }
-                            let rec = Arc::new(TerminalRecord {
-                                session_id: sid.clone(),
-                                pty: orphan.pty.clone(),
-                                role: Mutex::new(adopted_role),
-                                cwd: Mutex::new(record_cwd.clone()),
-                                ws_sink: adopted_sink.clone(),
-                                output_buffer: Mutex::new(buf_snapshot),
-                                output_start_chunk: Mutex::new(0),
-                                output_buffer_bytes: Mutex::new(0),
-                                killed_by_user: Mutex::new(false),
-                                _pump: Mutex::new(None),
-                                progress_log: Mutex::new(Vec::new()),
-                                last_progress_at: Mutex::new(0),
-                                current_task_id: Mutex::new(String::new()),
-                                dispatch_status: Mutex::new("idle".into()),
-                                task_attempt: Mutex::new(0),
-                                last_task: Mutex::new(String::new()),
-                                last_user_prompt: Mutex::new(String::new()),
-                                current_tool: Mutex::new(String::new()),
-                                tool_input: Mutex::new(serde_json::Value::Null),
-                                last_stop_at: Mutex::new(0),
-                                last_assistant_message: Mutex::new(String::new()),
-                                last_input_at: Mutex::new(0),
-                                last_activity_at: Mutex::new(0),
-                                last_activity_broadcast: Mutex::new(0),
-                                context_percent: Mutex::new(0),
-                                context_scan_carry: Mutex::new(String::new()),
-                                has_crew_statusline: Mutex::new(false),
-                                claude_transcript_path: Mutex::new(None),
-                                transcript_size_bytes: Mutex::new(0),
-                                codex_session_id: Mutex::new(None),
-                                open_code_session_id: Mutex::new(None),
-                                start_command: Mutex::new(adopted_start_command),
-                                launch_command: Mutex::new(String::new()),
-                                persona_loaded: Mutex::new(false),
-                            });
+                            *rec.cwd.lock().await = record_cwd.clone();
+                            let _ = rec.pty.resize(cols, rows);
+                            store.register(rec.clone(), intended_role, true).await;
+                            pty_arc = Some(rec.pty.clone());
+                            rec_arc = Some(rec.clone());
+                            // Replay current buffered output while attaching the
+                            // new sink. The pump uses this same sink arc.
                             {
-                                let mut bytes = rec.output_buffer_bytes.lock().await;
-                                *bytes =
-                                    rec.output_buffer.lock().await.iter().map(|s| s.len()).sum();
+                                use futures_util::SinkExt;
+                                let mut guard = adopted_sink.lock().await;
+                                *guard = new_sink;
+                                if let Some(sink) = guard.as_mut() {
+                                    let _ = sink.send(Message::Text(TERM_RESET.to_string())).await;
+                                    let snapshot = rec.output_buffer.lock().await.clone();
+                                    for chunk in snapshot {
+                                        let _ = sink.send(Message::Text(chunk)).await;
+                                    }
+                                }
                             }
-                            let _ = orphan.pty.resize(cols, rows);
-                            store.register(rec.clone()).await;
-                            pty_arc = Some(orphan.pty.clone());
-                            rec_arc = Some(rec);
+                            drop(lifecycle);
                             send_json(&adopted_sink, json!({ "type": "shell_adopted" })).await;
                         } else {
                             // Fresh spawn: reader thread → channel → pump task.
-                            let (pty, rx) = Pty::spawn(cols, rows, &cwd, &sid)?;
+                            let (pty, rx) = match Pty::spawn(cols, rows, &cwd, &sid) {
+                                Ok(pair) => pair,
+                                Err(error) => {
+                                    eprintln!("[ws_hub] failed to spawn session {sid}: {error}");
+                                    break;
+                                }
+                            };
                             let pty_handle = Arc::new(pty);
                             let rec = Arc::new(TerminalRecord {
                                 session_id: sid.clone(),
@@ -572,11 +544,12 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                                 launch_command: Mutex::new(String::new()),
                                 persona_loaded: Mutex::new(false),
                             });
+                            store.register(rec.clone(), intended_role, false).await;
                             let pump = spawn_pump(rx, sid.clone(), ws_sink.clone(), store.clone());
                             *rec._pump.lock().await = Some(pump);
-                            store.register(rec.clone()).await;
                             pty_arc = Some(pty_handle);
                             rec_arc = Some(rec);
+                            drop(lifecycle);
                             // Defer shell_spawned until the freshly-spawned zsh
                             // has finished init (~650ms cold start, longer with
                             // oh-my-zsh plugins). The renderer's launch path
@@ -708,6 +681,7 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
     // Finish unregistering the old connection before publishing an orphan.
     // Otherwise a reconnect could adopt and re-register its sink while the
     // disconnecting connection is still about to unregister the same Arc.
+    let _lifecycle = store.terminal_lifecycle.lock().await;
     store.unregister_broadcast_sink(&ws_sink).await;
     store.unregister_companion(&ws_sink).await;
     store.unregister_observer(&ws_sink).await;
@@ -719,7 +693,7 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
             store
                 .fail_pending_markers(&rec.session_id, "TERMINAL_CLOSED")
                 .await;
-            store.unregister(&rec.session_id).await;
+            store.unregister(&rec).await;
         }
     }
 

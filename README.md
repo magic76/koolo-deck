@@ -90,6 +90,8 @@ tag-based grouping. Teams drive sidebar headers and role grouping.
 
 **Agent roles** — configured in Settings → Agent Roles. Each role has a
 cwd, system context, startup command, and optional tags/leader flag.
+The Create Role form requires a non-empty working directory beginning with
+`/` (absolute path) or `~` (home-relative path); bare relative paths are rejected.
 Drop a manager onto one terminal and have it orchestrate workers.
 
 **Dynamic workers** — `spawn_adhoc_worker({ roleName, cwd })` from a
@@ -143,7 +145,7 @@ Auto-registered with Claude Code and Codex as `crew`. Grouped by family:
 | `read_thread(from, to, …)` | Replay a conversation |
 | `search_messages(query)` | Full-text search the message log |
 | `check_inbox(role)` | Drain queued messages |
-| `report_done(role)` | Signal task completion |
+| `report_done(role)` | Signal task completion; the caller must match the role, and a known taskId must belong to that worker (unknown or worker-mismatched IDs are rejected before inbox/history writes) |
 
 ### Memory
 | Tool | Purpose |
@@ -223,4 +225,4 @@ Office, Desktop Pet, Dynamic Island and Deck-specific permission approval are re
 
 No hosted updater, usage telemetry or remote configuration sharing is bundled. Build with `./pack.sh` on Apple Silicon macOS and manually install the resulting app. Workspace settings can still be exported and imported locally in Settings.
 
-Browser regression: `node scripts/browser-smoke.mjs` runs ten fresh isolated rounds by default (set `DECK_SMOKE_ROUNDS=1` for a quick local run). The first round builds dependencies and binaries, subsequent rounds reuse that build but recreate HOME, hub and browser context. Each round delays the first sender binding, exercises real MCP handoff/report, checks the Handoff filter and history after reload, and repeats dispatch after WebSocket adoption. Any failed round fails the run; no retries.
+Browser regression: `node scripts/browser-smoke.mjs` runs ten fresh isolated rounds by default (set `DECK_SMOKE_ROUNDS=1` for a quick local run). CI requires `DECK_SMOKE_ROUNDS=10 DECK_SMOKE_BATCHES=2` (two consecutive complete sets). The first round builds dependencies and binaries, subsequent rounds reuse that build but recreate HOME, hub and browser context. Each round verifies a unique matching hub/Vite identity, empty role reservations, and fresh session IDs; it fails if the previous services have not shut down. It exercises a disconnected orphan and a displaced but still-connected recipient, independently delays sender and recipient bindings, checks real PTY delivery, Handoff filtering and history after reload, and repeats dispatch after WebSocket adoption. A replacement session reserves its role before binding; disconnected shells can be adopted during the grace period but cannot receive role dispatches. Any failed round fails the run; no retries.

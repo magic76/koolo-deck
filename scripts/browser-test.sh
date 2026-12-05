@@ -39,9 +39,12 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 mkdir -p "$TEST_HOME/.crew-deck" "$TEST_HOME/tmp"
 STATE="$TEST_HOME/.crew-deck/state.json"
-printf '%s\n' '{"welcomeDismissed":true,"helperBootstrapped":true,"agentRoles":[],"terminalCmd":"/bin/sh","startCmd":"/bin/sh"}' > "$STATE"
+ROUND_ID="${CREW_DECK_BROWSER_TEST_ROUND_ID:-manual-$$}"
+[[ "$ROUND_ID" =~ ^[a-zA-Z0-9-]+$ ]] || { echo "Invalid browser-test round ID" >&2; exit 1; }
+printf '{"welcomeDismissed":true,"helperBootstrapped":true,"agentRoles":[],"terminalCmd":"/bin/sh","startCmd":"/bin/sh","_deckSmokeRound":"%s"}\n' "$ROUND_ID" > "$STATE"
+echo "Browser test round identity: $ROUND_ID"
 # Strip inherited credentials; the test shell can use the built MCP proxy on PATH.
-env -i HOME="$TEST_HOME" TMPDIR="$TEST_HOME/tmp" PATH="$TARGET_DIR/debug:$PATH" SHELL=/bin/sh LANG=en_US.UTF-8 CREW_DECK_BROWSER_TEST=1 CREW_DECK_ROLE_BIND_TIMEOUT_MS="${CREW_DECK_ROLE_BIND_TIMEOUT_MS:-5000}" "$TARGET_DIR/debug/ws_hub_smoke" &
+env -i HOME="$TEST_HOME" TMPDIR="$TEST_HOME/tmp" PATH="$TARGET_DIR/debug:$PATH" SHELL=/bin/sh LANG=en_US.UTF-8 CREW_DECK_BROWSER_TEST=1 CREW_DECK_BROWSER_TEST_ROUND_ID="$ROUND_ID" CREW_DECK_ROLE_BIND_TIMEOUT_MS="${CREW_DECK_ROLE_BIND_TIMEOUT_MS:-5000}" "$TARGET_DIR/debug/ws_hub_smoke" &
 HUB_PID=$!
 # Wait for the real listener (and fail if the child dies).
 for i in {1..100}; do

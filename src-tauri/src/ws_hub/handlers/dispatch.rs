@@ -121,7 +121,7 @@ async fn handle_handoff(
     // A live binding also counts: renderer persistence can lag behind
     // role assignment, and ad-hoc roles may never be persisted.
     if crate::ws_hub::role_config(to_role).is_none()
-        && store.bound_live_role(to_role).await.is_none() {
+        && store.find_by_role(to_role).await.is_none() {
         return Err(format!("recipient role '{to_role}' is not configured"));
     }
     let from_role = store.wait_for_bound_role(caller_session).await?;
