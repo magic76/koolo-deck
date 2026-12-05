@@ -34,18 +34,18 @@
 
   <div class="settings-section pane-section">
     <h3>Getting Started — Environment Setup</h3>
-    <p class="help-desc">Before using Crew Deck, you need:</p>
+    <p class="help-desc">Before using Koolo Deck, you need:</p>
     <ol class="help-list">
-      <li><b>Crew Deck app running</b> — the app hosts a local WebSocket server on <code>:18316</code>. This is how agents talk to each other.</li>
-      <li><b>A CLI tool installed</b> — Claude Code (<code>claude</code>), Codex (<code>codex</code>), or OpenCode (<code>opencode</code>). Crew Deck spawns terminals and runs your CLI inside them.</li>
+      <li><b>Koolo Deck app running</b> — the app hosts a local WebSocket server on <code>:18316</code>. This is how agents talk to each other.</li>
+      <li><b>A CLI tool installed</b> — Claude Code (<code>claude</code>), Codex (<code>codex</code>), or OpenCode (<code>opencode</code>). Koolo Deck spawns terminals and runs your CLI inside them.</li>
       <li><b>Crew MCP configured for your CLI</b> — so your agent can use <code>send_message</code>, <code>spawn_worker</code>, <code>get_peers</code>, and other crew tools.</li>
       <li><b>At least one role created</b> — in Settings → Agent Roles, click "+ New Role". Give it a name, pick a working directory, and leave the rest as defaults.</li>
     </ol>
 
     <h4>Quick Setup for AI — paste this to your CLI</h4>
     <p class="help-desc">If your AI agent doesn't have crew MCP yet, paste this block into the terminal. It configures the MCP bridge automatically.</p>
-    <pre class="code-block"><code>Check if Crew Deck is running (port 18316 must be listening).
-If not, launch Crew Deck.app first.
+    <pre class="code-block"><code>Check if Koolo Deck is running (port 18316 must be listening).
+If not, launch Koolo Deck.app first.
 
 Then add this to your MCP config file:
   ~/.claude.json (Claude Code)
@@ -57,7 +57,7 @@ JSON config to add under "mcpServers":
 {@html JSON.stringify({
   "crew": {
     "type": "stdio",
-    "command": "/Applications/Crew Deck.app/Contents/MacOS/mcp_proxy",
+    "command": "/Applications/Koolo Deck.app/Contents/MacOS/mcp_proxy",
     "env": {
       "CREW_DECK_WS_URL": "ws://127.0.0.1:18316",
       "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -70,35 +70,35 @@ JSON config to add under "mcpServers":
   <div class="settings-section pane-section">
     <h3>MCP Configuration</h3>
 
-    <h4>1. Add Crew MCP to another CLI inside Crew Deck</h4>
-    <p class="help-desc">If you run a CLI (e.g. Codex, OpenCode) inside a Crew Deck terminal, it won't have the crew MCP tools by default. Add a <code>crew</code> MCP entry to the CLI's config:</p>
+    <h4>1. Add Crew MCP to another CLI inside Koolo Deck</h4>
+    <p class="help-desc">If you run a CLI (e.g. Codex, OpenCode) inside a Koolo Deck terminal, it won't have the crew MCP tools by default. Add a <code>crew</code> MCP entry to the CLI's config:</p>
     <pre class="code-block"><code>{@html JSON.stringify({
   "mcpServers": {
     "crew": {
       "type": "stdio",
-      "command": "/Applications/Crew Deck.app/Contents/MacOS/mcp_proxy",
+      "command": "/Applications/Koolo Deck.app/Contents/MacOS/mcp_proxy",
       "env": {
         "CREW_DECK_WS_URL": "ws://127.0.0.1:18316"
       }
     }
   }
 }, null, 2)}</code></pre>
-    <p class="help-desc">Add this to the CLI's MCP config file (e.g. <code>~/.claude.json</code> for Claude Code, <code>~/.codex/config.toml</code> for Codex). The <code>CREW_DECK_WS_URL</code> env points the bridge at the local ws_hub. Crew Deck injects this env automatically for terminals it spawns, but external CLIs need it explicitly.</p>
+    <p class="help-desc">Add this to the CLI's MCP config file (e.g. <code>~/.claude.json</code> for Claude Code, <code>~/.codex/config.toml</code> for Codex). The <code>CREW_DECK_WS_URL</code> env points the bridge at the local ws_hub. Koolo Deck injects this env automatically for terminals it spawns, but external CLIs need it explicitly.</p>
 
-    <h4>2. Add Crew MCP to a non-Crew Deck app (ChatGPT Desktop)</h4>
-    <p class="help-desc">For an app outside Crew Deck (e.g. ChatGPT Desktop) that needs to access Crew Deck agents:</p>
+    <h4>2. Add Crew MCP to a non-Koolo Deck app (ChatGPT Desktop)</h4>
+    <p class="help-desc">For an app outside Koolo Deck (e.g. ChatGPT Desktop) that needs to access Koolo Deck agents:</p>
     <pre class="code-block"><code>{@html JSON.stringify({
   "mcpServers": {
     "crew": {
       "type": "stdio",
-      "command": "/Applications/Crew Deck.app/Contents/MacOS/mcp_proxy_chatgpt",
+      "command": "/Applications/Koolo Deck.app/Contents/MacOS/mcp_proxy_chatgpt",
       "env": {
         "CREW_DECK_WS_URL": "ws://127.0.0.1:18316"
       }
     }
   }
 }, null, 2)}</code></pre>
-    <p class="help-desc">This uses <code>mcp_proxy_chatgpt</code> (a subset bridge with <code>send_message</code>, <code>read_thread</code>, <code>check_inbox</code> only). The app must be running on the same machine as Crew Deck. Ensure Crew Deck is launched first (the ws_hub on :18316 must be listening).</p>
+    <p class="help-desc">This uses <code>mcp_proxy_chatgpt</code> (a subset bridge with <code>send_message</code>, <code>read_thread</code>, <code>check_inbox</code> only). The app must be running on the same machine as Koolo Deck. Ensure Koolo Deck is launched first (the ws_hub on :18316 must be listening).</p>
   </div>
 </div>
 
@@ -137,14 +137,6 @@ JSON config to add under "mcpServers":
     padding: 0 4px;
     font-size: 11px;
     font-family: ui-monospace, monospace;
-  }
-  .help-list a {
-    color: var(--accent);
-    text-decoration: none;
-    margin-left: 4px;
-  }
-  .help-list a:hover {
-    text-decoration: underline;
   }
   .help-desc {
     font-size: 13px;

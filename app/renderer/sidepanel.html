@@ -3,8 +3,33 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Crew Deck</title>
+  <title>Koolo Deck</title>
   <link rel="stylesheet" href="./sidepanel.css" />
+  <!-- Renderer errors -> the app log. A Tauri webview has no console anyone
+       can reach, so without this a boot-time exception looks exactly like a
+       window that rendered its static markup and stopped. Inline and in <head>
+       so it is installed before any module is evaluated, which is where the
+       errors worth catching happen. -->
+  <script>
+    (function () {
+      var sent = 0;
+      function report(where, message, stack) {
+        if (sent++ > 20) return; // a render loop must not flood the log
+        try { window.ipcRenderer && window.ipcRenderer.invoke('renderer_log', { where: where, message: String(message), stack: String(stack || '') }); } catch (e) {}
+      }
+      // Unconditional: proves the page loaded AND that invokes reach Rust.
+      // Without it, silence is ambiguous — no errors and a dead IPC bridge
+      // look identical from the log side.
+      report('boot', 'renderer script running', '');
+      window.addEventListener('error', function (e) {
+        report('error', e.message + ' @ ' + (e.filename || '?') + ':' + e.lineno, e.error && e.error.stack);
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        var r = e.reason;
+        report('unhandledrejection', (r && r.message) || r, r && r.stack);
+      });
+    })();
+  </script>
 </head>
 <body>
 
@@ -51,13 +76,21 @@
       </div>
       <div id="workspace-main">
         <div id="terminal-top-bar">
-          <button id="btn-crew-ai" title="Ask Crew Deck AI" type="button" data-i18n-title="tooltip.askCrewAi">🧠</button>
+          <button id="btn-sidebar-show" title="Hide / show sidebar" data-i18n-title="tooltip.showSidebar">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <rect x="2" y="2" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M6 2v12" stroke="currentColor" stroke-width="1.5"/>
+            </svg>
+          </button>
           <button id="btn-feature-guide" title="Feature guide" type="button">?</button>
-          <span class="terminal-top-bar-spacer"></span>
+          <span id="running-agents-mount" class="terminal-top-bar-spacer"></span>
           <button id="btn-window-reload" title="Refresh window layout" data-i18n-title="tooltip.reloadWindow">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0014.85 3.51"/></svg>
           </button>
           <button id="btn-chat-mode" title="Chat mode (hide terminals, focus on messages)" data-i18n-title="tooltip.chatMode"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4a2 2 0 012-2h8a2 2 0 012 2v6a2 2 0 01-2 2H6l-4 3V4z"/></svg></button>
+          <button id="btn-detach-pane" title="Detach pane to its own window" data-i18n-title="tooltip.detachPane">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="3.5" width="8" height="9" rx="1.5"/><rect x="9.5" y="1.5" width="5" height="7" rx="1.5"/></svg>
+          </button>
           <button id="btn-annotate" title="Screen monitor" data-i18n-title="tooltip.annotate"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="4" width="13" height="8" rx="1"/><path d="M5 1.5L8 4L11 1.5"/><path d="M6 15h4"/></svg></button>
           <div id="grid-config">
             <button id="grid-config-toggle" title="Layout config" data-i18n-title="tooltip.layoutConfig"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></button>
@@ -75,11 +108,6 @@
           <button id="btn-crew-restore" title="Show crew panel" data-i18n-title="tooltip.showCrewPanel">◀</button>
         </div>
         <div id="workspace-content">
-      <!-- Crew Deck AI — dropdown panel. Svelte island mounts here;
-           hidden by default, slides down from the top bar search box when
-           a question is asked. Sits ABOVE the terminal container so
-           answers overlay the terminal without consuming sidebar space. -->
-      <div id="crew-ai-panel-mount"></div>
       <!-- Annotate monitor FAB — appears when a screen region is being
            monitored. Click injects a preset prompt into the focused
            terminal, asking the agent to call crew_capture_region. -->
@@ -126,6 +154,10 @@
               <span class="crew-tab-icon">&#x1F4AC;</span>
               <span class="crew-tab-label" data-i18n="sidebar.messages">Messages</span>
             </button>
+            <button class="crew-tab" data-tab="live">
+              <span class="crew-tab-icon">&#x1F3A4;</span>
+              <span class="crew-tab-label">Live</span>
+            </button>
           </div>
           <button id="btn-crew-layout" title="Switch layout" data-i18n-title="tooltip.switchLayout">&#x21CC;</button>
           <button id="btn-crew-collapse" title="Collapse / expand (Cmd+\\)" data-i18n-title="tooltip.collapseExpand">&rsaquo;&rsaquo;</button>
@@ -164,15 +196,12 @@
                  live in islands/msglog/. -->
             <div id="msglog-mount"></div>
           </div>
+          <div class="crew-tab-pane hidden" id="crew-live-pane">
+            <div id="live-voice-mount"></div>
+          </div>
         </div>
       </div>
          </div>
-       <!-- Bottom role bar — Svelte island (one-click terminal switcher).
-            Sits below #workspace-content so it spans the full workspace
-            width (terminal + crew panel). Pinned roles first, then recent
-            conversation partners, then active-terminal fill. Right-click
-            a chip to pin/unpin. Empty state collapses to 0 height. -->
-       <div id="bottom-role-bar-mount"></div>
        </div>
      </div>
     <!-- Attachment indicator (shown when annotator has content) -->
@@ -390,7 +419,7 @@
     <div id="welcome-backdrop"></div>
     <div id="welcome-panel">
       <div id="welcome-header">
-        <span class="welcome-title">Welcome to Crew Deck</span>
+        <span class="welcome-title">Welcome to Koolo Deck</span>
         <button id="btn-welcome-skip" title="Skip — you can re-open this from Settings">Skip</button>
       </div>
       <div id="welcome-steps">
@@ -401,7 +430,7 @@
 
       <div class="welcome-step-pane" data-step="1">
         <h3 data-i18n="featureGuide.intro.title">Multi-agent terminal workspace</h3>
-        <p data-i18n="featureGuide.intro.desc">Crew Deck runs multiple AI agents side by side. They share memory, message each other, and coordinate tasks.</p>
+        <p data-i18n="featureGuide.intro.desc">Koolo Deck runs multiple AI agents side by side. They share memory, message each other, and coordinate tasks.</p>
         <div class="welcome-features">
           <div class="welcome-feature-card">
             <div class="welcome-feature-emoji">🤖</div>
@@ -440,7 +469,7 @@
     <div id="feature-guide-backdrop"></div>
     <div id="feature-guide-panel">
       <div id="feature-guide-header">
-        <span data-i18n="featureGuide.title">Crew Deck Features</span>
+        <span data-i18n="featureGuide.title">Koolo Deck Features</span>
         <button id="btn-feature-guide-close" title="Close">&times;</button>
       </div>
       <div class="welcome-features">
@@ -685,7 +714,7 @@
   </div>
 
 
-  <!-- Daily Digest Modal (today's activity: msgs, tokens, urgent, PR/JIRA,
+  <!-- Daily Digest Modal (today's activity: msgs, tokens, urgent, PR,
        memories — pure aggregation, no LLM) -->
   <div id="digest-modal" class="hidden">
     <div id="digest-panel">
@@ -702,7 +731,7 @@
 
   <!-- New-Plan Modal: "+ New Plan" on the Plans tab opens this. Submits
        create a plan + auto-dispatch the single step to the picked role.
-       Acts like a minimal Jira ticket — fill in, pick assignee, Assign. -->
+       Acts like a minimal task ticket — fill in, pick assignee, Assign. -->
   <div id="new-plan-modal" class="hidden">
     <div id="new-plan-backdrop"></div>
     <div id="new-plan-panel" role="dialog" aria-labelledby="new-plan-title">
@@ -716,7 +745,7 @@
           <input id="new-plan-goal" type="text" maxlength="240" placeholder="e.g. add a copy button to the msglog header" required />
         </label>
         <!-- Workflow picker: multi-select checkbox list, hidden when no *.md
-             files exist under ~/.crew-deck/workflows/. Toggling any checkbox
+             files exist under ~/.koolo-deck/workflows/. Toggling any checkbox
              rebuilds the Context textarea with every selected workflow's md
              stacked (separator + H2 per workflow name). Users wanting a
              free-form context can edit Context after ticking; toggling a
@@ -750,6 +779,5 @@
       </form>
     </div>
   </div>
-
 </body>
 </html>

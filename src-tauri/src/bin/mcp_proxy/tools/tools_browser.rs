@@ -59,6 +59,18 @@ const HIGHLIGHT_JS: &str = r#"(args) => {
 pub fn tools() -> Vec<ToolDef> {
     vec![
         ToolDef {
+            name: "qa_use_headers",
+            description: "Set the request headers a self-test runs under (e.g. a gray tag), using the same profiles as the companion panel's 🌐 Request Headers — anything you change shows up there for the user.\n\n- Activate an existing profile: { profile: \"little\" }. { profile: \"\" } sends no extra headers.\n- Add or change headers: { headers: { \"x-gray-env\": \"grow-123\" } } upserts into a profile named \"agent\" (or { profile: \"name\", headers: {...} } for another; created if missing) and activates it. A header set to \"\" or null is removed. Add replace: true to drop that profile's other headers first.\n\nReturns { ok, profile, headers (the ones now applied), created } or { error: 'no-such-profile', available: [...] } when activating a name that doesn't exist. Headers apply browser-wide on every site, same as the panel.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "profile": { "type": "string", "description": "Profile to activate or edit. \"\" clears. Defaults to \"agent\" when headers are given." },
+                    "headers": { "type": "object", "description": "Header name → value to add/update; \"\" or null removes that header.", "additionalProperties": { "type": ["string", "null"] } },
+                    "replace": { "type": "boolean", "description": "With headers: replace the profile's headers instead of merging." }
+                }
+            }),
+        },
+        ToolDef {
             name: "highlight_component",
             description: "Draw a temporary red outline + label overlay on the DOM node corresponding to a fiber handle returned from inspect_react. Visual confirmation that agent is inspecting the intended element before mutating state or screenshotting.\n\nPass `handle` from inspect_react's return value. The overlay auto-removes after `durationMs` (default 3000ms). Color + label can be customized. For components that render multiple DOM nodes, uses the first host fiber descendant's bounding box.\n\nReturns the box dimensions so the agent knows what was highlighted. Handle must still point at a mounted fiber — if the page re-rendered and the fiber detached, returns { ok: false, reason: 'stale-handle' }.",
             input_schema: json!({
@@ -113,7 +125,7 @@ pub fn tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_page_content",
-            description: "Get text content of the current page (up to ~8000 chars). For SSR hydration data, pass selector \"#__NEXT_DATA__\" (Next.js) or \"#__APP_DATA\" (Shuvi/Pika).",
+            description: "Get text content of the current page (up to ~8000 chars). For SSR hydration data, pass selector \"#__NEXT_DATA__\" (Next.js) or \"#__APP_DATA\".",
             input_schema: json!({
                 "type": "object",
                 "properties": { "selector": { "type": "string", "description": "CSS selector. Omit for auto-detected main content." } }
@@ -140,8 +152,18 @@ pub fn tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_open_tabs",
-            description: "List all open browser tabs with their URL and title",
+            description: "List all open browser tabs with their URL and title. Each entry's id can be passed to use_tab.",
             input_schema: json!({ "type": "object", "properties": {} }),
+        },
+        ToolDef {
+            name: "use_tab",
+            description: "Pin this agent's browser tools to one tab. Your first browser call already binds the tab that was active then, and every later call keeps using it even after the user switches tabs — so call this only to move to a DIFFERENT tab (pick an id from get_open_tabs), or with no tabId to release the pin and go back to following the active tab.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "tabId": { "type": "integer", "description": "Tab id from get_open_tabs. Omit or pass 0 to release the pin." }
+                }
+            }),
         },
         ToolDef {
             name: "get_api_requests",
@@ -337,7 +359,8 @@ pub fn browser_help_ops() -> Value {
         { "name": "get_console_errors", "params": [], "desc": "Runtime JS errors + 4xx/5xx/CORS failures since load." },
         { "name": "take_screenshot", "params": [], "desc": "Screenshot bound tab. Cross-check returned URL — stale bindings cause mis-captures." },
         { "name": "query_selector", "params": ["selector"], "desc": "DOM query — tag, text, styles, bbox." },
-        { "name": "get_open_tabs", "params": [], "desc": "All open tabs with URL + title." },
+        { "name": "get_open_tabs", "params": [], "desc": "All open tabs with URL + title. Ids feed use_tab." },
+        { "name": "use_tab", "params": ["tabId?"], "desc": "Move to a different tab. Your first browser call already pins the tab it used, and later calls stay on it when the user switches tabs — so this is only for changing tabs, or (no tabId) releasing the pin." },
         { "name": "get_api_requests", "params": ["urlPattern?", "method?", "statusFilter?", "limit?"], "desc": "Recent fetch/XHR captured. Default limit 20." },
         { "name": "capture_api_response", "params": ["urlPattern?", "index?"], "desc": "Full body of a recent API request. Use after get_api_requests to pick which one." },
         { "name": "fill_input", "params": ["selector", "value", "scope?"], "desc": "Fill text input/textarea. React/Vue/Angular-safe (fiber onChange + DOM fallback)." },

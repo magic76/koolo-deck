@@ -249,7 +249,7 @@ bearing across every island.
 
 ## Testing mid-migration
 
-- After each island merges, smoke-test: `npm run build && npm run dev` → click through every tab/pane. Plan cards still update live, Telegram notifications still send when configured, chip row still renders, etc.
+- After each island merges, smoke-test: `npm run build && npm run dev` → click through every tab/pane. Plan cards still update live, chip row still renders, etc.
 - No new unit tests required for the migration itself (we're replacing, not adding behavior).
 
 ## What we're NOT doing
@@ -257,7 +257,7 @@ bearing across every island.
 - No router (single-page sidebar, tab switching via reactive state)
 - No global theme system beyond CSS variables already in `styles/tokens.css`
 - No i18n (app is English + 中文 comments)
-- No SSR (Electron desktop only)
+- No SSR (Tauri desktop only)
 - No devtools browser extension (existing Svelte devtools enough)
 
 ## Resolutions (review round 1, signed off by crew-dev)

@@ -1,6 +1,6 @@
 // Consensus handlers — replaces pty-server/handlers/consensus.ts + consensus.ts.
 //
-// Single state file: ~/.crew-deck/consensus-state.json
+// Single state file: ~/.koolo-deck/consensus-state.json
 // No in-memory cache — read on every mutation (mirrors TS).
 // Broadcast: { "type": "consensus_update", "state": <State> }
 
@@ -17,7 +17,7 @@ fn home() -> PathBuf {
 }
 
 fn state_path() -> PathBuf {
-    home().join(".crew-deck/consensus-state.json")
+    home().join(".koolo-deck/consensus-state.json")
 }
 
 fn now_ms() -> u64 {

@@ -1,10 +1,10 @@
-# Crew Deck — 產品介紹與架構
+# Koolo Deck — 產品介紹與架構
 
 ---
 
 ## 目錄
 
-1. [Overview — Crew Deck 是什麼](#1-overview)
+1. [Overview — Koolo Deck 是什麼](#1-overview)
 2. [為什麼要做這個](#2-motivation)
 3. [整體架構](#3-architecture)
 4. [核心機制](#4-mechanisms)
@@ -16,9 +16,9 @@
 ---
 
 <a id="1-overview"></a>
-## 1. Overview — Crew Deck 是什麼
+## 1. Overview — Koolo Deck 是什麼
 
-Crew Deck 是一個 **桌面版多 agent 終端工作台**(macOS Electron app)。一句話說:
+Koolo Deck 是一個 **桌面版多 agent 終端工作台**(macOS Tauri app)。一句話說:
 
 > 把 Claude Code、Codex CLI、一般 shell 開在同一個視窗,讓它們像真人同事一樣互相派任務、互相發訊息、共用記憶。
 
@@ -39,7 +39,7 @@ Crew Deck 是一個 **桌面版多 agent 終端工作台**(macOS Electron app)�
 
 目前主流 AI coding CLI(Claude Code / Codex / …)都是**單人工作的工具**:一個終端、一個對話、一份上下文。遇到稍大一點的任務就會撞到:
 
-| 痛點 | 現況 | Crew Deck 的解法 |
+| 痛點 | 現況 | Koolo Deck 的解法 |
 |---|---|---|
 | 一個 agent 什麼都自己做,context 容易爆 | 只能自己拆任務、自己切 sub-agent | Manager 派任務給 worker,每個 worker 自己的 context |
 | 並行工作沒辦法協調 | 開多個視窗,靠人肉複製貼上通訊 | `send_message` / `handoff` 走 MCP,agent 之間直接互通 |
@@ -47,14 +47,14 @@ Crew Deck 是一個 **桌面版多 agent 終端工作台**(macOS Electron app)�
 | AI 沒辦法看真的瀏覽器畫面 | 只能用截圖或爬文 HTML | Chrome companion 提供 `take_screenshot` / `query_selector` / `click_element` 等原生 API |
 | 每個 CLI 的 MCP 要分開設定 | 裝到處都要重弄 | 安裝時自動寫進 `~/.claude.json` 跟 `~/.codex/config.toml` |
 
-Crew Deck 的核心假設是:**多個 AI agent 分工 + 穩定的共享通道,才能讓 AI 從「個人助理」變成「一個團隊」。**
+Koolo Deck 的核心假設是:**多個 AI agent 分工 + 穩定的共享通道,才能讓 AI 從「個人助理」變成「一個團隊」。**
 
 ---
 
 <a id="3-architecture"></a>
 ## 3. 整體架構
 
-Crew Deck 的整個系統圍繞一個 **單一 WebSocket hub(`localhost:18316`)** 運作。pty-server 是 hub,其他所有東西(Electron renderer、mcp-bridge、Chrome companion)都是 client。
+Koolo Deck 的整個系統圍繞一個 **單一 WebSocket hub(`localhost:18316`)** 運作。`ws_hub` 是 hub,其他所有東西(Tauri webview renderer、`mcp_proxy`、Chrome companion)都是 client。
 
 ### Diagram 3.1: 系統總覽(High-level)
 
@@ -65,12 +65,12 @@ flowchart LR
       C2[Codex CLI]
     end
 
-    MB["mcp-bridge.cjs<br/>(stdio → ws)"]
+    MB["mcp_proxy<br/>(stdio → ws)"]
 
-    subgraph Electron["Electron 主程式"]
+    subgraph Tauri["Tauri app (src-tauri/)"]
       direction TB
-      PS["pty-server<br/>(library,非子程序)"]
-      RE["Renderer<br/>(多終端 UI / Msg Log / Office)"]
+      PS["ws_hub<br/>(Rust, in-process)"]
+      RE["Webview Renderer<br/>(多終端 UI / Msg Log / Office)"]
       PS <-->|ws:18316| RE
     end
 
@@ -91,9 +91,9 @@ flowchart LR
 
 **節點說明:**
 
-- 左邊:AI CLI(Claude Code / Codex)透過 stdio 連 `mcp-bridge.cjs`。
-- 中間上:`mcp-bridge` 是 thin proxy,它接 stdio、連 `ws:18316`、轉發 MCP tool call。打包時塞進 `app.asar`。
-- 中間下:Electron 主程式內部,**pty-server 是 library 不是子程序**。Renderer 是同一個 Electron 視窗,跟 pty-server 用 ws 溝通(雖然在同一個 process,但走 ws 保持協議單一)。
+- 左邊:AI CLI(Claude Code / Codex)透過 stdio 連 `mcp_proxy`。
+- 中間上:`mcp_proxy` 是 thin proxy,它接 stdio、連 `ws:18316`、轉發 MCP tool call。以 Tauri sidecar(`externalBin`)形式跟 app 一起打包。
+- 中間下:Tauri app 內部,**`ws_hub` 是在 tokio runtime 上 in-process 的 Rust 模組,不是子程序**。Webview renderer 跟 `ws_hub` 用 ws 溝通(雖然在同一個 process,但走 ws 保持協議單一)。
 - 右邊:Chrome 擴充功能有三塊 — offscreen document 用來掛常駐 ws(避開 MV3 service worker 30 秒睡眠問題),service worker 負責有 chrome.tabs / scripting 權限的操作,content script 注入頁面呈現浮動面板。
 - 箭頭:所有跨元件的實線都是 `ws:18316` 單一連線。
 
@@ -103,12 +103,12 @@ flowchart LR
 sequenceDiagram
     participant User as 使用者
     participant R as Renderer(xterm.js)
-    participant P as pty-server
+    participant P as ws_hub
     participant S as shell(zsh / claude / codex)
 
     User->>R: 鍵盤輸入
     R->>P: ws: {type:"input", data}
-    P->>S: node-pty.write
+    P->>S: PTY write
     S-->>P: stdout chunk
     P-->>R: ws: {type:"output", data}
     R-->>User: xterm.js render
@@ -124,8 +124,8 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant WA as Worker A(manager)
-    participant MB as mcp-bridge
-    participant P as pty-server
+    participant MB as mcp_proxy
+    participant P as ws_hub
     participant WB as Worker B(dev)
     participant UI as Message Log(所有 renderer)
 
@@ -150,15 +150,15 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant A as Agent(Claude/Codex)
-    participant MB as mcp-bridge
-    participant P as pty-server
+    participant MB as mcp_proxy
+    participant P as ws_hub
     participant OS as offscreen.html
     participant SW as service-worker
     participant B as Chrome Tab
 
     A->>MB: take_screenshot()
     MB->>P: ws: MCP req
-    P->>P: pickExtensionRoute()<br/>BROWSER_MCP_TYPES → 選 companion ws
+    P->>P: is_browser_tool()<br/>BROWSER_TOOLS → 選 companion ws
     P->>OS: ws: {__mcp, id, type, ...}
     OS->>SW: chrome.runtime.sendMessage<br/>{type:"mcp_request", req}
     SW->>B: chrome.tabs.captureVisibleTab
@@ -172,7 +172,7 @@ sequenceDiagram
 **關鍵設計點:**
 - **為什麼需要 offscreen document** — MV3 service worker 閒置 30 秒會被殺,掛在 SW 上的 ws 會一直斷。offscreen page 只要 `WORKERS` reason 成立就會被 Chrome 保留,ws 穩定。
 - **為什麼 offscreen 不直接打 chrome.tabs** — offscreen context 沒有那些權限,要透過 `chrome.runtime.sendMessage` 跳到 SW 執行再把結果回傳。
-- **pickExtensionRoute** — pty-server 裡的路由函式,看 MCP tool 類型:瀏覽器系工具(`BROWSER_MCP_TYPES`)優先送到 companion ws,其他留在 caller 自己的 ws。
+- **is_browser_tool / forward_to_companion** — `ws_hub` 裡的路由函式,看 MCP tool 類型:瀏覽器系工具(`BROWSER_TOOLS`)優先送到 companion ws,其他留在 caller 自己的 ws。
 
 ### Diagram 3.5: Tab 綁定機制(避免 "No active tab" 陷阱)
 
@@ -181,15 +181,15 @@ flowchart TB
     U[使用者在 Chrome 分頁 X 上<br/>點擊浮動面板的 Share 按鈕]
     --> C[Content script 送 annotation]
     --> SW[service-worker 讀 sender.tab.id]
-    --> PS["pty-server:<br/>sessionAutoTab.set(sessionId, tabId)"]
-    --> OK["之後該 session 的 MCP 呼叫<br/>pty-server 會注入 __watched_tab<br/>resolveTabId() 直接用這個 tabId"]
+    --> PS["ws_hub:<br/>sessionAutoTab.set(sessionId, tabId)"]
+    --> OK["之後該 session 的 MCP 呼叫<br/>ws_hub 會注入 __watched_tab<br/>resolveTabId() 直接用這個 tabId"]
 
     classDef note fill:#fef3c7,stroke:#d97706
     class OK note
 ```
 
 **為什麼要這個:**
-- `chrome.tabs.query({active:true, currentWindow:true})` 在 Chrome 視窗失焦(使用者在看 Electron)時會回空陣列。
+- `chrome.tabs.query({active:true, currentWindow:true})` 在 Chrome 視窗失焦(使用者在看 Koolo Deck)時會回空陣列。
 - 顯式綁定一次之後,不用再靠 "哪個視窗在前面" 的猜測。
 
 ---
@@ -199,14 +199,14 @@ flowchart TB
 
 ### 4.1 單一 WebSocket hub
 
-所有協議走同一個 port(`:18316`),同一個 JSON 格式,同一個 pty-server process。換句話說:
+所有協議走同一個 port(`:18316`),同一個 JSON 格式,同一個 `ws_hub`。換句話說:
 - 不需要開第二個 port,不需要處理跨 process 的生命週期。
-- `pickExtensionRoute` 是 hub 裡的 dispatcher,看 MCP tool 類型決定該給誰處理。
-- pty-server 以 **library** 形式被 Electron 主程式 import,不是另外 spawn 的子程序 — 少一層 orphan 風險。
+- `is_browser_tool` / `forward_to_companion` 是 hub 裡的路由,看 MCP tool 類型決定該給誰處理。
+- `ws_hub` 以 **in-process 模組**形式跑在 Tauri app 內(tokio runtime),不是另外 spawn 的子程序 — 少一層 orphan 風險。
 
 ### 4.2 Agent 身分(CREW_DECK_SESSION_ID)
 
-每個 PTY 啟動時 pty-server 會塞 `CREW_DECK_SESSION_ID=<uuid>` 進 env。這個 env 會從 shell 傳到 CLI(claude / codex)再傳到 mcp-bridge stdio child。mcp-bridge 在 `mcp_init` 回報這個 id,pty-server 就知道:這個 MCP 連線來自哪個 role 的哪個 session。
+每個 PTY 啟動時 ws_hub 會塞 `CREW_DECK_SESSION_ID=<uuid>` 進 env。這個 env 會從 shell 傳到 CLI(claude / codex)再傳到 mcp_proxy stdio child。mcp_proxy 在 `mcp_init` 回報這個 id,ws_hub 就知道:這個 MCP 連線來自哪個 role 的哪個 session。
 
 這是 `send_message("dev", ...)` 能辨識「誰發的、誰收」的根基。
 
@@ -214,7 +214,7 @@ flowchart TB
 
 ### 4.3 完成訊號(`report_done`)
 
-Worker 完成任務時呼叫 `report_done(summary, status, artifacts?, error?)`,pty-server 把事件寫進 inbox,並把一行摘要注入 dispatcher 的 PTY。Manager 用 `check_inbox(cursor)` 拉結構化事件,不需要掃 terminal output。
+Worker 完成任務時呼叫 `report_done(summary, status, artifacts?, error?)`,ws_hub 把事件寫進 inbox,並把一行摘要注入 dispatcher 的 PTY。Manager 用 `check_inbox(cursor)` 拉結構化事件,不需要掃 terminal output。
 
 - **為什麼換成 MCP tool:** 所有 crew worker 都是 Claude CLI,能直接 call MCP。早期的 `🏁🏁🏁` / `AGENT_DONE:` 是為 shell-only worker 設計的 fallback,實際上用不到;scanner 留著只是維護 AUTO_MARKER_RE + ZWSP 防 echo 一整類 false-positive 的問題。
 - `wait_for_marker` 還在,但用途變成通用 substring sync(例如等 build log 某行),不再是完工訊號。
@@ -263,7 +263,7 @@ Worker 完成任務時呼叫 `report_done(summary, status, artifacts?, error?)`,
 
 常被問到的一句話:「這些 agent 怎麼知道彼此在做什麼?是你一個一個教嗎?」答案是沒有直接教,他們**透過共享環境間接協調** — 就是螞蟻靠費洛蒙蓋巢穴的那套機制(stigmergy)。
 
-Crew Deck 裡這個現象由五件事疊加產生:
+Koolo Deck 裡這個現象由五件事疊加產生:
 
 1. **同一套 onboarding protocol** — 每個 role 的 `systemContext` 都套用同一份 recall / replyTo / remember / get_peers 規範。等於全組 agent 受過同一套訓練,語言風格和行為模式天然對齊。
 
@@ -306,7 +306,7 @@ Crew Deck 裡這個現象由五件事疊加產生:
 |---|---|
 | Manager / Worker 派任務 | `spawn_worker` / `handoff` / `write_to_terminal` + `wait_for_marker` |
 | `send_message` | 寫進對方 PTY stdin,對方 CLI 當新 prompt 處理 |
-| Tag 群發 / 廣播 | `send_message(to:"tag:backend", ...)` 或 `to:"*"` |
+| Tag 群發 | `send_message(to:"tag:backend", ...)` 群發到該 tag 的所有角色 |
 | Inbox | `check_inbox` 拿離線期間累積的訊息 |
 | Progress heartbeat | `emit_progress` / `get_progress`,long-running task 報狀態 |
 | Dispatch 看板 | `get_dispatches` 查目前派出去的任務 |
@@ -334,29 +334,38 @@ Crew Deck 裡這個現象由五件事疊加產生:
 | Header 注入 | 用 `declarativeNetRequest` 動態加 header(登入 token / mock header) |
 | 瀏覽器系 MCP | agent 可以 `get_current_page` / `take_screenshot` / `click_element` / `fill_input` / `get_console_errors` / `get_api_requests` 等 |
 
-### 5.5 使用者通知（Telegram）
+### 5.5 使用者通知(send_message(to:"user"))
 
-Agent 呼叫 `send_message(to:"user", content:"...")` 時，訊息會寫入 app 的 Message Log；若 Telegram 已啟用，也會送到設定的 bot/chat。這條通知不依賴 app presence。Telegram 是單向通知，Telegram 上的回覆不會送回 agent；要回覆請從 Crew Deck app 傳訊給對應 role。
+agent 呼 `send_message(to:"user", content:"...")` 時,Koolo Deck 廣播訊息並觸發各通知渠道。
 
-agent 主動 ping 的時機：
+**presence 目前不選渠道。**
+`get_user_presence()` 只有一個 consumer:把 `presence` 欄位寫進 log
+(`messaging.rs`),不 gate 任何東西。`to:"user"` 會觸發 app 閃框與
+Telegram fanout(若有設定),**不論你在不在桌前**。
+
+**意涵:** 不要把「抑制手機震動」交給 infra。訊息如果不需要到手機,就
+用 stdout 寫在 terminal,不要呼 `send_message`。後面那張
+local/idle/away 路由表是設計意圖,不是這條 code path 的行為。
+
+**agent 什麼時候會主動 ping 你:**
 
 | 觸發情境 | 舉例 |
 |---|---|
-| **被使用者決策卡住**（不是被其他 agent 卡住） | 「要用 JWT 還是 session cookie?」「這個 branch 可以 push 嗎?」 |
-| **你明確說「結束叫我」** | 交代 agent 做長任務時說「done 了通知我」，整條 chain 跑完時通知一次 |
+| **被使用者決策卡住**(不是被其他 agent 卡住) | 「要用 JWT 還是 session cookie?」「這個 branch 可以 push 嗎?」agent 卡住等你回答 |
+| **你明確說「結束叫我」** | 交代 agent 做長任務時講了「done 了通知我」,整條 chain 跑完時 fire 一次 |
 
-不會 ping 的情境：進度更新、你沒要求的例行完成、每個小步驟、agent-to-agent handoff（那些走 `report_done` + PTY 回灌）。
+不會 ping 的情境:進度更新、你沒要求的例行完成、每個小步驟、agent-to-agent handoff(那些走 `report_done` + PTY 回灌)。
 
-**設定 Telegram（Settings → Notifications → Telegram）：**
+**設定 Telegram 推播(Settings → Telegram Notifications):**
 
-1. 在 Telegram 搜尋 `@BotFather`，執行 `/newbot`，依指示建立 bot 並取得 Bot Token。
-2. 傳訊給新 bot，然後在 Crew Deck 貼上 token，點 **Auto-detect** 填入 Chat ID。
-3. 勾選 **Enabled**，按 **Save**，再按 **Send test ping** 確認收到訊息。
+1. 打開 Telegram 搜 `@BotFather` → `/newbot` → 照指示命名 → 拿到 Bot Token
+2. 去 Telegram 找你的 bot → 送任何訊息(如 `/start`)
+3. 把 Token 貼進 **Bot Token** 欄,點 **Auto-detect** 自動填入你的 Chat ID
+4. 勾選 **Enabled** → **Save** → 點 **Send test ping** 驗證手機收到
 
-token 儲存在本機 `~/.crew-deck/state.json`。`send_message(to:"user")` 會使用這個設定；沒有啟用 Telegram 時，訊息仍會保留在 app Message Log。
+設定不熟就點 **Need help? Ask AI** — active agent terminal 會自動引導。Token 存在 `~/.koolo-deck/state.json`(純本機)。
 
 ### 5.6 其他視覺化
-
 
 | 功能 | 說明 |
 |---|---|
@@ -370,7 +379,7 @@ token 儲存在本機 `~/.crew-deck/state.json`。`send_message(to:"user")` 會�
 <a id="6-scenarios"></a>
 ## 6. 適用情境
 
-Crew Deck 不是只有「multi-agent 才值得用」。從一個人一個終端、到多 agent 並行協作,四種典型使用情境:
+Koolo Deck 不是只有「multi-agent 才值得用」。從一個人一個終端、到多 agent 並行協作,四種典型使用情境:
 
 ### 情境 A:單人把 Claude Code 當日常終端用
 
@@ -441,7 +450,7 @@ Crew Deck 不是只有「multi-agent 才值得用」。從一個人一個終端�
 
 | Tool | 用途 |
 |---|---|
-| `send_message(to, content)` | 對 agent role 寫入 PTY stdin，使用 `[from X \| id:N]` 格式。特殊 target `to:"user"` 會記錄在 app Message Log，並在 Telegram 已啟用時推送通知；Telegram 回覆不會進入 agent。 |
+| `send_message(to, content)` | 寫到對方 PTY stdin,[from X \| id:N] 格式。特殊 target:`to:"user"` = 對人類 ping(app 閃框 + Telegram,presence 不 gate) |
 | `send_message_and_wait(to, content, timeoutMs)` | 同上但等 reply。**勿對 `to:"user"` 用**(人類回覆可能好幾分鐘,會卡住你整回合) |
 | `get_peers()` | 目前誰在線上、各自的 role / tag |
 | `get_dispatches()` | 目前派出去還沒完成的任務 |
@@ -483,21 +492,21 @@ Crew Deck 不是只有「multi-agent 才值得用」。從一個人一個終端�
 
 | 名詞 | 定義 |
 |---|---|
-| **Crew Deck** | 本產品。Electron 桌面 app + 選配 Chrome extension |
-| **pty-server** | WebSocket hub,跑在 Electron 主程式裡(library,非子程序),負責所有 PTY、agent 訊息、MCP 路由 |
-| **mcp-bridge** | stdio↔ws proxy,打包成 `mcp-bridge.cjs`。CLI 透過 stdio 連它,它透過 ws 連 pty-server |
-| **Renderer** | Electron 視窗內的 UI,xterm.js 多終端 + 側邊欄 + Message Log + Office 等 |
+| **Koolo Deck** | 本產品。Tauri 桌面 app + 選配 Chrome extension |
+| **ws_hub** | Rust WebSocket hub,跑在 Tauri app process 內(tokio runtime,非子程序),負責所有 PTY、agent 訊息、MCP 路由 |
+| **mcp_proxy** | stdio↔ws proxy sidecar(`src-tauri/src/bin/mcp_proxy`),以 `externalBin` 跟 app 一起打包。CLI 透過 stdio 連它,它透過 ws 連 ws_hub |
+| **Renderer** | Tauri webview 內的 UI,xterm.js 多終端 + 側邊欄 + Message Log + Office 等 |
 | **Companion** | Chrome 擴充功能。Manifest V3,包含 offscreen / service-worker / content-script 三層 |
 | **offscreen document** | Chrome MV3 的隱藏頁面,用來持有永續 ws(避開 SW 30 秒睡眠) |
 | **Role** | Agent 的設定檔 — cwd / systemContext / 啟動指令 / tags / leader |
 | **TeamGroup** | 使用者顯式定義的 team,包含多個 role + 一個 leader |
 | **Tag group** | 用 tag 字串隱式聚成的 team(沒定義 TeamGroup 時的 fallback) |
 | **Ephemeral worker** | 透過 `spawn_adhoc_worker` 開的 worker,沒有事先設定 role |
-| **Session ID** | `CREW_DECK_SESSION_ID`,每個 PTY 啟動時塞進 env,mcp-bridge 回報後 pty-server 用來辨識 agent 身分 |
-| **sessionAutoTab** | pty-server 內的 map,綁 session ↔ 瀏覽器 tabId,annotation 送出時自動設定 |
-| **pickExtensionRoute** | pty-server 的 dispatcher,根據 MCP tool 類型選擇該由哪個 ws client 處理 |
-| **BROWSER_MCP_TYPES** | 需要瀏覽器權限的 MCP tool 白名單,例如 get_current_page / take_screenshot 等 |
-| **Completion signal** | Worker 呼叫 `report_done()`,pty-server 把事件寫進 inbox 並注入 dispatcher PTY |
+| **Session ID** | `CREW_DECK_SESSION_ID`,每個 PTY 啟動時塞進 env,mcp_proxy 回報後 ws_hub 用來辨識 agent 身分 |
+| **sessionAutoTab** | ws_hub 內的 map,綁 session ↔ 瀏覽器 tabId,annotation 送出時自動設定 |
+| **is_browser_tool / forward_to_companion** | ws_hub 的路由,根據 MCP tool 類型選擇該由哪個 ws client 處理 |
+| **BROWSER_TOOLS** | 需要瀏覽器權限的 MCP tool 白名單,例如 get_current_page / take_screenshot 等 |
+| **Completion signal** | Worker 呼叫 `report_done()`,ws_hub 把事件寫進 inbox 並注入 dispatcher PTY |
 | **AGENTS.md** | 共享記憶檔,位於 role 的 cwd 根目錄 |
 | **Message Log** | Renderer 的訊息面板,顯示所有 `send_message` 流量,支援 embed / float 兩種模式 |
 | **Office View** | 像素風辦公室視覺化,每個 TeamGroup 一個房間,agent 頭像站進去 |

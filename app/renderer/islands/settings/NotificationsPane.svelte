@@ -1,6 +1,5 @@
 <!--
-  Notifications pane — sound toggle and Telegram delivery settings.
-  Telegram configuration lives in Electron-only IPC (state.json).
+  Notifications pane — sound toggle and Telegram notification config.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';

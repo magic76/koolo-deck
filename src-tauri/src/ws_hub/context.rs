@@ -860,7 +860,7 @@ async fn collect_opencode_excludes(store: &SessionStore, skip_session: &str) -> 
 
 /// Sidecar binding — port of the old TS pty-server `readSidecarBinding`.
 /// `crew-statusline.cjs` (Claude statusline hook) writes
-/// `/tmp/crew-deck/sessions/<CREW_DECK_SESSION_ID>.json` on every statusline
+/// `/tmp/koolo-deck/sessions/<CREW_DECK_SESSION_ID>.json` on every statusline
 /// render with `{ transcript_path, ts, contextPercent }`. Reading this is
 /// the authoritative way to bind a terminal's Claude transcript path:
 /// keyed by PTY session id (one file per terminal), no lsof, no directory
@@ -874,9 +874,12 @@ pub fn read_sidecar_binding(crew_session_id: &str, stale_ms: u64) -> Option<Side
     if crew_session_id.is_empty() {
         return None;
     }
-    let path = std::path::Path::new("/tmp/crew-deck/sessions")
-        .join(format!("{crew_session_id}.json"));
-    let raw = std::fs::read_to_string(&path).ok()?;
+    let filename = format!("{crew_session_id}.json");
+    let primary = std::path::Path::new("/tmp/koolo-deck/sessions").join(&filename);
+    let legacy = std::path::Path::new("/tmp/crew-deck/sessions").join(&filename);
+    let raw = std::fs::read_to_string(&primary)
+        .or_else(|_| std::fs::read_to_string(&legacy))
+        .ok()?;
     let obj: serde_json::Value = serde_json::from_str(&raw).ok()?;
     let transcript_path = obj.get("transcript_path").and_then(|v| v.as_str())?.to_string();
     if transcript_path.is_empty() {

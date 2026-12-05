@@ -1,6 +1,6 @@
 # New Role Sprite Spec — for agy-image generation
 
-> **Handoff note:** User (ly.x) will verify every generated sprite against the
+> **Handoff note:** The user will verify every generated sprite against the
 > checklist in §4 before accepting. Do NOT mark the task done until user
 > confirms each sheet passes. Iterate on failures; do not bulk-submit
 > unverified art.
@@ -35,14 +35,13 @@ Style: **pixel art, LimeZu "Modern Interiors" free pack aesthetic.** 16×32 char
 - **Background:** fully transparent. No floor shadow baked in (CSS adds one).
 - **Frame alignment:** character feet must stay on the same y baseline across all 6 walk frames (no vertical bob > 1 px). The sit cycle's chair should be at the same x position across all 6 frames.
 
-## 3. The 12 characters to generate
+## 3. The 11 characters to generate
 
 Each row: `filename` | role it fills | prop / visual identity | palette | notes.
 
 | # | filename | role | prop / identity | palette | notes |
 |---|---|---|---|---|---|
-| 1 | `growth-mkt` | `growth` | megaphone in one hand, upward arrow chart in the other | warm | energetic posture, slight forward lean |
-| 2 | `analyst` | `analytics` | round glasses, tablet with bar chart | cool | contemplative, slight squint |
+| 1 | `analyst` | `analytics` | round glasses, tablet with bar chart | cool | contemplative, slight squint |
 | 3 | `dba` | `database` | mini server rack (2U tower) under one arm | cool | grounded stance, serious |
 | 4 | `sre-wrench` | `sre` | wrench in belt, heartbeat/ECG line on shirt | vivid | alert posture, hard hat optional |
 | 5 | `devops-cloud` | `devops` | cloud icon on chest, small rocket keychain | cool | confident, rolled-up sleeves |
@@ -79,7 +78,7 @@ User will:
 1. Copy accepted PNGs into `app/renderer-assets/avatars/`.
 2. Append entries to `app/renderer-assets/avatars/manifest.json` — one entry per sprite:
    ```json
-   { "name": "growth-mkt", "label": "Growth Marketer", "tags": ["worker"] }
+   { "name": "analyst", "label": "Analyst", "tags": ["worker"] }
    ```
    (Match existing manifest entry shape — read it first for exact fields.)
 3. Update `ROLE_TEMPLATES` in `app/renderer/roles.ts` — set the `sprite:` field on each of the 12 corresponding templates (currently `sprite: ''`) to the new sprite name.

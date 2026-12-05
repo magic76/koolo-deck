@@ -101,7 +101,7 @@ Returns:
 
 1. Run on crew-deck app itself (Svelte) — pick `#btn-settings`, verify returns `sidepanel.html:NNN`.
 2. Run on a mono dev page (React) — pick a known component, verify file:line.
-3. Run on a public production site (e.g. binance.com) — verify graceful `no-debug-info` error.
+3. Run on a public production site (e.g. example.com) — verify graceful `no-debug-info` error.
 
 ## Phase 2 — Tool 2: annotation drawing (2-3 days)
 

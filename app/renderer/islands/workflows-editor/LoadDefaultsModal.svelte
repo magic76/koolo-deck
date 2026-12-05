@@ -10,6 +10,7 @@
 <script lang="ts">
   import Modal from '../../components/Modal.svelte';
   import { workflows, writeStatus, getApi, type DefaultEntry } from './store';
+  import { nativeConfirm } from '../../lib/confirm';
 
   let {
     open = $bindable(false),
@@ -76,7 +77,7 @@
   async function replaceAll(): Promise<void> {
     const api = getApi();
     if (!api?.workflowsLoadAllDefaults) return;
-    if (!confirm('Replace all matching workflows with the bundled defaults? Your edits to those files will be overwritten.')) return;
+    if (!(await nativeConfirm('Replace all matching workflows with the bundled defaults? Your edits to those files will be overwritten.'))) return;
     const res = await api.workflowsLoadAllDefaults(true);
     if (res.ok) {
       writeStatus(`defaults: added ${res.added.length}, replaced ${res.replaced.length}, skipped ${res.skipped.length}`);

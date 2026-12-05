@@ -1,4 +1,4 @@
-// "+ New Plan" modal — human-initiated Jira-style ticket.
+// "+ New Plan" modal — human-initiated task ticket.
 //
 // Opens from the Plans-tab header button, shows a form with Goal /
 // Context / Assignee, submits a single WS `plan_from_user` request that
@@ -313,7 +313,7 @@ function buildAssignmentsBlock(workflow: WorkflowSummary | undefined, slotMap: M
     if (!peer) return `- ${slot}: (not assigned — manager should cover)`;
     return `- ${slot}: ${peer}`;
   });
-  return `\n## Slot assignments (auto-added by Crew Deck)\n${lines.join('\n')}\n`;
+  return `\n## Slot assignments (auto-added by Koolo Deck)\n${lines.join('\n')}\n`;
 }
 
 // Called when any slot <select> value changes. Updates the in-memory

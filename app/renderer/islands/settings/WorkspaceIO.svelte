@@ -8,6 +8,7 @@
   import { WORKSPACE_KEYS } from './store';
   import { effectiveLocale } from '../../i18n/locale';
   import { t, strings } from '../../i18n/strings';
+  import { nativeConfirm } from '../../lib/confirm';
 
   let status = $state<{ text: string; isError: boolean } | null>(null);
   let fileInputEl: HTMLInputElement | undefined = $state();
@@ -49,7 +50,7 @@
       if (!raw._crewDeckVersion) { flash('Unrecognised file — missing version header.', true); return; }
       const { _crewDeckVersion: _v, _exported: _e, ...payload } = raw;
       const count = Object.keys(payload).length;
-      if (!confirm(`Import ${count} settings from "${file.name}"?\nThis overwrites your current workspace.`)) return;
+      if (!(await nativeConfirm(`Import ${count} settings from "${file.name}"?\nThis overwrites your current workspace.`))) return;
       await chrome.storage.local.set(payload);
       flash(`Imported from ${file.name}. Reload the app to apply all changes.`);
     } catch (err: unknown) {

@@ -40,14 +40,14 @@ Signature: `createTerminalCore(opts) → TerminalCore` returns the xterm-bound o
 - **`TerminalBody.svelte`** — chooses between `TerminalTabLayout` and `TerminalGridLayout` based on reactive `termLayoutMode` store
 - **`TerminalTile.svelte`** — one terminal pane: host div that the imperative core attaches to, plus per-pane overlay (launch button, status, Rerun)
 - **`AgentSidebar.svelte`** — the entire left rail (terminals list, role dropdown, filter input, footer buttons)
-- **`AgentSidebarFooter.svelte`** — split out because it holds cross-island anchors (digest button, office button, settings button)
+- **`AgentSidebarFooter.svelte`** — split out because it holds cross-island anchors (token chip mount, digest button, settings button)
 - **`FindBar.svelte`** — Cmd+F overlay. Re-parented to active terminal's host div (same trick as vanilla) but driven by store state; **pre-migrated during s10-prep** as a leaf test of the pattern.
 - **`AgentCard.svelte`** — one row in the sidebar terminal list. Reads plan status, unread count, error flag, dispatch badge from cross-island stores; emits click/drag events upward.
 
 ### Cross-island stores (`renderer/stores/`)
 
 New during s10:
-- **`stores/ws.ts`** — single WebSocket fanout. Subscribes to inbound messages from every terminal's ws; dispatches by type to plans and msglog stores. During s10-prep it's a **passive observer** — terminal.ts still owns actual fanout; stores/ws.ts just mirrors in preparation. At cutover terminal.ts's handler shrinks to forwarding chunks to the store dispatcher.
+- **`stores/ws.ts`** — single WebSocket fanout. Subscribes to inbound messages from every terminal's ws; dispatches by type to plans store, msglog store, budget store, token-chip store. During s10-prep it's a **passive observer** — terminal.ts still owns actual fanout; stores/ws.ts just mirrors in preparation. At cutover terminal.ts's handler shrinks to forwarding chunks to the store dispatcher.
 - **`stores/terminals.ts`** — the `terminals` Map becomes a writable. Migration shim: imperative getters (`getActiveTerminal`, `terminalById`) stay as thin wrappers around `get(terminalsStore)`.
 - **`stores/presence.ts`** — user presence + sidebar filter + layout mode (small shared-UI slice per CONVENTION.md §Store pattern).
 - **`stores/ui.ts`** — `activeView`: 'annotator' | 'terminal' | 'settings' | 'user-page'. Replaces the imperative classList toggling that's currently duplicated in sidepanel.ts, user-pages, settings, office. Resolves the s5 / s8 technical-debt comments.

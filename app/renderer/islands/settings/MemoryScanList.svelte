@@ -45,9 +45,9 @@
   async function pickFolder(): Promise<void> {
     const api = getApi();
     if (!api?.openDirectory) return;
-    const r = await api.openDirectory();
-    if (r.canceled || !r.filePaths?.length) return;
-    await addFolder(r.filePaths[0]);
+    const picked = await api.openDirectory();
+    if (!picked) return;
+    await addFolder(picked);
   }
 
   onMount(() => {

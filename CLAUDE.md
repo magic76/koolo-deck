@@ -1,16 +1,34 @@
-# Crew Deck — project-level agent instructions
+# Koolo Deck — project-level agent instructions
 
 Loaded by every Claude Code session whose cwd sits under this tree. Rules
 here override memory defaults (memory is pull-model; this is push).
 
-## Channel model — app conversation, Telegram notifications
+## Channel model — app is truth, every `to:"user"` may buzz the phone
 
-Crew Deck runs as a desktop app with a terminal-per-role layout.
+Koolo Deck runs as a desktop app with a terminal-per-role layout. Users
+also reach agents from mobile via Telegram. Mental model:
 
-1. **Normal prose → your terminal.** Analysis, status updates, and completion summaries go to stdout. The app terminal remains the source of truth for the conversation.
-2. **Pinging the human → `send_message(to:"user", content)`.** The message appears in the app log and is sent to the configured Telegram chat when Telegram is enabled. Delivery does not depend on app presence.
-3. **Telegram is outbound-only.** Replies sent in Telegram do not reach an agent. Ask the user to reply from Crew Deck when you need an answer; then continue from that app message.
-4. **Do not wait for a human turn.** Never use `send_message_and_wait` with `to:"user"`; send the notification and end your turn.
+1. **Normal prose → your terminal.** Analysis, status updates, "I'm
+   done" — write it to stdout. The Claude Code TUI handles this. The
+   app's terminal buffer is the source of truth for the conversation.
+
+2. **Pinging the human → `send_message(to:"user", content)`.** App flash
+   and Telegram fanout happen off the same broadcast.
+
+3. **Presence does NOT pick the channel.**
+   `get_user_presence()` has one consumer: a `"presence"` field written
+   onto the logged message (`messaging.rs`). It gates nothing. If a
+   message doesn't need to reach the phone, don't send it — put it on
+   stdout.
+
+4. **`notify_user` no longer exists.** Zero registrations in
+   `src-tauri/src/ws_hub/` or `src-tauri/src/bin/mcp_proxy/` — use
+   `send_message`.
+
+5. **Broadcast is disabled.** `to:"*"` returns an error
+   (`messaging.rs:91`). Send to each role, or use `tag:<name>` for a
+   preconfigured group. Old `to:"*"` rows are still readable in the
+   message log — seeing one there does not mean the call still works.
 
 ## Where rules live
 
@@ -131,21 +149,30 @@ back to grep / `inspect_react` / reading by component name.
 
 ## Repo structure & build (crew-deck)
 
-Non-workspace monorepo — 4 dirs have their own `package.json`, installed
-separately. Do NOT look for a root `workspaces` field, `.yarnrc.yml`, or
-`yarn.lock`; none exist. Do NOT `npm install` dirs without a package.json.
+Tauri desktop app. The Electron shell (`pty-server/`, `mcp-bridge/`,
+`app/main.ts`, `app/preload.ts`, `app/ipc/`) was removed in the migration —
+do not look for those dirs; they no longer exist.
 
-- `app/`        Electron main + renderer. The renderer lives at
-               `app/renderer/` (NOT a top-level `/renderer/`). App entry.
-- `pty-server/` WS hub (:18316), node-pty shells, agent messaging, memory.
-- `mcp-bridge/` MCP bridge bundle (copied into `app/dist/` at build).
-- `extension/`  Chrome companion extension.
+Dirs with their own `package.json` (installed separately, non-workspace —
+no root `workspaces` field / `.yarnrc.yml` / `yarn.lock`): root, `app/`,
+`app/renderer/`, `extension/`. Do NOT `npm install` dirs without one.
 
-Other dirs (`demo/ shared/ spike/ tools/ notch-helper/ docs/`) have NO
-`package.json` — never `npm install` them.
+- `src-tauri/`   Tauri (Rust) app. Entry `src/main.rs` → `lib.rs`.
+                 - `lib.rs` — window setup, `save_state`/`load_state`, file/IPC
+                   commands, and the `crewDeckAPI`/`chrome.storage` compat
+                   shim injected as an initialization script.
+                 - `src/ws_hub.rs` + `src/ws_hub/` — WS hub on 127.0.0.1:18316,
+                   Rust PTY shells, agent messaging, memory, Telegram, dispatch.
+                 - `src/bin/mcp_proxy` — the MCP stdio↔ws bridge sidecar
+                   (shipped as `binaries/mcp_proxy` via `externalBin`).
+- `app/renderer/` Renderer (xterm.js + Svelte islands), built by Vite to
+                 `app/renderer/dist/`. NOT a top-level `/renderer/`.
+- `extension/`   Chrome companion extension.
 
-- Install everything:  `./install.sh`   (4 dirs + codesign native modules)
-- Dev run:            `cd app && npm start`  (builds all, launches Electron)
+Other dirs (`shared/ docs/ scripts/`) have NO `package.json`.
+
+- Dev run:  `bash scripts/dev.sh`  (builds renderer + Rust, launches app)
+- Local bundle: `./pack.sh` (Apple Silicon Tauri build + local bundle ZIP)
 - Full file-level layout & diagrams: see `ARCHITECTURE.md` — read it before
   exploring structure with `ls`/`find`; don't re-derive from scratch.
 
@@ -154,42 +181,61 @@ Other dirs (`demo/ shared/ spike/ tools/ notch-helper/ docs/`) have NO
 These files are read 80-400x per month. Key facts extracted so you don't
 need to open them from scratch.
 
-### `pty-server/server.ts` (~1600 lines)
+### `src-tauri/src/ws_hub.rs` + `src-tauri/src/ws_hub/` (~725 lines + submodules)
 
-The WebSocket server on `:9316`. Key facts:
-- `startServer(opts)` — main entry; starts WS on opts.port (default 9316)
-- `handleConnection(ws)` — dispatches by message type to mcp-handlers / dispatch
-- `BROWSER_MCP_TYPES` Set — tools that MUST route to companion extension first (take_screenshot, evaluate_script, mock_api, fill_input, etc.). Falls through to terminal ws if no companion online.
-- `RELOADABLE_MODULES` — hot-reloadable handler files (mcp-handlers, dispatch, etc.)
-- `dispatchStatus` state machine: `idle → dispatched → running → idle`; first PTY output after dispatch triggers `dispatched → running`
-- `mcpClients` — terminals (claude CLI); `companionExtensionClients` — Chrome extension; `extensionClients` — legacy
+The Rust WebSocket hub on `127.0.0.1:18316` (replaced Node `pty-server`).
+- `pub fn start(addr)` — bind the TcpListener, accept WS connections, dispatch by message `type`. Spawned from `lib.rs` on a dedicated tokio runtime.
+- `SessionStore` (`session.rs`) — terminals, dispatch state machine, `broadcast_json()` (the channel the renderer's `stores/ws.ts` consumes). `spawn_pump` pipes a PTY into the session.
+- `pty.rs` — Rust PTY shells (replaced node-pty).
+- `handlers/` — one module per family (messaging, dispatch, plans, consensus, screenshot, retro, cards…).
+- `telegram.rs` — opt-in Telegram notification + remote command poller.
+- `hook.rs` — Claude/Codex hook receiver on `:18317`.
+- `BROWSER_TOOLS` — the set that must route to the companion extension first; falls through to the terminal ws when no companion is online.
+- `dispatchStatus` state machine: `idle → dispatched → running → idle`; first PTY output after dispatch triggers `dispatched → running`.
+- Browser-tool routing lives in `src/bin/mcp_proxy/tools.rs` (`HIDDEN_TOOLS`, `BROWSER_TOOLS`).
 
-### `app/renderer/terminal.ts` (~1800 lines)
+### `src/bin/mcp_proxy/`
+
+The MCP stdio↔ws sidecar (what agents actually talk to). `tools.rs` +
+`tools/*.rs` declare every `mcp__crew__*` tool; `dispatch.rs` forwards each
+call over the WS to the hub. Shipped as `binaries/mcp_proxy` via
+`tauri.conf.json` `externalBin`.
+
+### `app/renderer/terminal.ts` (~2400 lines)
 
 Renderer-side terminal lifecycle. Key exports:
 - `terminals: Map<number, TerminalInstance>` — all live terminals
 - `activeTermId` — currently focused terminal ID
 - `createTerminal(opts?)` — spawn new terminal, wire up xterm.js + WS
 - `removeTerminal(id)` — teardown + cleanup
-- `saveTerminalState()` / `restoreTerminalState()` — persist/restore layout to chrome.storage
-- `connectTerminalWs(inst)` — connects inst to pty-server WS on `PTY_WS_URL` (ws://localhost:18316 default)
+- `saveTerminalState()` / `restoreTerminalState()` — persist/restore layout to chrome.storage (shim-backed)
+- `connectTerminalWs(inst)` — connects inst to the ws_hub WS (port 18316; `CREW_DECK_WS_URL`/`CREW_DECK_PORT`)
 - `waitForTerminalReady(inst)` — resolves when terminal emits readiness marker (`❯`, `Welcome back`, `Shift+Tab`)
-- `availableRoles: RoleConfig[]` — sidebar role list; populated from pty-server on connect
+- `availableRoles: RoleConfig[]` — sidebar role list; populated from ws_hub on connect
 - `setSidebarFilter` — exported from stores/terminals
 
-### `app/main.ts` (~920 lines)
+### `src-tauri/src/lib.rs` (~1200 lines)
 
-Electron main process. Key facts:
-- Spawns pty-server as child process on startup; pipes stdout to electron terminal
-- `resourcePath(...rel)` — resolves paths relative to packaged app root (use this, not `__dirname` joins)
-- `RENDERER_HTML` = `app/renderer/dist/sidepanel.html` — loaded in BrowserWindow
-- `patchStateFile(patch)` — safe merge-write for `~/.crew-deck/state.json`; must throw on parse failure
-- `createWindow()` — creates BrowserWindow (1200x800 default), loads RENDERER_HTML
-- `buildMenu()` — app menu with keyboard shortcuts
-- `autoSyncModelListIfFirstRun()` — fetches available models on first launch
-- IPC handlers registered via `ipc/` directory modules
-- **Packaged asar**: don't `readFileSync` files from inside the package — they silently fail. Inline small resources into this file.
+Tauri app shell + the Electron-compat shim. Key facts:
+- `run()` — `setup()` spawns the ws_hub, registers MCP with the CLIs, starts the
+  annotate HTTP server, builds the `main` webview (`sidepanel.html`), and
+  registers every `#[tauri::command]`.
+- `build_state_seed_script()` — on boot, writes each `~/.koolo-deck/state.json`
+  key into `localStorage` before the renderer loads.
+- `save_state` / `load_state` — merge-write / read of `~/.koolo-deck/state.json`.
+  `save_state` refuses to overwrite a populated array with `[]`
+  (`GUARDED_ARRAYS`); the same guard is mirrored in
+  `commands_misc::merge_state_entries`.
+- `INIT_SCRIPT` — the injected compat layer: defines `window.crewDeckAPI`
+  (a Proxy → `ipc:channel` → Tauri `invoke`), `window.ipcRenderer`, and a
+  `window.chrome.storage` shim over `localStorage`. `stateKeys` is the
+  persistence whitelist; `Storage.prototype.setItem` is wrapped so every write
+  schedules a debounced `save_state`.
+- Renderer event listeners arrive as `crewDeckAPI.onXxx`; the shim maps them to
+  Tauri `event.listen` names by camel→kebab (`onUpdateProgress` →
+  `update-progress`). **Emitted names must match** — an underscore emitter
+  (`update_progress`) will never fire an `onUpdateProgress` listener.
 
-### `app/renderer/sidepanel.ts` (~500 lines)
+### `app/renderer/sidepanel.ts` (~690 lines)
 
 Top-level renderer entry. Coordinates islands, stores, and boot sequence. Imports from `terminal.ts` and mounts Svelte islands. Not usually the right file to edit — prefer the specific island file (`islands/*/`).

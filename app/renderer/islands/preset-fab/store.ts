@@ -25,7 +25,7 @@ export function getDefaultPresets(): PresetItem[] {
     {
       id: 'builtin-show-card',
       label: s.presets.showCard.label,
-      icon: '🎴',
+      icon: '📄',
       prompt: s.presets.showCard.prompt,
       builtIn: true,
     },

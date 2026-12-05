@@ -15,8 +15,6 @@ zip -r -X "$OUTPUT" . \
   -x "app/renderer/dist/*" \
   -x "extension/node_modules/*" \
   -x "extension/dist/*" \
-  -x "mcp-bridge/node_modules/*" \
-  -x "notch-helper/.build/*" \
   -x "node_modules/*" \
   -x ".git/*" \
   -x "app/release/*" \

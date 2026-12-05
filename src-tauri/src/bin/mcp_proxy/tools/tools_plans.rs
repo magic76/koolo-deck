@@ -6,7 +6,7 @@ pub fn tools() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "plan",
-            description: "Declare a multi-step, multi-agent plan. Writes a persistent JSON artifact (~/.crew-deck/plans/<id>.json) + shows the plan tree in the app sidebar for the human to approve before any dispatch fires. Each step names an assignee (another role) and an optional depends_on. Use for tasks that span 3+ agents or 3+ days — not for single-agent work (use TaskCreate for that). Returns the planId; pass it as planId+stepId on subsequent handoff() calls so infra auto-updates step status as workers dispatch/run/finish.",
+            description: "Declare a multi-step, multi-agent plan. Writes a persistent JSON artifact (~/.koolo-deck/plans/<id>.json) + shows the plan tree in the app sidebar for the human to approve before any dispatch fires. Each step names an assignee (another role) and an optional depends_on. Use for tasks that span 3+ agents or 3+ days — not for single-agent work (use TaskCreate for that). Returns the planId; pass it as planId+stepId on subsequent handoff() calls so infra auto-updates step status as workers dispatch/run/finish.",
             input_schema: json!({
                 "type": "object",
                 "properties": {

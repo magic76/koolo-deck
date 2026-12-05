@@ -99,7 +99,245 @@ impl RoleStats {
 const IN_FLIGHT_HORIZON_MS: u64 = 4 * 3_600_000;
 const DEFAULT_DAYS: u64 = 7;
 
-pub async fn handle_retro_generate(params: &Value, _store: &SessionStore) -> Result<Value, String> {
+/// Columns of the multi-window snapshot, in days. A single window's numbers
+/// say nothing about direction — 12 handoffs is busy or idle depending on
+/// what the month looked like.
+const SNAPSHOT_WINDOWS: [u64; 3] = [7, 30, 60];
+
+/// Two identical tool calls (same tool, same arguments) within this gap read
+/// as a retry rather than as two separate pieces of work.
+const RETRY_GAP_MS: u64 = 30_000;
+
+/// dispatched / done / failed inside `window_ms`, counted the same way the
+/// main pass does so a snapshot column can't disagree with the headline.
+fn window_task_counts(
+    by_task: &HashMap<String, (Option<&Value>, Option<&Value>, Option<&Value>)>,
+    now: u64,
+    window_ms: u64,
+) -> (u64, u64, u64) {
+    let cutoff = now.saturating_sub(window_ms);
+    let (mut dispatched, mut done, mut failed) = (0u64, 0u64, 0u64);
+    for (disp, replied, reported) in by_task.values() {
+        let Some(disp_ev) = disp else { continue };
+        let ts = disp_ev
+            .get("dispatched_at")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        if ts < cutoff {
+            continue;
+        }
+        let dispatcher = disp_ev
+            .get("dispatcher_role")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if dispatcher == "companion" || dispatcher == "user" || dispatcher.is_empty() {
+            continue;
+        }
+        dispatched += 1;
+        if let Some(rep) = reported {
+            if rep.get("status").and_then(|v| v.as_str()) == Some("failed") {
+                failed += 1;
+            } else {
+                done += 1;
+            }
+        } else if replied.is_some() || now.saturating_sub(ts) > IN_FLIGHT_HORIZON_MS {
+            done += 1;
+        }
+    }
+    (dispatched, done, failed)
+}
+
+struct CwdFriction {
+    calls: u64,
+    errors: u64,
+    retries: u64,
+}
+
+impl CwdFriction {
+    fn new() -> Self {
+        CwdFriction {
+            calls: 0,
+            errors: 0,
+            retries: 0,
+        }
+    }
+
+    fn pct(&self) -> u64 {
+        if self.calls == 0 {
+            return 0;
+        }
+        (self.errors + self.retries) * 100 / self.calls
+    }
+}
+
+/// Days since the Unix epoch for a civil date (Howard Hinnant's
+/// days_from_civil — the inverse of `days_to_ymd` below).
+fn ymd_to_days(y: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = ((m + 9) % 12) as i64;
+    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+/// `2026-09-09T04:04:03.972Z` → epoch ms. Transcript timestamps are always
+/// this shape; anything else is skipped rather than guessed at.
+fn parse_iso_ms(s: &str) -> Option<u64> {
+    let b = s.as_bytes();
+    if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' {
+        return None;
+    }
+    let num = |a: usize, z: usize| -> Option<i64> { s.get(a..z)?.parse::<i64>().ok() };
+    let days = ymd_to_days(num(0, 4)?, num(5, 7)? as u32, num(8, 10)? as u32);
+    let secs = days * 86_400 + num(11, 13)? * 3600 + num(14, 16)? * 60 + num(17, 19)?;
+    if secs < 0 {
+        return None;
+    }
+    Some(secs as u64 * 1000)
+}
+
+/// Nearest ancestor holding a `.git`. Agents start in whatever subdirectory
+/// suits them, so without this one repo fans out into a dozen rows and no
+/// row has enough calls to mean anything.
+fn repo_root_of(path: &str) -> String {
+    let mut dir = PathBuf::from(path);
+    loop {
+        if dir.join(".git").exists() {
+            return dir.display().to_string();
+        }
+        if !dir.pop() || dir.parent().is_none() {
+            return path.to_string();
+        }
+    }
+}
+
+/// Identity of a tool call: the tool plus its arguments. Same tool with
+/// different arguments is more work, not a retry — reading three files in a
+/// row must not read as two retries.
+fn call_key(name: &str, input: Option<&Value>) -> u64 {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    name.hash(&mut hasher);
+    if let Some(value) = input {
+        value.to_string().hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+/// Per-repo tool volume, hard errors and retries, read from the Claude Code
+/// session transcripts. Streams line by line — one transcript can be tens of
+/// MB and only a handful of its lines are tool traffic.
+fn scan_transcript_friction(cutoff: u64) -> HashMap<String, CwdFriction> {
+    use std::io::{BufRead, BufReader};
+    let mut out: HashMap<String, CwdFriction> = HashMap::new();
+    // cwd → repo root. Resolving walks the filesystem, and a transcript
+    // repeats the same cwd on every line.
+    let mut root_cache: HashMap<String, String> = HashMap::new();
+    let Ok(project_dirs) = fs::read_dir(home().join(".claude/projects")) else {
+        return out;
+    };
+    for project in project_dirs.flatten() {
+        let Ok(files) = fs::read_dir(project.path()) else {
+            continue;
+        };
+        for file in files.flatten() {
+            let path = file.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                continue;
+            }
+            // A transcript last written before the window opened cannot hold
+            // an in-window entry — skip it without parsing a single line.
+            let in_window = fs::metadata(&path)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64 >= cutoff)
+                .unwrap_or(true);
+            if !in_window {
+                continue;
+            }
+            let Ok(handle) = fs::File::open(&path) else {
+                continue;
+            };
+            // Per transcript: call identity → when it last ran, for retry
+            // detection.
+            let mut last_call: HashMap<u64, u64> = HashMap::new();
+            for line in BufReader::new(handle).lines().map_while(Result::ok) {
+                let Ok(record) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
+                let Some(ts) = record
+                    .get("timestamp")
+                    .and_then(Value::as_str)
+                    .and_then(parse_iso_ms)
+                else {
+                    continue;
+                };
+                if ts < cutoff {
+                    continue;
+                }
+                let cwd = record.get("cwd").and_then(Value::as_str).unwrap_or("");
+                if cwd.is_empty() {
+                    continue;
+                }
+                let repo = root_cache
+                    .entry(cwd.to_string())
+                    .or_insert_with(|| repo_root_of(cwd))
+                    .clone();
+                let Some(blocks) = record
+                    .get("message")
+                    .and_then(|m| m.get("content"))
+                    .and_then(Value::as_array)
+                else {
+                    continue;
+                };
+                for block in blocks {
+                    match block.get("type").and_then(Value::as_str) {
+                        Some("tool_use") => {
+                            let key = call_key(
+                                block.get("name").and_then(Value::as_str).unwrap_or(""),
+                                block.get("input"),
+                            );
+                            let entry =
+                                out.entry(repo.clone()).or_insert_with(CwdFriction::new);
+                            entry.calls += 1;
+                            if let Some(prev) = last_call.get(&key) {
+                                if ts.saturating_sub(*prev) <= RETRY_GAP_MS {
+                                    entry.retries += 1;
+                                }
+                            }
+                            last_call.insert(key, ts);
+                        }
+                        Some("tool_result") => {
+                            if block.get("is_error").and_then(Value::as_bool) == Some(true) {
+                                out.entry(repo.clone())
+                                    .or_insert_with(CwdFriction::new)
+                                    .errors += 1;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// `/Users/me/git/x` → `~/git/x`, so the table stays readable.
+fn tilde(path: &str) -> String {
+    let home = home().display().to_string();
+    match path.strip_prefix(&home) {
+        Some(rest) if rest.is_empty() => "~".to_string(),
+        Some(rest) => format!("~{rest}"),
+        None => path.to_string(),
+    }
+}
+
+pub async fn handle_retro_generate(params: &Value, store: &SessionStore) -> Result<Value, String> {
     let days = params
         .get("days")
         .and_then(|v| v.as_u64())
@@ -110,7 +348,7 @@ pub async fn handle_retro_generate(params: &Value, _store: &SessionStore) -> Res
     let cutoff = now.saturating_sub(window_ms);
 
     // ---- dispatches ----
-    let dispatch_path = home().join(".crew-deck/dispatches.jsonl");
+    let dispatch_path = home().join(".koolo-deck/dispatches.jsonl");
     let dispatch_events = read_jsonl(&dispatch_path);
     let mut by_task: HashMap<String, (Option<&Value>, Option<&Value>, Option<&Value>)> =
         HashMap::new();
@@ -221,7 +459,7 @@ pub async fn handle_retro_generate(params: &Value, _store: &SessionStore) -> Res
     }
 
     // ---- plans ----
-    let plans_dir = home().join(".crew-deck/plans");
+    let plans_dir = home().join(".koolo-deck/plans");
     let mut plan_status_counts: HashMap<String, u64> = HashMap::new();
     let mut total_plans = 0u64;
     if let Ok(entries) = fs::read_dir(&plans_dir) {
@@ -245,8 +483,9 @@ pub async fn handle_retro_generate(params: &Value, _store: &SessionStore) -> Res
     }
 
     // ---- messages ----
-    let msgs_dir = home().join(".crew-deck/messages");
+    let msgs_dir = home().join(".koolo-deck/messages");
     let mut total_msgs = 0u64;
+    let mut msgs_by_window = [0u64; SNAPSHOT_WINDOWS.len()];
     let mut pair_counter: HashMap<String, u64> = HashMap::new();
     let mut msg_files: Vec<String> = Vec::new();
     if let Ok(rd) = fs::read_dir(&msgs_dir) {
@@ -258,8 +497,11 @@ pub async fn handle_retro_generate(params: &Value, _store: &SessionStore) -> Res
         }
     }
     msg_files.sort();
-    // Compute cutoff date key for filtering.
-    let cutoff_days = (cutoff / 1000) as i64 / 86400;
+    // Widen the file filter to the longest snapshot column so the 30d/60d
+    // numbers see their own history. Every row is still bucketed by its own
+    // timestamp below, so the reported window is unaffected.
+    let widest_ms = window_ms.max(SNAPSHOT_WINDOWS[SNAPSHOT_WINDOWS.len() - 1] * 86_400_000);
+    let cutoff_days = (now.saturating_sub(widest_ms) / 1000) as i64 / 86400;
     let cutoff_key = days_to_date_key(cutoff_days);
     for name in &msg_files {
         if name[..10] < cutoff_key[..] {
@@ -268,6 +510,11 @@ pub async fn handle_retro_generate(params: &Value, _store: &SessionStore) -> Res
         let path = msgs_dir.join(name);
         for msg in read_jsonl(&path) {
             let ts = msg.get("timestamp").and_then(|v| v.as_u64()).unwrap_or(0);
+            for (i, w) in SNAPSHOT_WINDOWS.iter().enumerate() {
+                if ts >= now.saturating_sub(w * 86_400_000) {
+                    msgs_by_window[i] += 1;
+                }
+            }
             if ts < cutoff {
                 continue;
             }
@@ -284,10 +531,15 @@ pub async fn handle_retro_generate(params: &Value, _store: &SessionStore) -> Res
         }
     }
     // Legacy single-file log.
-    let legacy = home().join(".crew-deck/messages.jsonl");
+    let legacy = home().join(".koolo-deck/messages.jsonl");
     if legacy.is_file() {
         for msg in read_jsonl(&legacy) {
             let ts = msg.get("timestamp").and_then(|v| v.as_u64()).unwrap_or(0);
+            for (i, w) in SNAPSHOT_WINDOWS.iter().enumerate() {
+                if ts >= now.saturating_sub(w * 86_400_000) {
+                    msgs_by_window[i] += 1;
+                }
+            }
             if ts < cutoff {
                 continue;
             }
@@ -312,7 +564,7 @@ pub async fn handle_retro_generate(params: &Value, _store: &SessionStore) -> Res
         format!("{y:04}-{m:02}-{d:02}")
     };
     let mut out = String::new();
-    out.push_str(&format!("# Crew Deck retro — {date}\n\n"));
+    out.push_str(&format!("# Koolo Deck retro — {date}\n\n"));
     out.push_str(&format!(
         "_Window: last **{days} days** · generated locally · no LLM calls._\n\n"
     ));
@@ -329,6 +581,44 @@ pub async fn handle_retro_generate(params: &Value, _store: &SessionStore) -> Res
             .collect::<Vec<_>>()
             .join(" · ")
     ));
+
+    // Multi-window snapshot — one window's counts carry no direction. Same
+    // counting rules as the headline, three horizons side by side.
+    out.push_str("### Multi-window snapshot\n\n");
+    out.push_str("| Metric | ");
+    for w in SNAPSHOT_WINDOWS {
+        out.push_str(&format!("Last {w}d | "));
+    }
+    out.push_str("\n|---|");
+    for _ in SNAPSHOT_WINDOWS {
+        out.push_str("---:|");
+    }
+    out.push('\n');
+    let snapshots: Vec<(u64, u64, u64)> = SNAPSHOT_WINDOWS
+        .iter()
+        .map(|w| window_task_counts(&by_task, now, w * 86_400_000))
+        .collect();
+    for (label, pick) in [
+        ("Tasks dispatched", 0usize),
+        ("Tasks done", 1),
+        ("Tasks failed", 2),
+    ] {
+        out.push_str(&format!("| {label} | "));
+        for s in &snapshots {
+            let v = match pick {
+                0 => s.0,
+                1 => s.1,
+                _ => s.2,
+            };
+            out.push_str(&format!("{v} | "));
+        }
+        out.push('\n');
+    }
+    out.push_str("| Messages | ");
+    for count in msgs_by_window {
+        out.push_str(&format!("{count} | "));
+    }
+    out.push_str("\n\n");
 
     // Roles table
     if !roles.is_empty() {
@@ -398,6 +688,41 @@ pub async fn handle_retro_generate(params: &Value, _store: &SessionStore) -> Res
         out.push_str("\n");
     }
 
+    // Friction analysis — the handoff counts say whether work finished, not
+    // how hard it was. This is the only section that reads the agents' own
+    // tool traffic.
+    let friction = scan_transcript_friction(cutoff);
+    let mut friction_rows: Vec<(&String, &CwdFriction)> = friction
+        .iter()
+        // Under ~10 calls a single retry reads as 50% friction. Noise, not signal.
+        .filter(|(_, f)| f.calls >= 10)
+        .collect();
+    if !friction_rows.is_empty() {
+        // Absolute count, not percentage: 3% of 2300 calls is 70 real
+        // stumbles, while 5% of 39 is two and tells you nothing.
+        friction_rows.sort_by(|a, b| {
+            (b.1.errors + b.1.retries)
+                .cmp(&(a.1.errors + a.1.retries))
+                .then(b.1.calls.cmp(&a.1.calls))
+        });
+        out.push_str("## Friction analysis (tool errors + retries)\n\n");
+        out.push_str("| Repo | Errors | Retries | Total calls | Friction % |\n");
+        out.push_str("|---|---:|---:|---:|---:|\n");
+        for (cwd, f) in friction_rows.iter().take(12) {
+            out.push_str(&format!(
+                "| `{}` | {} | {} | {} | {}% |\n",
+                tilde(cwd),
+                f.errors,
+                f.retries,
+                f.calls,
+                f.pct()
+            ));
+        }
+        out.push_str(
+            "\n_Errors = a `tool_result` the system rejected (`is_error:true`). Retries = the same tool fired again with the **same arguments** within 30s — a repeat, not three files read in a row. Rows are ranked by errors + retries rather than by percentage, since a small percentage of a large call volume is the bigger pile. A repo near the top is one where agents fought the environment: a missing binary, a stale cache, a wrong path._\n\n",
+        );
+    }
+
     // Top message pairs
     let mut pairs: Vec<(&String, &u64)> = pair_counter.iter().collect();
     pairs.sort_by(|a, b| b.1.cmp(a.1));
@@ -447,7 +772,7 @@ pub async fn handle_retro_generate(params: &Value, _store: &SessionStore) -> Res
     out.push('\n');
 
     out.push_str("## Want narrative insight? Paste this into Claude\n\n```\n");
-    out.push_str("I'm sharing a Crew Deck retrospective. Read carefully, then:\n");
+    out.push_str("I'm sharing a Koolo Deck retrospective. Read carefully, then:\n");
     out.push_str("1. Identify the top 3 friction patterns the data hints at.\n");
     out.push_str("2. For each, propose a concrete change — code, config, or workflow.\n");
     out.push_str(
@@ -456,7 +781,7 @@ pub async fn handle_retro_generate(params: &Value, _store: &SessionStore) -> Res
     out.push_str("4. Be honest if a signal is too noisy to draw a conclusion.\n\n");
     out.push_str("Retro follows:\n```\n");
 
-    let retro_dir = home().join(".crew-deck/retro");
+    let retro_dir = home().join(".koolo-deck/retro");
     let _ = fs::create_dir_all(&retro_dir);
     let out_path = retro_dir.join(format!("{date}.md"));
     if let Err(e) = fs::write(&out_path, &out) {
@@ -498,6 +823,15 @@ pub async fn handle_retro_generate(params: &Value, _store: &SessionStore) -> Res
         serde_json::to_string_pretty(&config).unwrap_or_default(),
     );
     let _ = fs::copy(&html_path, pages_dir.join("report.html"));
+
+    // The sidebar list is only rebuilt on mount and on the Tauri
+    // `user-pages-updated` event, which only user_pages_delete emits. Writing
+    // the directory is invisible to a running app without this — the retro
+    // page shows up on the next restart and looks like /retro did nothing.
+    // Carries no payload; the renderer rescans through user_pages_list().
+    store
+        .broadcast_json(&json!({ "type": "user_pages_updated" }))
+        .await;
 
     Ok(json!({ "report": out, "path": out_path.to_string_lossy() }))
 }

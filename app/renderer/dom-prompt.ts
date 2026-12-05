@@ -99,9 +99,10 @@ export function domPrompt(label: string, defaultValue: string = '', placeholder?
     cancel.addEventListener('click', () => finish(null));
     overlay.addEventListener('click', (e) => { if (e.target === overlay) finish(null); });
     field.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); finish(null); }
-      else if (e.key === 'Enter' && !opts.multiline) { e.preventDefault(); submit(); }
-      else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); }
+      const ke = e as KeyboardEvent;
+      if (ke.key === 'Escape') { ke.preventDefault(); finish(null); }
+      else if (ke.key === 'Enter' && !opts.multiline) { ke.preventDefault(); submit(); }
+      else if (ke.key === 'Enter' && (ke.metaKey || ke.ctrlKey)) { ke.preventDefault(); submit(); }
     });
 
     requestAnimationFrame(() => { field.focus(); if (!opts.multiline) (field as HTMLInputElement).select(); });

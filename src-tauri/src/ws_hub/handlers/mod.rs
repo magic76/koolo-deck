@@ -6,6 +6,7 @@ pub mod cards;
 pub mod consensus;
 pub mod dispatch;
 pub mod dispatch_events;
+pub mod introspect;
 pub mod memory;
 pub mod messaging;
 pub mod plans;

@@ -250,6 +250,58 @@ body {
   background: var(--bg-elev-2);
 }
 
+/* Terminal opacity (Settings › Appearance).
+ *
+ * The window is built transparent, but letting the desktop through takes more
+ * than that: every layer painting above it in the terminal's column has to stop
+ * — the container's own backdrop, and the body behind it. Gated on a class so
+ * the default (100%) leaves the whole app painting exactly as it did; a
+ * transparent body is not something to hand people who never asked for it.
+ *
+ * Panels drawn over a transparent body need their own background. */
+body.term-transparent {
+  background: transparent;
+}
+body.term-transparent #terminal-container {
+  background: rgba(30, 30, 30, var(--term-opacity, 1));
+}
+/* Row mode is the one sidebar layout that paints nothing of its own — it let
+   the body show through, which cost nothing while the body was opaque. With a
+   transparent body that same rule hands the desktop straight through the
+   sidebar's chrome (top row, My Pages, footer); only #agent-list has a
+   backdrop, which is why the list looked solid and the strips around it did
+   not. Opacity is for the terminal, not the sidebar. */
+body.term-transparent #agent-sidebar.sidebar-row {
+  background: var(--bg-elev-1);
+}
+/* #agent-sidebar stops 40px short of the bottom (`height: calc(100vh - 40px)`)
+   and the fixed footer is only as tall as its buttons, so a band of the left
+   column belongs to neither — the body showed through it, i.e. the desktop.
+   An outer box-shadow offset straight down paints a copy of the sidebar's own
+   box below itself: exactly the sidebar's width, nothing spilled sideways over
+   the terminal, and no layout touched. #terminal-body clips the overhang. */
+body.term-transparent #agent-sidebar {
+  box-shadow: 0 calc(100vh - 40px) 0 0 var(--bg-elev-1);
+}
+/* #workspace-content is rounded on its left edge and clips to that radius, so
+   the sliver outside each arc is painted by whatever is behind it — the body,
+   i.e. the desktop. An ancestor cannot fill it: every ancestor also covers the
+   terminal, and an opaque one there would make the pane solid again. An outer
+   box-shadow is the one thing that paints strictly outside the border box and
+   follows its radius, so it fills the corner slivers and nothing else.
+   #workspace-main clips the spread; #terminal-top-bar is positioned with
+   z-index 20 and stays above it. */
+body.term-transparent #workspace-content {
+  box-shadow: 0 0 0 100vmax var(--bg-elev-1);
+}
+/* xterm's own scroll viewport paints an opaque sheet inside every pane (it is
+   there so the hidden scrollbar gutter matches the sidebar). It sits above the
+   canvas, so with it left alone the window is transparent and nothing shows
+   through — which is exactly what happened the first time this shipped. */
+body.term-transparent .xterm .xterm-viewport {
+  background-color: transparent !important;
+}
+
 #terminal-container {
   flex: 1;
   min-width: 0;
@@ -483,41 +535,154 @@ body {
 .term-launch-btn:hover { background: var(--accent-soft); }
 .term-launch-btn:active { background: var(--accent-soft); }
 
-/* Per-pane role badge — top-right pill so the user can tell panes
-   apart at a glance (especially in grid mode where multiple
-   terminals are visible). Sits ABOVE the xterm via z-index;
-   pointer-events:none so clicks fall through to the terminal.
-   Hidden by inline style when inst.role is empty. The Launch button
-   (when visible) sits at the same corner; that overlap is brief —
-   Launch disappears as soon as the CLI starts. */
-.term-role-label {
+/* Per-pane HUD card — top-right. Role, team, the task line, and the git / PR /
+   port facts derived from this pane's cwd. Replaces the separate role and team
+   pills, which each hardcoded a `top` to dodge the other and still collided
+   with the Launch button.
+
+   Sits ABOVE the xterm via z-index and is pointer-transparent, so clicking the
+   terminal's top-right corner still reaches the terminal. It covers real
+   output — Ghostty-style, there is no way to make the terminal reserve the
+   space — so it fades out while the pointer is near it (.pointer-near). */
+.pane-card {
   position: absolute;
   top: 6px;
   right: 8px;
   z-index: 6;
-  background: color-mix(in srgb, var(--bg-elev-2) 70%, transparent);
-  color: var(--fg);
-  font: 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
-  padding: 2px 8px;
+  width: 216px;
+  box-sizing: border-box;
+  /* Fixed *light* surface and dark text, not theme tokens. The card only ever
+     sits on a terminal pane, and that pane is #1e1e1e whichever theme the app
+     is in — so a light card reads the same either way, and the accent colours
+     below are literals picked to stay legible on it. */
+  background: rgba(232, 234, 238, 0.95);
+  color: #15171c;
+  font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 8px 10px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(0, 0, 0, 0.16);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
   pointer-events: none;
   user-select: none;
   letter-spacing: 0.2px;
-  backdrop-filter: blur(4px);
-  max-width: 240px;
+  backdrop-filter: blur(6px);
+  transition: opacity 0.14s ease;
+}
+.pane-card.has-team {
+  border-color: color-mix(in srgb, var(--pane-card-accent) 55%, transparent);
+}
+/* The focused pane's card carries a coloured edge. With several panes up — or
+   one, with this card sitting over live output — the card is the only thing
+   that says which terminal the keyboard is going to. Team colour would not do
+   it: two panes of the same team are the common case. */
+/* A pane taken out to its own window: its native view went with it, so the
+   pane is empty here — say where it went instead of showing a dead rectangle. */
+.term-instance.pane-detached { position: relative; }
+.pane-detached-note { display: none; }
+.term-instance.pane-detached .pane-detached-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  visibility: visible;
+  padding: 0 28px;
+  text-align: center;
+  color: #8b93a7;
+  background: #1e1e1e;
+  font-size: 12px;
+}
+
+.pane-card.is-active {
+  /* Amber on pale yellow rather than the focus blue: the two now belong to the
+     same "this is the pane you are in" signal. A tinted fill, not just an edge —
+     the border alone is easy to miss when the card is the only thing naming the
+     pane — but kept pale, so the dark text and accent colours keep their
+     contrast. */
+  border-color: #b8860b;
+  background: rgba(251, 240, 184, 0.95);
+}
+/* The card is worth less than the output it covers whenever the user is
+   reaching into that corner. */
+.pane-card.pointer-near { opacity: 0.12; }
+
+.pane-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pane-card-role {
+  color: #15171c;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.pane-card-team {
+  flex: none;
+  font-size: 10px;
+  font-weight: 600;
+  color: #fff;
+  background: color-mix(in srgb, var(--pane-card-accent, #666) 82%, transparent);
+  padding: 1px 6px;
+  border-radius: 8px;
+  max-width: 88px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane-card-title {
+  color: #15171c;
+  font-size: 10px;
+  opacity: 0.85;
+  margin-top: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane-card-task {
+  color: #5b6472;
+  margin: 2px 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Only draw the divider when there is a task line above it to divide from. */
+.pane-card.has-task .pane-card-rows {
+  border-top: 1px solid rgba(0, 0, 0, 0.12);
+  padding-top: 6px;
+}
+.pane-card-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.pane-card-row + .pane-card-row { margin-top: 2px; }
+.pane-card-row > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pane-card-issue { color: #9a6700; }
+.pane-card-branch { color: #0969da; }
+.pane-card-dirty { color: #9a6700; flex: none; }
+.pane-card-dim { color: #5b6472; }
+.pane-card-pr { flex: none; }
+.pane-card-pr.open { color: #1a7f37; }
+.pane-card-pr.merged { color: #8250df; }
+.pane-card-pr.closed { color: #cf222e; }
+.pane-card-dot { flex: none; }
+.pane-card-dot.up { color: #1a7f37; }
+.pane-card-dot.down { color: #8b93a7; }
 
-/* Zoom-pane button — below the role label, top-right. Hidden in tab
-   mode; visible only in grid mode. Active (zoomed) state mirrors the
-   parent .grid-zoomed class so it stays in sync with toggleGridZoom. */
 .term-zoom-btn {
   display: none;
   position: absolute;
-  top: 30px;
+  /* Below the pane card, whose height varies with how many fact rows resolved;
+     the card reports it via --pane-card-h so this never has to guess. */
+  top: calc(10px + var(--pane-card-h, 96px));
   right: 8px;
   z-index: 7;
   width: 22px;
@@ -564,6 +729,16 @@ body {
 }
 #terminal-top-bar .terminal-top-bar-spacer { flex: 1; }
 
+/* Native terminal owns the pane. Hide the webview terminal — its canvas would
+   show through the native view's translucent background (the ghosting seen at
+   opacity < 1). */
+body.native-term-active #terminal-container .term-instance { visibility: hidden; }
+/* Everything the native views do not cover — the divider tracks, the slivers
+   outside each view's rounded corners — falls through to this container. Leave
+   it transparent so the app's own background shows between the panes; forcing
+   the terminal colour here flattened the whole area to black and lost that. */
+body.native-term-active #terminal-container { background: transparent; }
+
 #terminal-top-bar button {
   background: transparent;
   border: 1px solid var(--border-strong);
@@ -589,6 +764,12 @@ body {
   padding: 0;
   justify-content: center;
 }
+#terminal-top-bar > .top-bar-feedback-link {
+  flex-basis: auto;
+  min-width: 0;
+  width: auto;
+  padding: 0 10px;
+}
 #terminal-top-bar > button,
 #terminal-top-bar #grid-config > button {
   flex: 0 0 26px;
@@ -596,6 +777,10 @@ body {
   height: 26px;
   padding: 0;
   justify-content: center;
+}
+#terminal-top-bar > .top-bar-feedback-link {
+  flex: 0 0 auto;
+  width: auto;
 }
 #terminal-top-bar button:hover {
   background: var(--accent-soft);
@@ -606,6 +791,30 @@ body {
   background: var(--accent-soft);
   color: var(--accent);
 }
+/* Feedback link — anchor (opens GHE issues in system browser), styled
+   as a yellow CTA in the top-bar icon cluster. Wider than the pure
+   icon buttons: padded + carries a "Feedback" label. */
+#terminal-top-bar .top-bar-feedback-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  color: var(--warning);
+  text-decoration: none;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 500;
+  transition: all 0.15s ease;
+}
+#terminal-top-bar .top-bar-feedback-link:hover {
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+  color: var(--warning);
+}
+#terminal-top-bar .top-bar-feedback-link svg { width: 14px; height: 14px; }
+#terminal-top-bar .top-bar-feedback-link .feedback-label { line-height: 1; }
+
 /* Terminal panes start BELOW the top bar. */
 #terminal-container:not(.grid-mode) .term-instance {
   position: absolute;
@@ -649,6 +858,21 @@ body {
   grid-row: 1;
 }
 
+/* Team accent — same-team panes share a colored corner bracket at the
+   top-right plus a pill above the role name. --team-accent set inline. */
+#terminal-container.grid-mode .term-instance.has-team::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  border-top: 3px solid var(--team-accent, transparent);
+  border-right: 3px solid var(--team-accent, transparent);
+  border-top-right-radius: 5px;
+  pointer-events: none;
+  z-index: 5;
+}
 /* Xterm scrollbar — slim 2px bar, matches the #agent-list style.
  * Background stays var(--bg-elev-1) so the bar visually disappears into the
  * pane until the user scrolls. */
@@ -899,9 +1123,19 @@ body {
 #term-find-prev:hover, #term-find-next:hover { background: rgba(255,255,255,0.08); color: var(--fg); }
 #term-find-close:hover { background: rgba(200,50,50,0.3); color: var(--danger); }
 
-/* Draggable dividers that sit in the grid's gap tracks. */
+/* Draggable dividers that sit in the grid's gap tracks.
+ *
+ * Painted dark rather than in a foreground tone. The tracks used to sit in a
+ * container tinted --bg-elev-2, where a --fg-faint bar read as a seam between
+ * two panels; with native views the panes are flat terminal black on both
+ * sides, and the same bar reads as a light stripe laid over them. A colour
+ * darker than the terminal keeps the split legible as a cut rather than an
+ * object, and hover still lights it up so it stays findable as a handle. */
 .grid-divider {
-  background: var(--fg-faint);
+  /* A literal, not a theme token: this sits between two terminal panes, whose
+     colour does not follow the app theme. `var(--bg)` is #ffffff in the light
+     theme, which is how this became a white stripe across black panes. */
+  background: #121212;
   z-index: 3;
   transition: background 0.1s;
 }
@@ -1436,15 +1670,6 @@ body {
   color: var(--accent);
 }
 #btn-chat-mode.active {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-#btn-crew-ai {
-  /* Inherits 26px square + radius-sm from #terminal-top-bar > button. */
-  color: var(--fg-muted);
-}
-#btn-crew-ai:hover {
   background: var(--accent-soft);
   color: var(--accent);
 }

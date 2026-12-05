@@ -1,7 +1,8 @@
 // Crew Bridge — MAIN world half.
 //
 // Runs in the page's MAIN world so it can write `window.__crewBridge`
-// directly, which is the surface local development pages feature-detect. MAIN-world content scripts cannot
+// directly, which is the surface local development pages feature-detect.
+// MAIN-world content scripts cannot
 // use chrome.runtime, so this script talks to its ISOLATED-world
 // sibling (crew-bridge-isolated.ts) via window.postMessage, which in
 // turn relays to the background service worker.

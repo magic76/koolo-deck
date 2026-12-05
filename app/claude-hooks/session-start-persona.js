@@ -29,7 +29,9 @@ process.stdin.on('end', () => {
   } catch {}
   if (source === 'resume' || source === 'compact') process.exit(0);
 
-  const body = JSON.stringify({ sessionId: SESSION_ID });
+  // Say why it fired: the hub debounces a duplicate `startup` (a second copy of
+  // this hook, a respawning terminal) but always lets `clear` through.
+  const body = JSON.stringify({ sessionId: SESSION_ID, source });
   const req = http.request({
     hostname: '127.0.0.1',
     port: HOOK_PORT,

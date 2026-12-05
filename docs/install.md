@@ -1,4 +1,4 @@
-# Crew Deck — Installation Guide
+# Koolo Deck — Installation Guide
 
 ## Prerequisites
 
@@ -13,9 +13,9 @@
 
 ## 1. Install the Desktop App
 
-1. Follow the source build instructions in the README and run `./pack.sh` on Apple Silicon macOS.
-2. Unzip the local bundle and copy **Crew Deck** into `/Applications`.
-3. Launch **Crew Deck** — macOS may prompt to allow it on first run.
+1. Download the latest `.dmg` from the Releases page.
+2. Open the `.dmg`, drag **Koolo Deck** into `/Applications`.
+3. Launch **Koolo Deck** — macOS may prompt to allow it on first run.
 
 > The app starts a local WebSocket server at `ws://localhost:18316` which all agents and (optionally) the browser extension connect to.
 
@@ -23,17 +23,18 @@
 
 ## 2. MCP Server Registration (automatic)
 
-Crew Deck ships a bundled MCP bridge that gives Claude Code and Codex tools like `send_message`, `recall`, `handoff`, etc.
+Koolo Deck ships a bundled MCP proxy (`mcp_proxy`) that gives Claude Code, Codex, and OpenCode tools like `send_message`, `recall`, `handoff`, etc.
 
 **You don't need to do anything** — every time the app launches, it:
 
-- Deploys the bundled bridge to `~/Library/Application Support/Crew Deck/mcp/mcp-bridge.cjs`
+- Resolves the bundled `mcp_proxy` sidecar binary (shipped alongside the app via Tauri `externalBin` — no separate copy)
 - Registers a `crew` MCP server entry in Claude Code (`~/.claude.json`)
 - Registers a `crew` MCP server entry in Codex (`~/.codex/config.toml`, with `env_vars = ["CREW_DECK_SESSION_ID"]`) — only if Codex is installed (`~/.codex/` exists)
+- Registers a `crew` MCP server entry in OpenCode (`opencode.jsonc`) — only if OpenCode is installed
 
 Verify anytime with `claude mcp list` — `crew` should show ✓.
 
-If you install Codex **after** Crew Deck, or something looks wrong, use **Settings → Diagnostics → Re-register MCP** inside the app to force a re-install.
+If you install Codex **after** Koolo Deck, or something looks wrong, use **Settings → Diagnostics → Re-register MCP** inside the app to force a re-install.
 
 ---
 
@@ -53,23 +54,23 @@ Install only if you want agents to interact with the browser — inspect DOM, fi
 
 The extension is loaded as an **unpacked extension** (not on the Chrome Web Store).
 
-1. Open Crew Deck → click **⚙ Settings** → scroll to **Browser Extension**.
+1. Open Koolo Deck → click **⚙ Settings** → scroll to **Browser Extension**.
 2. Click **Copy to folder…** and pick a stable location (e.g. `~/Documents`). This prevents the path from changing on app updates.
 3. Open Chrome → go to `chrome://extensions` → enable **Developer mode** (top-right toggle).
 4. Click **Load unpacked** → navigate to the folder you picked → select it.
-5. Pin the **Crew Deck** icon in the Chrome toolbar.
+5. Pin the **Koolo Deck** icon in the Chrome toolbar.
 
-> After manually installing a new app version, Crew Deck syncs the extension bundle to the folder you picked. Return to `chrome://extensions` and click the **↺ reload** icon on the Crew Deck card to pick up changes.
+> On future app updates, Koolo Deck auto-syncs the extension bundle to the folder you picked. Return to `chrome://extensions` and click the **↺ reload** icon on the Koolo Deck card to pick up changes.
 
 ---
 
 ## 5. Telegram Notifications (optional)
 
-Install only if you want a ping on your phone whenever an agent calls `notify_user`.
+Install only if you want a ping on your phone whenever an agent calls `send_message(to: "user", …)`.
 
 1. Open Telegram → search `@BotFather` → send `/newbot` → follow the prompts → copy the **Bot Token**.
 2. Open your new bot in Telegram and send it any message (e.g. `/start`).
-3. In Crew Deck → **Settings** → **Telegram Notifications**:
+3. In Koolo Deck → **Settings** → **Telegram Notifications**:
    - Paste the **Bot Token**.
    - Click **Auto-detect** to find your Chat ID automatically.
    - Check **Enabled** → **Save**.
@@ -82,7 +83,7 @@ Install only if you want a ping on your phone whenever an agent calls `notify_us
 ## 6. Quick Start
 
 ```
-Open Crew Deck
+Open Koolo Deck
  └─ New terminal → run `claude` → assign role "manager"
  └─ New terminal → run `claude` → assign role "dev"
 
@@ -102,7 +103,7 @@ Manager receives inline: [report from dev | id:7 | done] done, see PR #42
 | Symptom | Fix |
 |---|---|
 | Agent shows "sender identity unknown" | Restart the Claude CLI terminal so it re-reads the `CREW_DECK_SESSION_ID` env var |
-| Extension shows "Disconnected" | Make sure Crew Deck desktop app is running (`ws://localhost:18316` must be reachable) |
+| Extension shows "Disconnected" | Make sure Koolo Deck desktop app is running (`ws://localhost:18316` must be reachable) |
 | `browser_call` returns `origin-denied` | Add the page's origin to **Settings → browser_call allowlist** |
 | MCP tools not found in Claude Code | Use **Settings → Diagnostics → Re-register MCP** to force a re-install |
 | Telegram test ping fails | Double-check the Bot Token format (`123456:AAH-xxxx`) and that you've messaged the bot at least once |

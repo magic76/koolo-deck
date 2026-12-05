@@ -1,0 +1,6 @@
+# Build output. `build.rs` compiles libNativeTerm.dylib into OUT_DIR and mirrors
+# it here so `tauri.conf.json`'s bundle.macOS.frameworks can name a stable path
+# without knowing the OUT_DIR hash. It is generated on every build and is
+# architecture-specific — release.sh builds arm64 and x86_64 in turn, and both
+# write this same file — so it must never be the thing a checkout relies on.
+build/

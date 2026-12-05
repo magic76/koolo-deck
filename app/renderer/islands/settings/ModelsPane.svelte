@@ -1,7 +1,7 @@
 <!--
-  Models pane — manually managed model lists for Claude and OpenCode.
-  Each list feeds the sidebar model switcher and the agent switch_model
-  MCP tool, routed by the role's startCommand.
+  Models pane — Claude and OpenCode model lists. Each list feeds the
+  sidebar model switcher and the agent switch_model MCP tool, routed by
+  the role's startCommand.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -10,6 +10,8 @@
 
   let modelList: string[] = $state([]);
   let opencodeModelList: string[] = $state([]);
+  let modelTiers: Record<string, string> = $state({});
+  let opencodeModelTiers: Record<string, string> = $state({});
   let newModel = $state('');
   let newOpencodeModel = $state('');
 
@@ -17,17 +19,20 @@
   void $effectiveLocale;
 
   onMount(() => {
-    chrome.storage.local.get(['modelList', 'opencodeModelList'], (r) => {
+    chrome.storage.local.get(['modelList', 'opencodeModelList', 'modelTiers', 'opencodeModelTiers'], (r) => {
       modelList = Array.isArray(r.modelList) ? r.modelList : [];
       opencodeModelList = Array.isArray(r.opencodeModelList) ? r.opencodeModelList : [];
+      modelTiers = (r.modelTiers && typeof r.modelTiers === 'object') ? r.modelTiers : {};
+      opencodeModelTiers = (r.opencodeModelTiers && typeof r.opencodeModelTiers === 'object') ? r.opencodeModelTiers : {};
     });
   });
 
   function persistModels(): void {
     const plain = $state.snapshot(modelList) as string[];
-    chrome.storage.local.set({ modelList: plain });
+    const tiers = $state.snapshot(modelTiers) as Record<string, string>;
+    chrome.storage.local.set({ modelList: plain, modelTiers: tiers });
     const w = window as unknown as { crewDeckAPI?: { settingsPatchState?(p: Record<string, unknown>): void } };
-    w.crewDeckAPI?.settingsPatchState?.({ modelList: plain });
+    w.crewDeckAPI?.settingsPatchState?.({ modelList: plain, modelTiers: tiers });
   }
 
   function addModel(): void {
@@ -45,9 +50,10 @@
 
   function persistOpencodeModels(): void {
     const plain = $state.snapshot(opencodeModelList) as string[];
-    chrome.storage.local.set({ opencodeModelList: plain });
+    const tiers = $state.snapshot(opencodeModelTiers) as Record<string, string>;
+    chrome.storage.local.set({ opencodeModelList: plain, opencodeModelTiers: tiers });
     const w = window as unknown as { crewDeckAPI?: { settingsPatchState?(p: Record<string, unknown>): void } };
-    w.crewDeckAPI?.settingsPatchState?.({ opencodeModelList: plain });
+    w.crewDeckAPI?.settingsPatchState?.({ opencodeModelList: plain, opencodeModelTiers: tiers });
   }
 
   function addOpencodeModel(): void {
@@ -63,6 +69,22 @@
     persistOpencodeModels();
   }
 
+  async function syncOpencodeModels(): Promise<void> {
+    const w = window as unknown as { crewDeckAPI?: { listOpencodeModels?(): Promise<{ ok: boolean; models?: string[]; tiers?: Record<string, string>; error?: string }> } };
+    const api = w.crewDeckAPI;
+    if (!api?.listOpencodeModels) {
+      alert('Sync unavailable in this build (preload missing listOpencodeModels)');
+      return;
+    }
+    const r = await api.listOpencodeModels();
+    if (!r.ok || !r.models?.length) {
+      alert(`Sync failed: ${r.error || 'no opencode models found'}`);
+      return;
+    }
+    opencodeModelList = r.models;
+    opencodeModelTiers = r.tiers || {};
+    persistOpencodeModels();
+  }
 </script>
 
 <div class="settings-pane" data-pane="models">
@@ -76,6 +98,7 @@
       <div class="model-list">
         {#each modelList as model, i}
           <div class="model-list-item">
+            {#if modelTiers[model]}<span class="model-tier-badge tier-{modelTiers[model]}">{modelTiers[model]}</span>{/if}
             <code>{model}</code>
             <button type="button" class="model-remove-btn" title={s.pane.models.removeBtnTitle} onclick={() => removeModel(i)}>×</button>
           </div>
@@ -100,6 +123,7 @@
   <div class="settings-section">
     <div class="settings-section-header">
       <h3>{s.pane.models.opencodeTitle}</h3>
+      <button type="button" onclick={syncOpencodeModels} title={s.pane.models.syncOpencodeBtnTitle}>{s.pane.models.syncBtn}</button>
     </div>
     <div class="settings-row">
       <!-- svelte-ignore a11y_label_has_associated_control -->
@@ -107,6 +131,7 @@
       <div class="model-list">
         {#each opencodeModelList as model, i}
           <div class="model-list-item">
+            {#if opencodeModelTiers[model]}<span class="model-tier-badge tier-{opencodeModelTiers[model]}">{opencodeModelTiers[model]}</span>{/if}
             <code>{model}</code>
             <button type="button" class="model-remove-btn" title={s.pane.models.removeBtnTitle} onclick={() => removeOpencodeModel(i)}>×</button>
           </div>

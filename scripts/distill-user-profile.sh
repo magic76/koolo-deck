@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Distill the user's working style from observable signals (persistent memory
 # files, recent git commits, recent assistant-conversation user prompts) into
-# a single ~/.crew-deck/user-profile.md that other agents inject at session
+# a single ~/.koolo-deck/user-profile.md that other agents inject at session
 # start so their behaviour matches the user without per-session corrections.
 #
 # Run: bash scripts/distill-user-profile.sh
-# Output: ~/.crew-deck/user-profile.md
+# Output: ~/.koolo-deck/user-profile.md
 set -euo pipefail
 
-PROFILE_OUT="${HOME}/.crew-deck/user-profile.md"
+PROFILE_OUT="${HOME}/.koolo-deck/user-profile.md"
 mkdir -p "$(dirname "$PROFILE_OUT")"
 
 TMPDIR=$(mktemp -d)
@@ -154,7 +154,7 @@ if [ "$INPUT_BYTES" -lt 1000 ]; then
   exit 1
 fi
 
-echo "[distill] calling Claude Code (this takes ~30-60s)…" >&2
+echo "[distill] calling claude (this takes ~30-60s)…" >&2
 
 PROMPT_FILE="$TMPDIR/prompt.txt"
 cat > "$PROMPT_FILE" <<'EOF'
@@ -217,13 +217,13 @@ The data follows this line:
 
 EOF
 
-# Concatenate prompt + data and send them to Claude Code. Keep the output
-# from the first Markdown heading so the saved profile starts cleanly.
+# Concatenate prompt + data and pipe to claude. Strip any leading output
+# before the first `# ` heading so the file starts clean.
 RAW="$TMPDIR/raw-output.txt"
 {
   cat "$PROMPT_FILE"
   cat "$INPUT"
-} | claude --model opus -p > "$RAW"
+} | claude -p > "$RAW"
 
 # awk: print starting from the first `# ` line.
 awk '/^# / {found=1} found {print}' "$RAW" > "$PROFILE_OUT"

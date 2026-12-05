@@ -36,6 +36,10 @@ pub async fn dispatch_tool(name: &str, args: Value, ws: &WsClient) -> ToolOutput
             Ok(d) => text_out(d),
             Err(e) => error_out(e),
         },
+        "introspect_deck" => match ws.request("introspect_deck", args.clone()).await {
+            Ok(d) => text_out(d),
+            Err(e) => error_out(e),
+        },
         "screenshot" => {
             let target = args.get("target").and_then(|v| v.as_str()).unwrap_or("");
             let res = if target == "desktop" {
@@ -59,10 +63,11 @@ pub async fn dispatch_tool(name: &str, args: Value, ws: &WsClient) -> ToolOutput
         "show_card" => {
             let component = args.get("component").and_then(|v| v.as_str()).is_some();
             let html = args.get("html").and_then(|v| v.as_str()).is_some();
-            if !component && !html {
+            let markdown = args.get("markdown").and_then(|v| v.as_str()).is_some_and(|m| !m.trim().is_empty());
+            if !component && !html && !markdown {
                 return ToolOutput {
                     content: vec![Content::Text(
-                        "Error: pass `component` + `props` OR `html`".into(),
+                        "Error: pass `markdown`, or `component` + `props`, or `html`".into(),
                     )],
                     is_error: true,
                 };
@@ -71,9 +76,11 @@ pub async fn dispatch_tool(name: &str, args: Value, ws: &WsClient) -> ToolOutput
                 "component": args.get("component").cloned().unwrap_or(Value::Null),
                 "props": args.get("props").cloned().unwrap_or(Value::Null),
                 "html": args.get("html").cloned().unwrap_or(Value::Null),
+                "markdown": args.get("markdown").cloned().unwrap_or(Value::Null),
                 "title": args.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string(),
             });
             match ws.request("show_card", p).await {
+                Ok(_) if markdown => text_out_str("Card saved on your role and opened for the user.".into()),
                 Ok(_) => text_out_str("Card shown.".into()),
                 Err(e) => error_out(e),
             }
@@ -294,6 +301,13 @@ pub async fn dispatch_tool(name: &str, args: Value, ws: &WsClient) -> ToolOutput
             Ok(d) => text_out(d),
             Err(e) => error_out(e),
         },
+        "use_tab" => {
+            let p = json!({ "tabId": args.get("tabId").cloned().unwrap_or(Value::Null) });
+            match ws.request("use_tab", p).await {
+                Ok(d) => text_out(d),
+                Err(e) => error_out(e),
+            }
+        }
         "get_api_requests" => {
             let p = json!({
                 "urlPattern": args.get("urlPattern").cloned().unwrap_or(Value::Null),
@@ -347,6 +361,17 @@ pub async fn dispatch_tool(name: &str, args: Value, ws: &WsClient) -> ToolOutput
                 "values": args.get("values").cloned().unwrap_or(Value::Null),
             });
             match ws.request("select_option", p).await {
+                Ok(d) => text_out(d),
+                Err(e) => error_out(e),
+            }
+        }
+        "qa_use_headers" => {
+            let p = json!({
+                "profile": args.get("profile").cloned().unwrap_or(Value::Null),
+                "headers": args.get("headers").cloned().unwrap_or(Value::Null),
+                "replace": args.get("replace").cloned().unwrap_or(Value::Null),
+            });
+            match ws.request("qa_use_headers", p).await {
                 Ok(d) => text_out(d),
                 Err(e) => error_out(e),
             }

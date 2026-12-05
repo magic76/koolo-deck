@@ -1,4 +1,4 @@
-# Crew Deck
+# Koolo Deck
 
 *A raft of AI agents, right at your desk.*
 
@@ -11,13 +11,12 @@ that captures page context for your AI.
 
 ### 1. Get the app
 
-Build the app locally using the instructions below. Open the generated bundle ZIP, install **Crew Deck** into Applications, and launch it. First launch will:
+Build the app locally using the instructions below. Open the generated bundle ZIP, install **Koolo Deck** into Applications, and launch it. First launch will:
 
-1. Start the embedded pty-server on `localhost:18316`.
-2. Deploy `mcp-bridge.cjs` to `~/Library/Application Support/Crew Deck/mcp/`.
-3. Register the `crew` MCP server in `~/.claude.json` and, if present,
-   `~/.codex/config.toml`.
-4. Open a window with your terminal sidebar.
+1. Start the embedded WS hub (`ws_hub`) on `127.0.0.1:18316`.
+2. Register the bundled `mcp_proxy` sidecar as the `crew` MCP server in
+   `~/.claude.json` and, if present, `~/.codex/config.toml`.
+3. Open a window with your terminal sidebar.
 
 Restart any running `claude` / `codex` CLI so they pick up the new MCP entry.
 
@@ -28,14 +27,14 @@ screenshot, element click/fill, console errors, API capture) and a
 "Select Element → Ask Claude" flow from any webpage.
 
 1. Open `chrome://extensions/` → enable **Developer mode**.
-2. Click **Load unpacked** → pick `.../Crew Deck.app/Contents/Resources/extension/dist/`
+2. Click **Load unpacked** → pick `.../Koolo Deck.app/Contents/Resources/extension/dist/`
    (or the `extension/dist/` folder if you cloned the repo).
-3. Click the Crew Deck icon on any page → a floating panel (Shadow DOM)
+3. Click the Koolo Deck icon on any page → a floating panel (Shadow DOM)
    appears in that tab.
 
-The companion keeps a persistent WebSocket to the same `:18316` the
-Electron app runs via a hidden offscreen document, so the connection
-survives the Manifest V3 service-worker sleep cycle.
+The companion keeps a persistent WebSocket to the same `:18316` the app
+runs via a hidden offscreen document, so the connection survives the
+Manifest V3 service-worker sleep cycle.
 
 ### Prerequisites
 
@@ -47,34 +46,57 @@ it doesn't provide them itself:
 
 ## Build from source
 
+Requires Rust + the Tauri CLI (`cargo install tauri-cli`) and Node.
+
 ```bash
 git clone https://github.com/magic76/koolo-deck.git
 cd koolo-deck
-./install.sh         # installs deps, builds everything
-bash scripts/dev.sh # build the Tauri UI and Rust app, then launch
+./install.sh                 # installs deps, builds everything
+bash scripts/dev.sh          # builds renderer + Rust, launches the app
 ```
 
-Or build a local Tauri app and bundle ZIP on Apple Silicon macOS (requires Rust, the Tauri CLI and installed dependencies). This does not publish a release:
+Or run the Tauri dev loop directly (hot-reload renderer via
+`CREW_DECK_DEV_URL`):
+
+```bash
+cd src-tauri && cargo tauri dev
+```
+
+Build a local Tauri app and bundle ZIP on Apple Silicon macOS (requires Rust, the Tauri CLI, and installed dependencies). This does not publish a release:
 
 ```bash
 ./pack.sh
-# → src-tauri/target/release/bundle/macos/Crew Deck.app
-# → app/release/crew-deck-<version>-arm64-bundle.zip
+# → src-tauri/target/release/bundle/macos/Koolo Deck.app
+# → app/release/koolo-deck-<version>-arm64-bundle.zip
 ```
 
-## Telegram remote commands (MVP)
+## Telegram remote commands
 
 In Settings → Notifications → Telegram, configure the existing bot token and **private** chat ID, enable notifications, then opt in to remote commands and save. Use a dedicated bot: another poller or an existing webhook will conflict. No cloud service or additional database is needed. Deck must be running.
 
-- `/help` — available commands
-- `/agents` or `/status` — roles and foreground-agent availability
-- `/send ROLE MESSAGE` — send a user message to exactly one already-running supported AI CLI. The agent may respond using its existing `send_message(to:"user")` tool. No raw terminal command, auto-launch, group control or permission approval.
+- `/help` (`/h`, `/?`, `/start`) — localized command list
+- `/peers` (`/p`, `/agents`, `/status`) — online roles, working/stuck/idle state, context %, and current task
+- `/list` (`/l`) — compact numbered role list (`[1]..[N]`) for quick targeting
+- `/send <role|#> <message>` — send a user message to one already-running supported AI CLI (also supports `to <role|#> <message>` and `@<role> <message>`)
+- `/screenshot [role]` (`/screen`, `/s`) — capture the agent terminal pane and send it as a photo
+- `/dashboard [role] [width]` (`/d`, `/d stop`) — live-updating terminal monitor (edits message in-place every 2s, auto-stops when idle)
+- `/check [role] [lines]` (`/tail`) — show pending consensus decisions or the last N lines of terminal output
+- `/press [role] [text]` — send text + Enter (or Enter alone) to a running foreground agent
+- `/explain [role] [question]` — ask a running agent to draw a Markdown card and send it back as a photo
+- `/cancel [role]` (`/k`) — send ESC to interrupt the agent's current generation
+- `/model <role> <model>` (`/m`) — request a model switch for a role
+- `/restart [role]` — restart a role's terminal
+- `/sticky [role|off]` — set, view, or clear the default role used by commands when `[role]` is omitted
+- `/plans` — list active and recent plans with step status
+- `/retro [days]` — generate a local retrospective report (1–90 days, default 7)
 
-Only the configured private chat's matching sender ID is accepted. Commands queued before enabling or restarting are intentionally skipped. Plain-text replies are not routed; use /send. Turn off remote commands and save before changing bot configuration or using auto-detect. Foreground-process detection is conservative and best-effort; unrecognized launchers are rejected. Verify with a dedicated bot before relying on remote control.
+Only the configured private chat's matching sender ID is accepted (forwarded messages, group chats, and stale backlog updates are rejected). Plain-text replies without `/`, `@`, or `to ` are not routed. PTY-writing commands require an already-running foreground Claude, Codex, or OpenCode agent (no raw shell execution, broadcast, or group control). Turn off remote commands and save before changing bot configuration or using auto-detect. Verify with a dedicated bot before relying on remote control.
 
 ## Browser verification (local development only)
 
-Run `bash scripts/browser-test.sh` on Linux or macOS (Rust 1.88+, Node/npm; Ubuntu needs libwebkit2gtk-4.1-dev, libayatana-appindicator3-dev, librsvg2-dev, libxdo-dev, libssl-dev, build-essential and pkg-config). The script installs both npm projects, builds the UI and the headless Rust binaries without desktop sidecar packaging. Open **http://127.0.0.1:5174/sidepanel.html** in a fresh browser context (e.g. Playwright). This uses the real Svelte renderer, Rust hub on 18318, PTY and coordination protocol; browser settings are backed by a temporary test state file. The native Tauri IPC is intentionally unavailable, so native dialogs, screen capture, filesystem tools and Telegram are not validated here. The shell starts in the temporary HOME, without inherited API tokens or login-shell startup. No desktop hook listener is started. Press Ctrl+C to stop both services and discard test state. This is data isolation, not an OS security sandbox; run trusted tests only, on loopback or a disposable development machine. Do not expose either port publicly. Real CLI authentication and macOS-native acceptance still require separate testing. Activity is explicitly unsupported in this mode. Role names are normalized to lowercase. In browser verification, messages, handoffs and reports are printed as literal text in real /bin/sh PTYs, not evaluated as commands. Linux CI exercises the real MCP stdio calls with Playwright and isolated credentials.
+Run `bash scripts/browser-test.sh` on Linux or macOS (Rust 1.88+, Node/npm; Ubuntu needs `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libxdo-dev`, `libssl-dev`, `build-essential` and `pkg-config`). The script installs both npm projects, builds the UI and the headless Rust binaries without desktop sidecar packaging. Open **http://127.0.0.1:5174/sidepanel.html** in a fresh browser context (e.g. Playwright). This uses the real Svelte renderer, Rust hub on 18318, PTY and coordination protocol; browser settings are backed by a temporary test state file. The native Tauri IPC is intentionally unavailable, so native dialogs, screen capture, filesystem tools and Telegram are not validated here. The shell starts in the temporary HOME, without inherited API tokens or login-shell startup. No desktop hook listener is started. Press Ctrl+C to stop both services and discard test state. This is data isolation, not an OS security sandbox; run trusted tests only, on loopback or a disposable development machine. Do not expose either port publicly. Real CLI authentication and macOS-native acceptance still require separate testing.
+
+Browser regression: `node scripts/browser-smoke.mjs` runs ten fresh isolated rounds by default (set `DECK_SMOKE_ROUNDS=1` for a quick local run). CI requires `DECK_SMOKE_ROUNDS=10 DECK_SMOKE_BATCHES=2` (two consecutive complete sets). The first round builds dependencies and binaries, subsequent rounds reuse that build but recreate HOME, hub and browser context. Each round verifies a unique matching hub/Vite identity, empty role reservations, and fresh session IDs; it fails if the previous services have not shut down. It exercises a disconnected orphan and a displaced but still-connected recipient, independently delays sender and recipient bindings, checks real PTY delivery, Handoff filtering and history after reload, and repeats dispatch after WebSocket adoption. A replacement session reserves its role before binding; disconnected shells can be adopted during the grace period but cannot receive role dispatches. Any failed round fails the run; no retries.
 
 ## Usage highlights
 
@@ -86,12 +108,10 @@ terminal.
 
 **Teams** — group roles into explicit `TeamGroup`s (e.g. *Alpha Squad =
 manager + dev + reviewer*) with a named leader, or rely on the default
-tag-based grouping. Teams drive sidebar headers and role grouping.
+tag-based grouping to drive sidebar headers.
 
 **Agent roles** — configured in Settings → Agent Roles. Each role has a
 cwd, system context, startup command, and optional tags/leader flag.
-The Create Role form requires a non-empty working directory beginning with
-`/` (absolute path) or `~` (home-relative path); bare relative paths are rejected.
 Drop a manager onto one terminal and have it orchestrate workers.
 
 **Dynamic workers** — `spawn_adhoc_worker({ roleName, cwd })` from a
@@ -103,7 +123,8 @@ Both are browsable and editable in-app via the memory viewer.
 
 **Cross-agent messaging** — `send_message(to, content)` writes
 `[from <role> | id:N] …` into the target's PTY stdin, which their CLI
-treats as a new user turn. Tag groups and broadcast (`*`) supported.
+treats as a new user turn. Tag groups (`tag:<name>`) are supported;
+broadcast (`*`) was removed — send to each role instead.
 The Message Log panel replays the whole stream, with markdown, code
 fences, spill-file expansion, team filter, and search. Panel can be
 floated or docked.
@@ -111,9 +132,9 @@ floated or docked.
 **Browser companion (optional)** — when loaded, the same MCP server
 exposes `get_current_page`, `take_screenshot`, `query_selector`,
 `click_element`, `fill_input`, `get_api_requests`, etc.
-`pickExtensionRoute` in pty-server sends browser-scoped tools to the
-companion WebSocket so they keep working even when the caller is an
-Electron terminal with no real `chrome.tabs`.
+The `BROWSER_TOOLS` route in `ws_hub` sends browser-scoped tools to the
+companion WebSocket so they keep working even when the caller is a app
+terminal with no real `chrome.tabs`.
 
 ## Crew MCP tools
 
@@ -145,7 +166,7 @@ Auto-registered with Claude Code and Codex as `crew`. Grouped by family:
 | `read_thread(from, to, …)` | Replay a conversation |
 | `search_messages(query)` | Full-text search the message log |
 | `check_inbox(role)` | Drain queued messages |
-| `report_done(role)` | Signal task completion; the caller must match the role, and a known taskId must belong to that worker (unknown or worker-mismatched IDs are rejected before inbox/history writes) |
+| `report_done(role)` | Signal task completion |
 
 ### Memory
 | Tool | Purpose |
@@ -167,22 +188,20 @@ Auto-registered with Claude Code and Codex as `crew`. Grouped by family:
 
 ## Architecture at a glance
 
-> Historical Electron architecture below; the current desktop runtime is Tauri (`src-tauri/`).
-
 Single WebSocket hub on `:18316`; three client kinds.
 
 ```
 Claude Code / Codex CLI
    │ stdio
-mcp-bridge.cjs  ────ws:18316────┐
-                               │
-Chrome extension (optional)    │      Electron main process
- offscreen doc (persistent ws) │      ┌──────────────────────┐
-   └─► service-worker          ├──►   │ pty-server (library) │
-         ├─ chrome.tabs        │      │  node-pty shells     │
-         └─ chrome.scripting   │      │  agent messaging     │
-                               │      │  MCP relay + memory  │
-Electron renderer ─ws:18316─────┘      └──────────────────────┘
+mcp_proxy (sidecar) ────ws:18316────┐
+                                    │      Tauri app (src-tauri/)
+Chrome extension (optional)         │      ┌──────────────────────┐
+ offscreen doc (persistent ws)      │      │ ws_hub (Rust)        │
+   └─► service-worker               ├──►   │  Rust PTY shells     │
+         ├─ chrome.tabs             │      │  agent messaging     │
+         └─ chrome.scripting        │      │  MCP relay + memory  │
+                                    │      │  Telegram bridge     │
+Webview (renderer) ─ws:18316────────┘      └──────────────────────┘
  (terminals, sidebar, msglog,
   annotator)
 ```
@@ -207,22 +226,20 @@ map, and design-decision notes.
 
 ```
 koolo-deck/
-  app/               Electron: main, preload, renderer (TS+Vite), builder config
+  src-tauri/         Tauri (Rust) app: ws_hub, commands, mcp_proxy sidecar
+    src/bin/mcp_proxy/  stdio→ws MCP bridge (shipped via externalBin)
+  app/renderer/      Renderer (TS + Svelte islands, built by Vite)
   extension/         Chrome companion (MV3): background, offscreen, content
-  pty-server/        WS hub + PTY host + MCP handlers (bundled into app)
-  mcp-bridge/        stdio→ws proxy (bundled into app.asar as .cjs)
-  docs/              Design notes, integration reports, demo material
+  scripts/           dev.sh, browser-test.sh, browser-smoke.mjs, local helpers
+  docs/              Design notes and integration reports
   install.sh         Dev setup — install deps + build everything
   pack.sh            Local Tauri app + bundle ZIP (Apple Silicon)
-  AGENTS.md          Shared crew memory (read by agents at runtime)
 ```
 
 ## Retired desktop add-ons
 
-Office, Desktop Pet, Dynamic Island and Deck-specific permission approval are retired. Approve or deny tools directly in the Claude Code, Codex or OpenCode terminal; Deck does not override native permission settings. Stop/SessionStart hooks and statusline remain for agent coordination. If you manually installed an older `crew-notch-hook.py`, `crew-notch-hook.sh`, `crew-notch-codex-hook.py` or `crewnotch-bridge.ts`, remove only its PermissionRequest registration or replace the manually installed script/plugin with the telemetry-only version under `notch-helper/`. Do not change unrelated hooks or native CLI approval policies. Restart existing CLI sessions after the change. Quit any previously running CrewNotch helper manually; no old user files are deleted.
+Office, Desktop Pet, Dynamic Island and Deck-specific permission approval are retired. Approve or deny tools directly in the Claude Code, Codex or OpenCode terminal; Deck does not override native permission settings. Stop/SessionStart hooks and statusline remain for agent coordination.
 
 ## Local-only distribution
 
 No hosted updater, usage telemetry or remote configuration sharing is bundled. Build with `./pack.sh` on Apple Silicon macOS and manually install the resulting app. Workspace settings can still be exported and imported locally in Settings.
-
-Browser regression: `node scripts/browser-smoke.mjs` runs ten fresh isolated rounds by default (set `DECK_SMOKE_ROUNDS=1` for a quick local run). CI requires `DECK_SMOKE_ROUNDS=10 DECK_SMOKE_BATCHES=2` (two consecutive complete sets). The first round builds dependencies and binaries, subsequent rounds reuse that build but recreate HOME, hub and browser context. Each round verifies a unique matching hub/Vite identity, empty role reservations, and fresh session IDs; it fails if the previous services have not shut down. It exercises a disconnected orphan and a displaced but still-connected recipient, independently delays sender and recipient bindings, checks real PTY delivery, Handoff filtering and history after reload, and repeats dispatch after WebSocket adoption. A replacement session reserves its role before binding; disconnected shells can be adopted during the grace period but cannot receive role dispatches. Any failed round fails the run; no retries.

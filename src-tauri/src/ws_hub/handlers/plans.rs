@@ -1,7 +1,7 @@
 // Plans handlers — replaces pty-server/handlers/plans.ts + plans.ts.
 //
 // Plan lifecycle: create → approve → executing (steps dispatch) → completed/failed
-// File persistence: ~/.crew-deck/plans/<planId>.json
+// File persistence: ~/.koolo-deck/plans/<planId>.json
 // In-memory cache: store.plans (HashMap<String, Value>)
 // Broadcast: { "type": "plan_update", "plan": <Plan> } to all WS clients
 
@@ -19,7 +19,7 @@ fn home() -> PathBuf {
 }
 
 fn plans_dir() -> PathBuf {
-    home().join(".crew-deck/plans")
+    home().join(".koolo-deck/plans")
 }
 
 fn now_ms() -> u64 {

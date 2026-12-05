@@ -1,6 +1,6 @@
 // read_session_archive — cold + hot buffer combined read.
 //
-// Cold tier: ~/.crew-deck/archive/<sessionId>.jsonl (evicted chunks).
+// Cold tier: ~/.koolo-deck/archive/<sessionId>.jsonl (evicted chunks).
 // Hot tier:  TerminalRecord.output_buffer (in-RAM ring).
 // Concatenated in chronological order: cold first, then hot.
 
@@ -30,7 +30,8 @@ pub async fn handle_read_session_archive(
     let cold = archive::read_archive(&rec.session_id);
     let hot = rec.output_buffer.lock().await.clone();
 
-    let archive = tail_bytes(&(cold.join("") + &hot.join("")), max_bytes);
+    let hot_text = hot.iter().cloned().collect::<String>();
+    let archive = tail_bytes(&(cold.join("") + &hot_text), max_bytes);
     let stats = json!({
         "bytes": cold.iter().map(|chunk| chunk.len()).sum::<usize>(),
         "rotatedBytes": 0,

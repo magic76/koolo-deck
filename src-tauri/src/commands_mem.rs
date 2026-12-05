@@ -400,7 +400,7 @@ fn memory_hits_value() -> Value {
     let Ok(home) = home_dir() else {
         return json!({});
     };
-    let path = home.join(".crew-deck/memory-hits.json");
+    let path = home.join(".koolo-deck/memory-hits.json");
     let Ok(raw) = fs::read_to_string(path) else {
         return json!({});
     };

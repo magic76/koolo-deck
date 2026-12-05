@@ -37,8 +37,8 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
-mkdir -p "$TEST_HOME/.crew-deck" "$TEST_HOME/tmp"
-STATE="$TEST_HOME/.crew-deck/state.json"
+mkdir -p "$TEST_HOME/.koolo-deck" "$TEST_HOME/tmp"
+STATE="$TEST_HOME/.koolo-deck/state.json"
 ROUND_ID="${CREW_DECK_BROWSER_TEST_ROUND_ID:-manual-$$}"
 [[ "$ROUND_ID" =~ ^[a-zA-Z0-9-]+$ ]] || { echo "Invalid browser-test round ID" >&2; exit 1; }
 printf '{"welcomeDismissed":true,"helperBootstrapped":true,"agentRoles":[],"terminalCmd":"/bin/sh","startCmd":"/bin/sh","_deckSmokeRound":"%s"}\n' "$ROUND_ID" > "$STATE"

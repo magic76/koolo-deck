@@ -3,6 +3,7 @@
   import { getApi, type McpServerEntry } from './store';
   import { effectiveLocale } from '../../i18n/locale';
   import { t, strings } from '../../i18n/strings';
+  import { nativeConfirm } from '../../lib/confirm';
 
   const api = getApi();
   const available = !!api?.mcpServersList;
@@ -34,7 +35,7 @@
   }
 
   async function remove(server: McpServerEntry): Promise<void> {
-    if (!confirm(`Delete ${server.name} from ${server.targets.join(' + ')}?`)) return;
+    if (!(await nativeConfirm(`Delete ${server.name} from ${server.targets.join(' + ')}?`))) return;
     busy = server.name;
     await api?.mcpServersDelete?.({ name: server.name, targets: server.targets });
     busy = '';

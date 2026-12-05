@@ -8,6 +8,7 @@
 // recent_output. No clearCallbacks/re-thread needed.
 
 use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -51,7 +52,7 @@ pub struct TerminalRecord {
     pub role: Mutex<String>,
     pub cwd: Mutex<String>,
     pub ws_sink: SinkArc,
-    pub output_buffer: Mutex<Vec<String>>,
+    pub output_buffer: Mutex<VecDeque<String>>,
     pub output_start_chunk: Mutex<usize>,
     pub output_buffer_bytes: Mutex<usize>,
     pub killed_by_user: Mutex<bool>,
@@ -70,7 +71,7 @@ pub struct TerminalRecord {
     pub last_assistant_message: Mutex<String>,
     pub last_input_at: Mutex<u64>,
     // lastActivityAt — bumped on every PTY output chunk (pump) and every
-    // hook event. CrewNotch + pet read this via agent_update to decide
+    // hook event. Observers read this via agent_update to decide
     // idle/active; mirrors TS state.ts lastActivityAt.
     pub last_activity_at: Mutex<u64>,
     // Throttle for lastActivityAt broadcasts in the pump (2s per role,
@@ -88,6 +89,50 @@ pub struct TerminalRecord {
     pub start_command: Mutex<String>,
     pub launch_command: Mutex<String>,
     pub persona_loaded: Mutex<bool>,
+    /// When the persona prompt was last written into this PTY. Cleared-then-typed
+    /// again is the point of the feature; twice in a row is a bug in whoever
+    /// asked for it.
+    pub persona_injected_at: Mutex<Option<Instant>>,
+}
+
+impl TerminalRecord {
+    /// Type `load_my_persona()` into this session's PTY, at most once per window.
+    ///
+    /// Several things ask for this — the SessionStart hook, a fresh codex launch,
+    /// the renderer — and more than one can fire for the same context: an install
+    /// that left a duplicate hook entry, a terminal that keeps respawning, a
+    /// shortcut pressed twice. The persona is one call per fresh context, and a
+    /// second one seconds later only makes the user watch the same line get typed
+    /// again. `/clear` resets the context on purpose, so it is never debounced.
+    pub async fn inject_persona(&self, delay: Duration, source: &str) {
+        const WINDOW: Duration = Duration::from_secs(60);
+        {
+            let mut last = self.persona_injected_at.lock().await;
+            if source != "clear" {
+                if let Some(at) = *last {
+                    if at.elapsed() < WINDOW {
+                        log::info!(
+                            "[persona] skip duplicate inject (source='{source}', {:.0}s after the last)",
+                            at.elapsed().as_secs_f32()
+                        );
+                        return;
+                    }
+                }
+            }
+            *last = Some(Instant::now());
+        }
+        *self.persona_loaded.lock().await = true;
+        let pty = self.pty.clone();
+        let source = source.to_string();
+        tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
+            if let Err(e) = pty.write("load_my_persona()\r").await {
+                log::warn!("[persona] inject write failed: {e}");
+            } else {
+                log::info!("[persona] injected load_my_persona() (source='{source}')");
+            }
+        });
+    }
 }
 
 pub struct OrphanedShell {
@@ -110,6 +155,16 @@ pub struct SessionStore {
     pub companion_clients: Mutex<Vec<Arc<Mutex<Option<WsSink>>>>>,
     pub pending_mcp_requests:
         Mutex<HashMap<String, tokio::sync::oneshot::Sender<serde_json::Value>>>,
+    /// Which browser tab each agent is working in, keyed by caller session.
+    ///
+    /// Without this every browser tool call re-resolved to whatever tab was
+    /// active at that instant, so the agent followed the user around the
+    /// browser instead of staying on the page it was handed. The companion
+    /// already honours `__watched_tab` on the way in and reports the tab it
+    /// used as `__resolved_tab` on the way out — this is the memory between
+    /// the two. A closed tab resolves stale on the companion side, which falls
+    /// back to the active tab and re-binds on the next response.
+    pub browser_tab_bindings: Mutex<HashMap<String, i64>>,
     pub plans: Mutex<HashMap<String, serde_json::Value>>,
     // P2: blocking send_message_and_wait waiters. Each waiter stores the
     // role of the agent that called send_message_and_wait (the sender /
@@ -200,6 +255,7 @@ impl SessionStore {
             broadcast_sinks: Mutex::new(Vec::new()),
             companion_clients: Mutex::new(Vec::new()),
             pending_mcp_requests: Mutex::new(HashMap::new()),
+            browser_tab_bindings: Mutex::new(HashMap::new()),
             plans: Mutex::new(HashMap::new()),
             pending_replies: Mutex::new(Vec::new()),
             pending_markers: Mutex::new(HashMap::new()),
@@ -230,11 +286,16 @@ impl SessionStore {
         let mut actual = rec.role.lock().await;
         let mut index = self.by_role.lock().await;
         let live = self.live.lock().await;
-        if !live.get(&rec.session_id).is_some_and(|current| Arc::ptr_eq(current, rec)) {
+        if !live
+            .get(&rec.session_id)
+            .is_some_and(|current| Arc::ptr_eq(current, rec))
+        {
             return false;
         }
-        if !role.is_empty() && !explicit
-            && index.get(role).is_some_and(|owner| owner != &rec.session_id) {
+        if !role.is_empty()
+            && !explicit
+            && index.get(role).is_some_and(|owner| owner != &rec.session_id)
+        {
             return false;
         }
         index.retain(|_, owner| owner != &rec.session_id);
@@ -251,12 +312,19 @@ impl SessionStore {
         let mut actual = rec.role.lock().await;
         let mut index = self.by_role.lock().await;
         let mut live = self.live.lock().await;
-        if !live.get(&rec.session_id).is_some_and(|current| Arc::ptr_eq(current, rec)) {
+        if !live
+            .get(&rec.session_id)
+            .is_some_and(|current| Arc::ptr_eq(current, rec))
+        {
             return false;
         }
         index.retain(|_, owner| owner != &rec.session_id);
         live.remove(&rec.session_id);
         actual.clear();
+        drop(live);
+        drop(index);
+        drop(actual);
+        crate::ws_hub::archive::close_archive(&rec.session_id);
         true
     }
 
@@ -306,17 +374,19 @@ impl SessionStore {
             crate::ws_hub::handlers::plans::persist_plans(self).await;
         }
         let text = serde_json::to_string(msg).unwrap_or_default();
-        // Send to broadcast sinks (renderer terminals) AND observer sinks
-        // (CrewNotch + pet). Observers were missing from the fan-out —
-        // task_completion / agent_message / agent_update broadcasts only
-        // reached the renderer, so CrewNotch stopped bouncing completion
-        // notifications even though dispatch.rs was broadcasting them.
+        // Send to broadcast sinks (renderer terminals) AND observer sinks.
         let sinks = self.broadcast_sinks.lock().await.clone();
         let observers = self.observer_sinks.lock().await.clone();
         for sink in sinks.iter().chain(observers.iter()) {
             let mut guard = sink.lock().await;
             if let Some(s) = guard.as_mut() {
-                let _ = s.send(Message::Text(text.clone())).await;
+                // Bound each send so one wedged/backpressured local client (an
+                // App-Napped background webview, a stalled observer,
+                // a suspended proxy) can't stall the whole fan-out or hold this
+                // sink lock long enough to block MCP reads (get_dispatches).
+                let _ =
+                    tokio::time::timeout(Duration::from_secs(2), s.send(Message::Text(text.clone())))
+                        .await;
             }
         }
     }
@@ -324,7 +394,9 @@ impl SessionStore {
     // A disconnected shell can be adopted by session ID during the grace
     // period, but is never a live sender or recipient.
     pub async fn orphan(&self, rec: Arc<TerminalRecord>) {
-        if !self.unregister(&rec).await { return; }
+        if !self.unregister(&rec).await {
+            return;
+        }
         *rec.ws_sink.lock().await = None;
         self.orphans.lock().await.push(OrphanedShell {
             record: rec,
@@ -369,8 +441,12 @@ impl SessionStore {
         let live = self.live.lock().await;
         let valid = actual.as_str() == role
             && index.get(role) == Some(&sid)
-            && live.get(&sid).is_some_and(|current| Arc::ptr_eq(current, &rec));
-        if !valid { return None; }
+            && live
+                .get(&sid)
+                .is_some_and(|current| Arc::ptr_eq(current, &rec));
+        if !valid {
+            return None;
+        }
         drop(live);
         drop(index);
         drop(actual);
@@ -386,24 +462,39 @@ impl SessionStore {
     // Wait only for the actual session identity; never infer a sender from
     // the active role, destination or caller-supplied role.
     pub async fn wait_for_bound_role(&self, session_id: &str) -> Result<String, String> {
-        if session_id.is_empty() { return Err("sender has no session ID".into()); }
+        if session_id.is_empty() {
+            return Err("sender has no session ID".into());
+        }
         let timeout = role_bind_timeout();
         tokio::time::timeout(timeout, async {
             loop {
                 if let Some(rec) = self.find(session_id).await {
                     let role = rec.role.lock().await.clone();
-                    if !role.is_empty() && self.find_by_role(&role).await
-                        .is_some_and(|current| Arc::ptr_eq(&current, &rec)) {
+                    if !role.is_empty()
+                        && self
+                            .find_by_role(&role)
+                            .await
+                            .is_some_and(|current| Arc::ptr_eq(&current, &rec))
+                    {
                         return role;
                     }
                 }
                 tokio::time::sleep(ROLE_BIND_POLL).await;
             }
-        }).await.map_err(|_| format!("sender role binding timed out ({}ms); verify the session is live", timeout.as_millis()))
+        })
+        .await
+        .map_err(|_| {
+            format!(
+                "sender role binding timed out ({}ms); verify the session is live",
+                timeout.as_millis()
+            )
+        })
     }
 
     pub async fn wait_for_live_role(&self, role: &str) -> Result<Arc<TerminalRecord>, String> {
-        if role.is_empty() { return Err("recipient role is required".into()); }
+        if role.is_empty() {
+            return Err("recipient role is required".into());
+        }
         // A fresh budget begins here, independently of the sender wait.
         let timeout = role_bind_timeout();
         tokio::time::timeout(timeout, async {
@@ -413,37 +504,59 @@ impl SessionStore {
                 }
                 tokio::time::sleep(ROLE_BIND_POLL).await;
             }
-        }).await.map_err(|_| format!("recipient role '{role}' binding timed out ({}ms)", timeout.as_millis()))
+        })
+        .await
+        .map_err(|_| {
+            format!(
+                "recipient role '{role}' binding timed out ({}ms)",
+                timeout.as_millis()
+            )
+        })
     }
 
     // Hot buffer push with eviction: drop oldest chunks until BOTH
     // chunk count and byte size are under their caps. Mirrors TS
     // server.ts:409 eviction loop. Evicted chunks are archived to
-    // ~/.crew-deck/archive/<sessionId>.jsonl (P10 cold storage).
+    // ~/.koolo-deck/archive/<sessionId>.jsonl (P10 cold storage).
     pub async fn push_output(&self, session_id: &str, chunk: String) {
         // Preserve output during the orphan grace period without making
         // that shell routable by role or by MCP sender session.
         let rec = match self.find(session_id).await {
             Some(rec) => Some(rec),
-            None => self.orphans.lock().await.iter()
+            None => self
+                .orphans
+                .lock()
+                .await
+                .iter()
                 .find(|orphan| orphan.record.session_id == session_id)
                 .map(|orphan| orphan.record.clone()),
         };
         let Some(rec) = rec else { return };
         let chunk_bytes = chunk.len();
-        let mut buf = rec.output_buffer.lock().await;
-        let mut bytes = rec.output_buffer_bytes.lock().await;
-        buf.push(chunk);
-        *bytes += chunk_bytes;
-        while buf.len() > MAX_BUFFER_CHUNKS || (*bytes > MAX_BUFFER_BYTES && buf.len() > 1) {
-            if let Some(evicted) = buf.first().cloned() {
-                *bytes -= evicted.len();
-                buf.remove(0);
+        // Evicted chunks are archived *after* the locks are dropped. This runs
+        // once per chunk of pty output — a spinner frame counts the same as a
+        // page of text — so anything left inside the lock is paid by every
+        // byte the program writes, and a program that writes faster than we
+        // drain ends up blocked on its own stdout.
+        let mut evicted: Vec<String> = Vec::new();
+        {
+            let mut buf = rec.output_buffer.lock().await;
+            let mut bytes = rec.output_buffer_bytes.lock().await;
+            buf.push_back(chunk);
+            *bytes += chunk_bytes;
+            while buf.len() > MAX_BUFFER_CHUNKS || (*bytes > MAX_BUFFER_BYTES && buf.len() > 1) {
+                // pop_front, not remove(0): the buffer holds MAX_BUFFER_CHUNKS
+                // entries, so removing from the front of a Vec shifted every
+                // one of the others on every single chunk once the cap was
+                // reached. A deque makes it a pointer move.
+                let Some(gone) = buf.pop_front() else { break };
+                *bytes -= gone.len();
                 *rec.output_start_chunk.lock().await += 1;
-                crate::ws_hub::archive::archive_chunk(session_id, &evicted);
-            } else {
-                break;
+                evicted.push(gone);
             }
+        }
+        if !evicted.is_empty() {
+            crate::ws_hub::archive::archive_chunks(session_id, &evicted);
         }
     }
 
@@ -542,6 +655,7 @@ pub fn spawn_pump(
     tokio::spawn(async move {
         while let Some(chunk) = rx.recv().await {
             store.push_output(&session_id, chunk.clone()).await;
+            crate::native_term::feed_if_active(&session_id, &chunk);
             store.check_pending_markers(&session_id, &chunk).await;
             // P3 Layer 1: scan PTY output for context % statusline markers.
             // Locks carry+percent+role in a scope, then releases before
@@ -602,7 +716,7 @@ pub fn spawn_pump(
                     // `autoLaunchTerminal` cannot inject `--resume <id>` on
                     // restart → fresh session every time. Restoring the
                     // sidecar read (crew-statusline.cjs writes
-                    // /tmp/crew-deck/sessions/<PTY-session>.json) fixes this.
+                    // /tmp/koolo-deck/sessions/<PTY-session>.json) fixes this.
                     // Decoupled from `found` so adopt (no new marker) still
                     // binds once the statusline is already true. Read is a
                     // single small file — synchronous, no spawn needed.
@@ -635,7 +749,7 @@ pub fn spawn_pump(
                         }
                     }
                     // Throttled lastActivityAt + dispatchStatus broadcast so
-                    // CrewNotch + pet see idle/active state (matches TS
+                    // observers see idle/active state (matches TS
                     // server.ts:439 2s throttle). Fires at most once per 2s.
                     let should_broadcast = {
                         let mut last = rec.last_activity_broadcast.lock().await;

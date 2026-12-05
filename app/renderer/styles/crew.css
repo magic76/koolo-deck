@@ -86,7 +86,7 @@ body.crew-collapsed #crew-resizer { display: none; }
   border-bottom: 2px solid var(--accent);
 }
 .crew-tab-icon { font-size: 13px; }
-.crew-tab-label {}
+.crew-tab-label { display: none; }
 .crew-tab-count {
   font-size: 10px;
   color: var(--fg-faint);
@@ -152,6 +152,12 @@ body.crew-collapsed #btn-crew-restore:hover { background: color-mix(in srgb, var
 }
 .crew-tab-pane.hidden { display: none !important; }
 #crew-consensus-pane { overflow-y: auto; }
+#live-voice-mount {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
 
 /* Responsive: auto-collapse on narrow screens so terminal stays usable.
    Overridable — once collapsed here, body.crew-collapsed sticks until the

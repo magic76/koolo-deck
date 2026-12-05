@@ -252,7 +252,6 @@ async fn handle_hook_event(body: Value, store: &SessionStore) -> (u16, Value) {
                     json!({ "ok": true, "matched": true, "dropped": "waiting" }),
                 );
             }
-            // Notification events remain available in the desktop log.
             if !rec_role.is_empty() && !msg.is_empty() {
                 log::info!("[hook] Notification role={rec_role} session={sid}: {msg}");
             }
@@ -323,16 +322,18 @@ async fn handle_inject_persona(body: Value, store: &SessionStore) -> (u16, Value
             return (200, json!({ "ok": false, "error": "no terminal found" }));
         }
     };
-    *rec.persona_loaded.lock().await = true;
-    let pty = rec.pty.clone();
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(6)).await;
-        if let Err(e) = pty.write("load_my_persona()\r").await {
-            log::warn!("[hook] inject-persona write failed: {e}");
-        } else {
-            log::info!("[hook] inject-persona wrote load_my_persona() to PTY");
-        }
-    });
+    // A blank terminal has no persona; typing load_my_persona() there only
+    // shows the user a call that has nothing to load.
+    if rec.role.lock().await.is_empty() {
+        return (200, json!({ "ok": true, "skipped": "no role" }));
+    }
+    // The hook says why it fired: `clear` reset the context on purpose and is
+    // never debounced, everything else is (see TerminalRecord::inject_persona).
+    let source = body
+        .get("source")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    rec.inject_persona(Duration::from_secs(6), &source).await;
     (200, json!({ "ok": true, "scheduled": true }))
 }
-

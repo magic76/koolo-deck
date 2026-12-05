@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { presets, loadPresets, getDefaultPresets, type PresetItem } from './store';
-  import { getActiveTerminal } from '../../terminal';
+  import { getActiveTerminal, unparkNativeTerms } from '../../terminal';
   import { strings } from '../../i18n/strings';
   import { effectiveLocale } from '../../i18n/locale';
 
@@ -19,11 +19,19 @@
     void loadPresets();
     reparentToActive();
     intervalId = window.setInterval(reparentToActive, 500);
+    // The pane's own 💭 button is native (a DOM button would be covered by the
+    // native view), so it asks for this menu over an event instead of a click.
+    window.addEventListener('crew:open-presets', onOpenRequest);
   });
 
   onDestroy(() => {
     if (intervalId) clearInterval(intervalId);
+    window.removeEventListener('crew:open-presets', onOpenRequest);
   });
+
+  function onOpenRequest() {
+    openMenu();
+  }
 
   function reparentToActive() {
     if (!wrapEl) return;
@@ -45,7 +53,10 @@
   }
 
   function closeMenu() {
+    if (!menuOpen) return;
     menuOpen = false;
+    // We parked the views to be reachable; hand them back.
+    unparkNativeTerms();
   }
 
   function onFabEnter() {

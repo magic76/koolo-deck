@@ -187,16 +187,16 @@ export interface SettingsApi {
   extensionReveal?(targetPath?: string): Promise<{ ok: boolean; error?: string }>;
   extensionCopyTo?(destDir: string): Promise<{ ok: boolean; path?: string; error?: string }>;
 
-  // Directory picker (reused by several sections)
-  openDirectory?(): Promise<{ canceled?: boolean; filePaths: string[] }>;
+  // Directory picker (reused by several sections). Tauri's pick_directory
+  // returns the chosen path string (or null), not Electron's dialog result
+  // object.
+  openDirectory?(): Promise<string | null>;
 
   // Telegram
   telegramGet?(): Promise<TelegramConfig>;
   telegramSet?(cfg: { enabled: boolean; receiveCommands: boolean; botToken: string; chatId: string }): Promise<{ ok: boolean; error?: string }>;
   telegramTest?(args?: { botToken?: string; chatId?: string }): Promise<{ ok: boolean; error?: string }>;
   telegramDiscoverChatId?(args?: { botToken?: string }): Promise<{ ok: boolean; error?: string; chatId?: string; firstName?: string; username?: string }>;
-
-
 }
 
 export function getApi(): SettingsApi | null {
@@ -207,7 +207,7 @@ export function getApi(): SettingsApi | null {
     // wiring bug the dev tools will surface via the null-guard paths.
     const mode = document.body?.dataset?.mode;
     if (mode === 'full') {
-      if (!(window as unknown as { __crewDeckBrowserTest?: boolean }).__crewDeckBrowserTest) console.warn('[settings] crewDeckAPI missing in full mode — wiring bug?');
+      console.warn('[settings] crewDeckAPI missing in full mode — wiring bug?');
     }
   }
   return api ?? null;

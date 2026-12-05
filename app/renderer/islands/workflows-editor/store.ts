@@ -31,7 +31,6 @@ export interface WorkflowsApi {
   workflowsRead(args: { id: string }): Promise<{ ok: true; content: string } | { ok: false; reason: string }>;
   workflowsWrite(id: string, content: string): Promise<{ ok: true } | { ok: false; reason: string }>;
   workflowsDelete(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
-  onWorkflowsUpdated(cb: (items: Workflow[]) => void): () => void;
   workflowsListDefaults(): Promise<DefaultEntry[]>;
   workflowsLoadDefault(id: string, overwrite?: boolean): Promise<{ ok: true; overwrote: boolean } | { ok: false; reason: string }>;
   workflowsLoadAllDefaults(overwriteExisting?: boolean): Promise<{ ok: true; added: string[]; replaced: string[]; skipped: string[] }>;

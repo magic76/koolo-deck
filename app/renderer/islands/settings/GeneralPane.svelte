@@ -13,7 +13,7 @@
   import { effectiveLocale } from '../../i18n/locale';
   import { t, strings } from '../../i18n/strings';
 
-  let terminalCmd = $state('claude --model sonnet');
+  let terminalCmd = $state('claude');
   let projectRoot = $state('');
   let curLang = $state<LocalePref>('auto');
 
@@ -22,7 +22,7 @@
 
   onMount(() => {
     chrome.storage.local.get(['terminalCmd', 'startCmd', 'projectRoot', 'appLang'], (r) => {
-      terminalCmd = (r.startCmd as string) || (r.terminalCmd as string) || 'claude --model sonnet';
+      terminalCmd = (r.startCmd as string) || (r.terminalCmd as string) || 'claude';
       projectRoot = (r.projectRoot as string) || '';
       curLang = (r.appLang as LocalePref) || 'auto';
     });
@@ -51,9 +51,8 @@
   async function pickRoot(): Promise<void> {
     const api = getApi();
     if (!api?.openDirectory) return;
-    const r = await api.openDirectory();
-    if (r.canceled || !r.filePaths?.length) return;
-    const picked = r.filePaths[0];
+    const picked = await api.openDirectory();
+    if (!picked) return;
     projectRoot = picked;
     chrome.storage.local.set({ projectRoot: picked });
     setProjectRoot(picked);
@@ -62,7 +61,6 @@
   function showWelcome(): void {
     window.dispatchEvent(new CustomEvent('welcome-show-walkthrough'));
   }
-
 </script>
 
 <div class="settings-pane" data-pane="general">

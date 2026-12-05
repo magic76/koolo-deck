@@ -3,6 +3,8 @@ import { getElementInfo } from '../lib/element-selector.js';
 import * as annotationDrawer from '../lib/annotation-drawer.js';
 import * as errorCollector from '../lib/error-collector.js';
 import { attachTooltips } from '../lib/tooltip.js';
+import { TOKENS, ICONS } from '../lib/theme.js';
+import { HEADERS_VIEW_CSS, renderHeadersView, openHeadersDrawer, closeHeadersDrawer } from '../lib/headers-ui.js';
 import type { PageInfo, WatchMutation } from '../../shared/types.js';
 
 // Element Watch: MutationObserver per selector
@@ -216,7 +218,7 @@ let panelOnStorageChanged: ((changes: { [key: string]: chrome.storage.StorageCha
 let modalSaveHandler: ((body: HTMLElement) => Promise<void> | void) | null = null;
 
 const MODAL_STYLES = `
-  :host { all: initial; }
+  :host { all: initial; ${TOKENS} }
   .crew-modal-overlay {
     position: fixed;
     inset: 0;
@@ -225,41 +227,42 @@ const MODAL_STYLES = `
     align-items: center;
     justify-content: center;
     z-index: 2147483647;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-family: var(--sans);
   }
   .crew-modal-overlay.hidden { display: none; }
   .crew-modal {
-    background: #1c1c1e;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--r-l);
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
     width: min(900px, 95vw);
     max-height: 90vh;
     display: flex;
     flex-direction: column;
-    color: #eee;
-    font-size: 13px;
+    color: var(--text);
+    font-size: var(--fs);
   }
   .crew-modal-header {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 10px 14px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    font-size: var(--fs-l);
     font-weight: 600;
   }
   .crew-modal-header .crew-modal-close {
     margin-left: auto;
     background: transparent;
     border: none;
-    color: #999;
+    color: var(--muted);
     font-size: 16px;
     cursor: pointer;
     padding: 0 4px;
   }
-  .crew-modal-header .crew-modal-close:hover { color: #fff; }
+  .crew-modal-header .crew-modal-close:hover { color: var(--text); }
   .crew-modal-body {
-    padding: 12px 14px;
+    padding: 12px 16px;
     overflow-y: auto;
     flex: 1;
     display: flex;
@@ -269,28 +272,28 @@ const MODAL_STYLES = `
   }
   .crew-modal-body label {
     display: block;
-    font-size: 11px;
-    color: #aaa;
-    margin-bottom: 3px;
+    font-size: var(--fs-s);
+    color: var(--muted);
+    margin-bottom: 4px;
   }
   .crew-modal-body input[type="text"],
   .crew-modal-body input[type="number"],
   .crew-modal-body select,
   .crew-modal-body textarea {
     width: 100%;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    color: #eee;
-    padding: 6px 8px;
-    border-radius: 4px;
-    font-size: 12px;
-    font-family: ui-monospace, monospace;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 7px 9px;
+    border-radius: var(--r-s);
+    font-size: var(--fs);
+    font-family: var(--mono);
     outline: none;
     box-sizing: border-box;
   }
   .crew-modal-body input:focus,
   .crew-modal-body select:focus,
-  .crew-modal-body textarea:focus { border-color: rgba(90, 150, 255, 0.6); }
+  .crew-modal-body textarea:focus { border-color: var(--accent); }
   .crew-modal-body textarea { resize: vertical; min-height: 240px; }
   .crew-modal-body .field-row {
     display: grid;
@@ -301,25 +304,26 @@ const MODAL_STYLES = `
     display: flex;
     gap: 8px;
     justify-content: flex-end;
-    padding: 10px 14px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
   }
   .crew-modal-footer button {
     padding: 6px 14px;
-    border-radius: 4px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    background: rgba(255, 255, 255, 0.04);
-    color: #ddd;
-    font-size: 12px;
+    border-radius: var(--r);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: var(--fs);
+    font-family: inherit;
     cursor: pointer;
   }
+  .crew-modal-footer button:hover { border-color: var(--accent-line); }
   .crew-modal-footer .crew-modal-save {
-    background: rgba(90, 150, 255, 0.25);
-    border-color: rgba(90, 150, 255, 0.5);
+    background: var(--accent);
+    border-color: var(--accent);
     color: #fff;
   }
-  .crew-modal-footer button:hover { background: rgba(255, 255, 255, 0.08); }
-  .crew-modal-footer .crew-modal-save:hover { background: rgba(90, 150, 255, 0.4); }
+  .crew-modal-footer .crew-modal-save:hover { background: var(--accent-hover); }
 `;
 
 const MODAL_MARKUP = `
@@ -327,12 +331,12 @@ const MODAL_MARKUP = `
     <div class="crew-modal">
       <div class="crew-modal-header">
         <span class="crew-modal-title">Edit</span>
-        <button class="crew-modal-close" type="button" title="Close">✕</button>
+        <button class="crew-modal-close" type="button" title="關閉">✕</button>
       </div>
       <div class="crew-modal-body"></div>
       <div class="crew-modal-footer">
-        <button class="crew-modal-cancel" type="button">Cancel</button>
-        <button class="crew-modal-save" type="button">Save</button>
+        <button class="crew-modal-cancel" type="button">取消</button>
+        <button class="crew-modal-save" type="button">儲存</button>
       </div>
     </div>
   </div>
@@ -407,13 +411,16 @@ function openCrewModal(
 ): void {
   const root = ensureCrewModalHost();
   if (!root) return;
+  // Hosts share the max z-index, so DOM order decides; move the modal last
+  // so it opens above the headers drawer.
+  if (modalHost) document.documentElement.appendChild(modalHost);
   const modalOverlay = root.querySelector('.crew-modal-overlay') as HTMLDivElement;
   const modalTitle = root.querySelector('.crew-modal-title') as HTMLSpanElement;
   const modalBody = root.querySelector('.crew-modal-body') as HTMLDivElement;
   const modalSaveBtn = root.querySelector('.crew-modal-save') as HTMLButtonElement;
   modalTitle.textContent = title;
   modalBody.innerHTML = bodyHtml;
-  modalSaveBtn.textContent = opts?.saveLabel ?? 'Save';
+  modalSaveBtn.textContent = opts?.saveLabel ?? '儲存';
   modalSaveBtn.style.display = opts?.hideSave ? 'none' : '';
   modalSaveHandler = onSave;
   modalOverlay.classList.remove('hidden');
@@ -432,6 +439,7 @@ function toggleCompanionPanel() {
     panelShadow = null;
     panelRoot = null;
     panelSelectedElement = null;
+    closeHeadersDrawer();
     teardownCrewModalHost();
     return;
   }
@@ -460,20 +468,20 @@ function createCompanionPanel() {
 
   const style = document.createElement('style');
   style.textContent = `
-    :host { all: initial; }
+    :host { all: initial; ${TOKENS} }
     .root {
       position: fixed;
       top: 20px;
       right: 20px;
-      width: 460px;
+      width: 420px;
       max-height: calc(100vh - 40px);
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      font-size: 13px;
-      color: #e0e0e0;
-      background: rgba(30, 30, 30, 0.96);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 10px;
-      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+      font-family: var(--sans);
+      font-size: var(--fs);
+      color: var(--text);
+      background: rgba(24, 24, 27, 0.97);
+      border: 1px solid var(--border);
+      border-radius: var(--r-l);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       user-select: none;
@@ -481,516 +489,308 @@ function createCompanionPanel() {
       flex-direction: column;
       overflow: hidden;
     }
+    button, select, textarea { font-family: inherit; }
+    .hidden { display: none !important; }
+    .spacer { flex: 1; }
+
+    /* ---- Toolbar: line icons, drag handle ---- */
     .toolbar {
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 2px;
       padding: 8px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      border-bottom: 1px solid var(--border);
       cursor: move;
       position: sticky;
       top: 0;
       z-index: 2;
-      /* Matches .root background so scrolling body content doesn't bleed
-       * through when it passes under the sticky toolbar. */
-      background: rgba(30, 30, 30, 0.96);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+      background: rgba(24, 24, 27, 0.97);
       flex: 0 0 auto;
     }
-    .toolbar button { cursor: pointer; }
-    .toolbar button {
+    .toolbar .tool {
       flex: 0 0 auto;
+      width: 32px;
+      height: 32px;
+      display: grid;
+      place-items: center;
+      padding: 0;
       background: transparent;
-      border: 1px solid transparent;
-      color: #d4d4d4;
+      border: none;
+      border-radius: var(--r);
+      color: var(--muted);
       cursor: pointer;
-      font-size: 14px;
-      padding: 6px 8px;
-      border-radius: 6px;
-      transition: background 0.12s, border-color 0.12s;
+      transition: background 0.12s, color 0.12s;
     }
-    .toolbar button:hover { background: rgba(255, 255, 255, 0.06); }
-    .toolbar button.active { background: rgba(90, 150, 255, 0.18); border-color: rgba(90, 150, 255, 0.4); }
-    .toolbar .spacer { flex: 1; }
-    .toolbar .close { font-size: 12px; opacity: 0.6; }
-    .toolbar .close:hover { opacity: 1; }
-    /* Active-profile picker in the toolbar. Lets the user swap header
-     * profiles without expanding the 🌐 headers section first. Syncs both
-     * ways with the inline panel via chrome.storage.onChanged. */
-    .toolbar .toolbar-profile-select {
-      flex: 1 1 auto;
-      min-width: 0;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      color: #ddd;
-      font-size: 11px;
-      padding: 4px 6px;
-      border-radius: 6px;
-      font-family: inherit;
-      cursor: pointer;
-      outline: none;
-    }
-    .toolbar .toolbar-profile-select:hover { border-color: rgba(90, 150, 255, 0.4); }
-    .toolbar .toolbar-profile-select:focus { border-color: rgba(90, 150, 255, 0.6); }
-    .toolbar .toolbar-profile-select.has-active {
-      background: rgba(90, 150, 255, 0.12);
-      border-color: rgba(90, 150, 255, 0.35);
-      color: #fff;
-    }
+    .toolbar .tool svg { width: 18px; height: 18px; }
+    .toolbar .tool:hover { background: var(--surface-2); color: var(--text); }
+    .toolbar .tool.active { background: var(--accent-soft); color: var(--accent-text); }
     .toolbar .toolbar-mock-indicator {
-      background: rgba(255, 90, 60, 0.2);
-      border: 1px solid rgba(255, 90, 60, 0.5);
-      color: #ff6b4a;
-      font-size: 10px;
-      padding: 2px 6px;
-      border-radius: 6px;
+      margin-left: 6px;
+      background: var(--warn-soft);
+      border: none;
+      color: var(--warn-text);
+      font-size: var(--fs-s);
+      padding: 3px 9px;
+      border-radius: 999px;
       cursor: pointer;
       white-space: nowrap;
-      font-family: ui-monospace, monospace;
     }
-    .toolbar .toolbar-mock-indicator:hover { background: rgba(255, 90, 60, 0.35); }
-    .toolbar .toolbar-mock-indicator.hidden { display: none; }
-    /* 0 mocks → indicator becomes the "+ Add mock" entry (blue, like the
-     * panel's add button) instead of the red active-mock badge. */
-    .toolbar .toolbar-mock-indicator.empty {
-      background: rgba(90, 150, 255, 0.18);
-      border-color: rgba(90, 150, 255, 0.4);
-      color: #cae3ff;
-    }
-    .toolbar .toolbar-mock-indicator.empty:hover { background: rgba(90, 150, 255, 0.35); color: #fff; }
+    .toolbar .toolbar-mock-indicator:hover { filter: brightness(1.2); }
+    /* 0 mocks: the badge is the "+ mock" entry point, so keep it quiet. */
+    .toolbar .toolbar-mock-indicator.empty { background: transparent; color: var(--faint); }
+    .toolbar .toolbar-mock-indicator.empty:hover { background: var(--surface-2); color: var(--text); filter: none; }
+
+    /* ---- Mock list (opened from the toolbar badge) ---- */
     .mock-panel {
       display: none;
-      padding: 6px 10px;
-      background: rgba(255, 90, 60, 0.08);
-      border-top: 1px solid rgba(255, 90, 60, 0.2);
-      font-size: 11px;
-      color: #ccc;
+      padding: 8px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      font-size: var(--fs-s);
+      color: var(--muted);
     }
     .mock-panel.visible { display: block; }
+    .mock-panel .mock-empty { color: var(--faint); text-align: center; padding: 4px; }
     .mock-panel .mock-entry {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 3px 0;
-      border-bottom: 1px solid rgba(255,255,255,0.05);
+      gap: 8px;
+      padding: 5px 0;
+      border-bottom: 1px solid var(--border);
     }
-    .mock-panel .mock-entry:last-child { border-bottom: none; }
-    .mock-panel .mock-pattern { color: #ff6b4a; font-family: ui-monospace, monospace; }
-    .mock-panel .mock-clear-btn {
-      background: rgba(255, 90, 60, 0.2);
-      border: 1px solid rgba(255, 90, 60, 0.4);
-      color: #ff6b4a;
-      padding: 2px 8px;
-      border-radius: 4px;
-      cursor: pointer;
-      font-size: 10px;
-    }
-    .mock-panel .mock-clear-btn:hover { background: rgba(255, 90, 60, 0.4); }
-    /* Bottom row: + Add mock (left) + Clear all (right). */
+    .mock-panel .mock-entry:last-of-type { border-bottom: none; }
+    .mock-panel .mock-pattern { color: var(--warn-text); font-family: var(--mono); word-break: break-all; }
+    .mock-panel .mock-entry-actions { display: flex; gap: 4px; flex: 0 0 auto; }
     .mock-panel .mock-bottom-row {
-      margin-top: 4px;
+      margin-top: 6px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 6px;
     }
-    .mock-panel .mock-add-btn {
-      background: rgba(90, 150, 255, 0.18);
-      border: 1px solid rgba(90, 150, 255, 0.4);
-      color: #cae3ff;
-      padding: 2px 10px;
-      border-radius: 4px;
+    .mock-panel button {
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      padding: 3px 10px;
+      border-radius: var(--r-s);
       cursor: pointer;
-      font-size: 11px;
+      font-size: var(--fs-s);
     }
-    .mock-panel .mock-add-btn:hover { background: rgba(90, 150, 255, 0.35); color: #fff; }
-    .mock-panel .mock-entry-actions { display: flex; gap: 4px; }
-    .mock-panel .mock-edit-btn {
-      background: rgba(90, 150, 255, 0.18);
-      border: 1px solid rgba(90, 150, 255, 0.4);
-      color: #9ec0ff;
-      padding: 2px 8px;
-      border-radius: 4px;
-      cursor: pointer;
-      font-size: 10px;
-    }
-    .mock-panel .mock-edit-btn:hover { background: rgba(90, 150, 255, 0.35); color: #fff; }
+    .mock-panel button:hover { border-color: var(--accent-line); }
+    .mock-panel .mock-clear-btn { color: var(--danger); }
 
     /* Generic modal overlay — used by mock edit + header bulk edit. */
     /* Modal CSS moved to MODAL_STYLES (see top of file) — modal is hosted
        outside this panel's shadow on document.documentElement so its
        fixed positioning escapes the backdrop-filter containing block. */
     .settings-section {
-      padding: 8px 10px;
-      background: rgba(255, 255, 255, 0.02);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 6px;
+      padding: 8px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
     }
     .role-input {
       width: 100%;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      color: #eee;
-      padding: 5px 8px;
-      border-radius: 4px;
-      font-size: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 8px;
+      border-radius: var(--r-s);
+      font-size: var(--fs);
       outline: none;
       box-sizing: border-box;
     }
-    .role-input:focus { border-color: rgba(90, 150, 255, 0.6); }
+    .role-input:focus { border-color: var(--accent); }
+
     /* First-run intro banner — single-line tip surfaced once per
        extension install, dismissed via the ✕ on click or implicitly when
-       the user touches any of the toolbar tools. Visual: muted blue
-       background to read as informational, NOT alert-level. */
+       the user touches any of the toolbar tools. */
     .companion-intro {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 8px 10px;
-      background: rgba(90, 150, 255, 0.10);
-      border: 1px solid rgba(90, 150, 255, 0.25);
-      border-radius: 6px;
-      font-size: 12px;
+      padding: 8px 12px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-line);
+      border-radius: var(--r);
+      font-size: var(--fs-s);
       line-height: 1.5;
-      color: #d6e4ff;
+      color: #dbeafe;
     }
-    .companion-intro.hidden { display: none; }
-    .companion-intro .intro-icon { font-size: 14px; flex-shrink: 0; }
+    .companion-intro .intro-icon { font-size: var(--fs-l); flex-shrink: 0; }
     .companion-intro .intro-body { flex: 1; }
     .companion-intro .intro-body strong { color: #fff; }
     .companion-intro .intro-dismiss {
       background: transparent;
       border: none;
-      color: rgba(255, 255, 255, 0.45);
+      color: var(--muted);
       cursor: pointer;
       padding: 0 2px;
-      font-size: 13px;
+      font-size: var(--fs);
       line-height: 1;
       flex-shrink: 0;
     }
     .companion-intro .intro-dismiss:hover { color: #fff; }
+
     .body {
-      padding: 10px;
+      padding: 12px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 10px;
       overflow-y: auto;
       flex: 1;
     }
-    /* Inline headers section — slides in/out of panel body rather than overlay */
-    .headers-section {
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid rgba(255, 255, 255, 0.06);
-      border-radius: 6px;
-      padding: 8px;
-      font-size: 12px;
-      display: none;
-    }
-    .headers-section.visible { display: block; }
-    .headers-section select {
-      background: #2a2a2a;
-      color: #e0e0e0;
-      border: 1px solid #444;
-      border-radius: 4px;
-      padding: 4px 6px;
-      font-size: 12px;
-    }
-    /* ↗ jump lives in the title-row hp-actions (preview mode, profile has
-     * a targetUrl). Styled as a blue accent button to stand out from the
-     * ghost buttons around it. */
-    .headers-section .hp-jump {
-      background: rgba(90, 150, 255, 0.18);
-      border: 1px solid rgba(90, 150, 255, 0.4);
-      color: #fff;
-      padding: 2px 8px;
-      border-radius: 3px;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .headers-section .hp-jump:hover { background: rgba(90, 150, 255, 0.32); }
-    .headers-section .hp-preview-list {
-      cursor: pointer;
-      border-radius: 6px;
-      padding: 4px;
-      transition: background 0.12s;
-    }
-    .headers-section .hp-preview-list:hover { background: rgba(90, 150, 255, 0.1); }
-    .headers-section .hp-preview-list:active { background: rgba(90, 150, 255, 0.2); }
-    .headers-section .hp-preview-copied {
-      font-size: 11px;
-      color: #8c8;
-      margin-top: 4px;
-      opacity: 0;
-      transition: opacity 0.2s;
-    }
-    .headers-section .hp-preview-copied.show { opacity: 1; }
-    .headers-section .hp-list label {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 11px;
-      background: rgba(255,255,255,0.03);
-      padding: 4px 6px;
-      border-radius: 4px;
-      cursor: pointer;
-      margin-bottom: 2px;
-    }
-    .headers-section .hp-list code {
-      color: #9cdcfe;
-      font-family: 'SF Mono', Menlo, monospace;
-    }
-    .headers-section .hp-list .hv {
-      color: #ce9178;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      flex: 1;
-    }
-    .headers-section .hint {
-      font-size: 10px;
-      color: #666;
-      margin-top: 6px;
-    }
-    .headers-section .hp-title-row {
-      display: flex; align-items: center; justify-content: space-between;
-      margin-bottom: 6px; gap: 6px;
-    }
-    .headers-section .hp-actions { display: flex; gap: 4px; }
-    .headers-section .hp-actions button {
-      background: transparent; border: 1px solid rgba(255,255,255,0.15);
-      color: #bbb; padding: 2px 8px; font-size: 11px; border-radius: 3px; cursor: pointer;
-    }
-    .headers-section .hp-actions button:hover { border-color: rgba(90,150,255,0.6); color: #fff; }
-    .headers-section .hp-actions button.active { background: rgba(90,150,255,0.2); color: #fff; }
-    .headers-section .hp-edit-row {
-      display: flex; gap: 4px; align-items: center; margin: 4px 0;
-    }
-    .headers-section .hp-edit-row input[type="text"] {
-      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.15);
-      color: #eee; font-size: 11px; padding: 3px 6px; border-radius: 3px; flex: 1;
-      min-width: 0; outline: none;
-    }
-    .headers-section .hp-edit-row input[type="text"]:focus { border-color: rgba(90,150,255,0.6); }
-    .headers-section .hp-remove-row {
-      background: transparent; border: none; color: #f66; font-size: 14px;
-      cursor: pointer; padding: 0 4px;
-    }
-    /* Add row collapsed to a single full-width button — the separate
-     * name/value staging inputs were removed in favour of inline-add
-     * (press + Header, fill the new row in place). */
-    .headers-section .hp-add-row {
-      margin-top: 8px; padding-top: 8px;
-      border-top: 1px solid rgba(255,255,255,0.08);
-    }
-    .headers-section .hp-edit-all-btn {
-      background: transparent;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      color: #aaa;
-      font-size: 11px;
-      padding: 3px 8px;
-      border-radius: 4px;
-      cursor: pointer;
-    }
-    .headers-section .hp-edit-all-btn:hover { background: rgba(90,150,255,0.18); color: #fff; border-color: rgba(90,150,255,0.4); }
-    .headers-section .hp-edit-all-area { margin-top: 6px; }
-    .headers-section .hp-edit-all-area.hidden { display: none; }
-    .headers-section .hp-edit-all-text {
-      width: 100%;
-      background: rgba(0, 0, 0, 0.3);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      color: #ddd;
-      font-size: 11px;
-      font-family: monospace;
-      padding: 6px;
-      border-radius: 4px;
-      resize: vertical;
-    }
-    .headers-section .hp-edit-all-text:focus { border-color: rgba(90,150,255,0.6); outline: none; }
-    .headers-section .hp-edit-all-apply,
-    .headers-section .hp-edit-all-cancel {
-      background: transparent;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      color: #aaa;
-      font-size: 11px;
-      padding: 3px 10px;
-      border-radius: 4px;
-      cursor: pointer;
-    }
-    .headers-section .hp-edit-all-apply:hover { background: rgba(90,150,255,0.18); color: #fff; }
-    .headers-section .hp-edit-all-cancel:hover { background: rgba(255,255,255,0.06); color: #fff; }
-    .headers-section .hp-add-btn {
-      width: 100%;
-      background: rgba(90,150,255,0.15); border: 1px dashed rgba(90,150,255,0.4);
-      color: #ddd; font-size: 11px; padding: 4px 10px; border-radius: 3px; cursor: pointer;
-    }
-    .headers-section .hp-add-btn:hover { background: rgba(90,150,255,0.28); color: #fff; }
-    /* Target URL input sits below the profile-name input in edit mode. */
-    .headers-section .hp-target-url-input {
-      width: 100%; box-sizing: border-box;
-      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.15);
-      color: #eee; font-size: 11px; padding: 3px 6px; border-radius: 3px; margin-top: 4px;
-      outline: none;
-    }
-    .headers-section .hp-target-url-input:focus { border-color: rgba(90,150,255,0.6); }
-    .headers-section .hp-io-area {
-      margin-top: 8px; padding-top: 8px;
-      border-top: 1px solid rgba(255,255,255,0.08);
-    }
-    .headers-section .hp-io-text {
-      width: 100%; box-sizing: border-box;
-      background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.15);
-      color: #eee; font-size: 10px; padding: 5px; border-radius: 3px;
-      font-family: monospace; resize: vertical; outline: none;
-    }
-    .headers-section .hp-io-actions {
-      display: flex; gap: 6px; align-items: center; margin-top: 5px;
-    }
-    .headers-section .hp-io-actions button {
-      background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.2);
-      color: #ccc; font-size: 11px; padding: 3px 10px;
-      border-radius: 3px; cursor: pointer;
-    }
-    .headers-section .hp-io-actions button:hover { background: rgba(255,255,255,0.13); color: #fff; }
-    .headers-section .hp-io-msg { font-size: 11px; }
+    ${HEADERS_VIEW_CSS}
 
-    /* Send-to role selector — single-select dropdown below the toolbar.
-     * Self-hides when pty-server reports zero roles. Empty value = fall
-     * back to whichever terminal Crew Deck currently has focused. */
-    .role-select-row {
-      display: flex; align-items: center; gap: 6px;
-      padding: 6px 10px 0;
-    }
-    .role-select-row.hidden { display: none; }
-    .role-select-row label {
-      font-size: 10px; color: #888;
-      text-transform: uppercase; letter-spacing: 0.4px;
-    }
-    .role-select {
-      flex: 1;
-      background: rgba(255,255,255,0.04);
-      border: 1px solid rgba(255,255,255,0.12);
-      color: #ddd;
-      font-size: 11px;
-      padding: 3px 6px;
-      border-radius: 4px;
-      font-family: inherit;
-      cursor: pointer;
-    }
-    .role-select:focus { outline: none; border-color: rgba(90,150,255,0.6); }
-
-    /* Page RPCs — list window.__crewRpc methods on the current page so
-     * the agent (and user) can see what's exposed without trial-and-error.
-     * Entire section is display:none unless ≥ 1 function was found. */
-    .rpc-section { display: none; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.08); }
-    .rpc-section.visible { display: block; }
-    .rpc-header { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
-    .rpc-header .rpc-caret { font-size: 9px; color: #888; transition: transform 0.15s; }
-    .rpc-section.collapsed .rpc-caret { transform: rotate(-90deg); }
-    .rpc-section.collapsed .rpc-list { display: none; }
-    .rpc-header strong { font-size: 11px; font-weight: 600; color: #ddd; }
-    .rpc-header .rpc-count { font-size: 11px; color: #888; }
-    .rpc-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
-    .rpc-item { padding: 5px 7px; border-radius: 4px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); }
-    .rpc-item .rpc-name { font-family: monospace; font-size: 11px; color: #9cdcfe; }
-    .rpc-item .rpc-desc { font-size: 10.5px; color: #aaa; margin-top: 2px; line-height: 1.35; }
-    .rpc-item .rpc-sensitive { display: inline-block; margin-left: 6px; color: #ff7070; font-size: 10px; }
-
-    /* Live API capture section — always visible while panel is open. Counter
-     * updates on every intercepted fetch/XHR via errorCollector.subscribe.
-     * Clone of .rpc-section pattern but always-visible (no .visible class). */
-    .capture-section { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.08); }
-    .capture-header { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
-    .capture-header .capture-caret { font-size: 9px; color: #888; transition: transform 0.15s; }
-    .capture-section.collapsed .capture-caret { transform: rotate(-90deg); }
-    .capture-section.collapsed .capture-list { display: none; }
-    .capture-header strong { font-size: 11px; font-weight: 600; color: #ddd; }
-    .capture-header .capture-count { font-size: 11px; color: #888; }
-    .capture-dot {
-      display: inline-block; width: 8px; height: 8px; border-radius: 50%;
-      background: #ff4444; box-shadow: 0 0 6px rgba(255,68,68,0.6);
-      animation: capture-pulse 1.5s ease-in-out infinite;
-    }
-    @keyframes capture-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.25); opacity: 0.75; } }
-    .capture-list { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; max-height: 220px; overflow-y: auto; }
-    .capture-item { display: flex; gap: 6px; align-items: center; padding: 3px 6px; border-radius: 4px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); }
-    .capture-method { font-family: monospace; font-size: 10px; font-weight: 600; min-width: 36px; }
-    .capture-method.m-GET { color: #8cf; }
-    .capture-method.m-POST { color: #8c8; }
-    .capture-method.m-PUT, .capture-method.m-PATCH { color: #ec9; }
-    .capture-method.m-DELETE { color: #f88; }
-    .capture-url { font-family: monospace; font-size: 11px; color: #cbd; flex: 1 1 auto; min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
-    .capture-status { font-family: monospace; font-size: 10px; font-weight: 600; flex: 0 0 auto; }
-    .capture-status.s-2xx { color: #8c8; }
-    .capture-status.s-3xx { color: #ec9; }
-    .capture-status.s-4xx, .capture-status.s-5xx, .capture-status.s-0 { color: #f66; }
-
-    .hidden { display: none !important; }
+    /* ---- Selected element chip ---- */
     .selected-preview {
-      font-size: 11px;
-      color: #9cdcfe;
-      background: rgba(90, 150, 255, 0.08);
-      padding: 6px 8px;
-      border-radius: 6px;
-      word-break: break-all;
       display: none;
-      align-items: flex-start;
-      gap: 6px;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--fs-s);
+      font-family: var(--mono);
+      color: #bfdbfe;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-line);
+      padding: 6px 8px 6px 10px;
+      border-radius: var(--r);
     }
     .selected-preview.visible { display: flex; }
-    .selected-preview .sp-text { flex: 1; min-width: 0; }
+    .selected-preview .sp-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .selected-preview .sp-clear {
       flex: 0 0 auto;
       background: transparent;
       border: none;
-      color: #9cdcfe;
-      opacity: 0.6;
+      color: inherit;
+      opacity: 0.7;
       cursor: pointer;
-      font-size: 14px;
+      font-size: var(--fs-l);
       line-height: 1;
       padding: 0 2px;
-      margin: -1px 0;
     }
     .selected-preview .sp-clear:hover { opacity: 1; color: #fff; }
-    textarea {
+
+    /* ---- Composer: question + who it goes to + send ---- */
+    .composer {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-l);
+      padding: 8px;
+    }
+    .composer:focus-within { border-color: var(--accent); }
+    .composer textarea {
+      display: block;
       width: 100%;
-      min-height: 60px;
+      min-height: 64px;
       max-height: 200px;
       resize: vertical;
-      padding: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 6px;
-      background: rgba(0, 0, 0, 0.3);
-      color: #e0e0e0;
-      font-family: inherit;
-      font-size: 13px;
+      padding: 4px;
+      border: none;
+      background: transparent;
+      color: var(--text);
+      font-size: var(--fs-l);
+      line-height: 1.5;
       user-select: text;
       outline: none;
       box-sizing: border-box;
     }
-    textarea:focus { border-color: rgba(90, 150, 255, 0.5); }
-    .send-row { display: flex; justify-content: flex-end; gap: 8px; }
-    .send-row button {
-      background: rgba(90, 150, 255, 0.9);
-      color: #fff;
+    .composer textarea::placeholder { color: var(--faint); }
+    .composer-foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+    .role-select-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      background: var(--surface-2);
+      border-radius: 999px;
+      padding: 2px 4px 2px 10px;
+      font-size: var(--fs-s);
+      color: var(--muted);
+    }
+    .role-select-row.hidden { display: none; }
+    .role-select {
+      min-width: 0;
+      max-width: 180px;
+      background: transparent;
       border: none;
-      padding: 6px 14px;
-      border-radius: 6px;
+      color: var(--text);
+      font-size: var(--fs-s);
+      padding: 3px 2px;
       cursor: pointer;
-      font-size: 13px;
-      font-weight: 500;
+      outline: none;
     }
-    .send-row button:hover { background: rgba(90, 150, 255, 1); }
-    .send-row button:disabled {
-      background: rgba(255, 255, 255, 0.1);
-      color: rgba(255, 255, 255, 0.3);
-      cursor: not-allowed;
+    .role-select option { background: var(--bg); color: var(--text); }
+    .send-hint { font-size: var(--fs-s); color: var(--faint); white-space: nowrap; }
+    .send-btn {
+      flex: 0 0 auto;
+      width: 32px;
+      height: 32px;
+      display: grid;
+      place-items: center;
+      padding: 0;
+      border: none;
+      border-radius: var(--r);
+      background: var(--accent);
+      color: #fff;
+      cursor: pointer;
     }
-    .status {
-      font-size: 10px;
-      color: #888;
-      padding: 4px 8px 0;
+    .send-btn svg { width: 16px; height: 16px; }
+    .send-btn:hover { background: var(--accent-hover); }
+    .send-btn:disabled { background: var(--surface-2); color: var(--faint); cursor: not-allowed; }
+    .status { font-size: var(--fs-s); color: var(--muted); padding: 0 4px; min-height: 0; }
+    .status:empty { display: none; }
+
+    /* ---- Collapsible rows at the bottom: Page RPCs, API requests ---- */
+    .section-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 2px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
     }
+    .section-head:hover { color: var(--text); }
+    .section-head svg { width: 14px; height: 14px; transition: transform 0.15s; transform: rotate(90deg); }
+    .collapsed > .section-head svg { transform: none; }
+    .section-head .count {
+      background: var(--surface-2);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 1px 8px;
+      font-size: var(--fs-s);
+    }
+    .rpc-section { display: none; }
+    .rpc-section.visible { display: block; }
+    .rpc-section.collapsed .rpc-list,
+    .capture-section.collapsed .capture-list { display: none; }
+    .rpc-list { display: flex; flex-direction: column; gap: 4px; padding: 0 2px 8px 22px; }
+    .rpc-item .rpc-name { font-family: var(--mono); font-size: var(--fs-s); color: var(--accent-text); }
+    .rpc-item .rpc-desc { font-size: var(--fs-s); color: var(--muted); margin-top: 2px; line-height: 1.4; }
+    .rpc-item .rpc-sensitive { display: inline-block; margin-left: 6px; color: var(--danger); font-size: var(--fs-s); }
+    .capture-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 0 2px 8px 22px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    .capture-item { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-family: var(--mono); font-size: var(--fs-s); }
+    .capture-method { font-weight: 600; min-width: 40px; color: var(--accent-text); }
+    .capture-method.m-POST { color: #86efac; }
+    .capture-method.m-PUT, .capture-method.m-PATCH { color: var(--warn-text); }
+    .capture-method.m-DELETE { color: var(--danger); }
+    .capture-url { color: var(--muted); flex: 1 1 auto; min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+    .capture-status { font-weight: 600; flex: 0 0 auto; }
+    .capture-status.s-2xx { color: var(--ok); }
+    .capture-status.s-3xx { color: var(--warn-text); }
+    .capture-status.s-4xx, .capture-status.s-5xx, .capture-status.s-0 { color: var(--danger); }
+    .capture-note { color: var(--faint); font-size: var(--fs-s); padding-top: 4px; font-family: var(--sans); }
   `;
   panelShadow.appendChild(style);
 
@@ -998,78 +798,68 @@ function createCompanionPanel() {
   root.className = 'root';
   root.innerHTML = `
     <div class="toolbar">
-      <button class="btn-select" data-action="select"
-        data-tt-title="🎯 Select element"
-        data-tt-body="Click an element on the page to attach it to your message. Agent receives the CSS selector + computed styles + bounding box.\n\nUse when you want to ask: \"what does this button do\" or \"why is this red\".">🎯</button>
-      <button class="btn-draw" data-action="draw"
-        data-tt-title="📐 Draw annotation"
-        data-tt-body="Drag rectangles on the page to circle multiple regions, each with its own note. Agent uses inspect_source on each region to find the source file:line directly.\n\nUse when you want to say: \"these three spots need adjustment\" with one message.">📐</button>
-      <button class="btn-react" data-action="react-inspect"
-        data-tt-title="⚛ React Inspector"
-        data-tt-body="Walks the React fiber tree at a clicked element to capture props, hooks, and context. Agent gets actual component state, not screenshots.\n\nUse for: \"why is this stuck loading\" or \"is the prop reaching this child\".">⚛</button>
-      <button class="btn-headers" data-action="headers"
-        data-tt-title="🌐 Request Headers"
-        data-tt-body="Inject custom HTTP headers (auth tokens, feature flags, A/B groups) into outgoing requests. Save as profiles for quick switching.\n\nUse to test gated UI without real session, or repro a bug behind a feature flag.">🌐</button>
-      <select class="toolbar-profile-select" title="Active header profile"></select>
-      <button class="toolbar-mock-indicator hidden" title="Active API mocks"></button>
+      <button class="tool btn-select" data-action="select"
+        data-tt-title="選元素" data-tt-body="點頁面上的元素，連同它的原始碼位置一起送給 agent。">${ICONS.select}</button>
+      <button class="tool btn-draw" data-action="draw"
+        data-tt-title="畫框標註" data-tt-body="在頁面上拖框圈出要改的地方，可以圈好幾個。">${ICONS.draw}</button>
+      <button class="tool btn-headers" data-action="headers"
+        data-tt-title="Request Headers" data-tt-body="顯示或隱藏目前帶的 header。">${ICONS.globe}</button>
+      <button class="tool btn-react" data-action="react-inspect"
+        data-tt-title="React 檢查" data-tt-body="滑過元素看元件名稱、props 和 hooks。">${ICONS.react}</button>
+      <button class="toolbar-mock-indicator hidden"></button>
       <div class="spacer"></div>
-      <button class="close" data-action="close"
-        data-tt-title="Close panel"
-        data-tt-body="Hide the companion panel. Press the Crew Deck icon in your browser to bring it back.">✕</button>
+      <button class="tool close" data-action="close"
+        data-tt-title="關閉面板"
+        data-tt-body="按瀏覽器上的 Koolo Deck 圖示可以再打開。">${ICONS.close}</button>
     </div>
     <div class="body">
       <!-- First-run intro banner. Auto-shown only when chrome.storage.local
            has no companionTourSeen flag; the wiring code below toggles
-           the .hidden class on mount + sets the flag on dismiss. Sized to
-           feel like a one-liner so it does not crowd the workflow. -->
+           the .hidden class on mount + sets the flag on dismiss. -->
       <div class="companion-intro hidden">
         <span class="intro-icon">👋</span>
-        <span class="intro-body">先 hover 上方 icon 看用法。<strong>📐</strong> 拖框圈幾個地方 → 寫描述 → Send，agent 會自動找原始碼位置幫你改。</span>
-        <button type="button" class="intro-dismiss" data-action="intro-dismiss" title="Got it">✕</button>
+        <span class="intro-body">滑鼠移到上方圖示可以看用法。用<strong>畫框</strong>圈出幾個地方、寫描述、按送出，agent 會自己找到原始碼位置來改。</span>
+        <button type="button" class="intro-dismiss" data-action="intro-dismiss" title="知道了">✕</button>
       </div>
-      <!-- Request Headers section. Sits above Send-to so header profile
-           config is grouped with the toolbar's 🌐 action, not buried under
-           the role picker. Empty until 🌐 is toggled (renderHeadersSection). -->
-      <div class="headers-section"></div>
+      <!-- Current request headers: active profile + its enabled headers,
+           painted by renderHeadersView. 🌐 hides/shows it; ✎ opens the
+           editor drawer. -->
+      <div class="headers-view"></div>
       <div class="mock-panel"></div>
-      <!-- Send-to role dropdown. Always visible — populates with live
-           roles from pty-server WS poll; "(focused terminal)" stays as
-           the default option when no roles are connected. -->
-      <div class="role-select-row">
-        <label>Send to</label>
-        <select class="role-select">
-          <option value="">(focused terminal)</option>
-        </select>
-      </div>
       <div class="selected-preview"></div>
-      <!-- Page RPCs: self-hides when the host page has no window.__crewRpc,
-           otherwise shows a collapsible list of exposed function names +
-           their _schema metadata (description, sensitive flag). -->
-      <div class="rpc-section">
-        <div class="rpc-header">
-          <span class="rpc-caret">▾</span>
-          <strong>🔌 Page RPCs</strong>
-          <span class="rpc-count"></span>
+      <!-- Composer: question, who it goes to, send. The role dropdown
+           populates with live roles from the hub; the empty value falls
+           back to whichever terminal Crew Deck has focused. -->
+      <div class="composer">
+        <textarea placeholder="問這頁或選取的元素…"></textarea>
+        <div class="composer-foot">
+          <label class="role-select-row" title="要送給哪個角色">送給
+            <select class="role-select">
+              <option value="">目前聚焦的終端</option>
+            </select>
+          </label>
+          <span class="spacer"></span>
+          <span class="send-hint"></span>
+          <button class="send-btn" data-action="send" title="送出">${ICONS.send}</button>
         </div>
-        <div class="rpc-list"></div>
-      </div>
-      <!-- Live API capture. Counter + last-10 request log (method, URL, status).
-           Seeded from errorCollector.getApiRequests() on open, then updated via
-           a subscribe() listener — no polling. Starts collapsed. -->
-      <div class="capture-section collapsed">
-        <div class="capture-header">
-          <span class="capture-caret">▾</span>
-          <span class="capture-dot"></span>
-          <strong>Buffered</strong>
-          <span class="capture-count">· 0 (last 10 shown)</span>
-        </div>
-        <div class="capture-list"></div>
-      </div>
-      <textarea placeholder="Ask Claude about this page or selected element..."></textarea>
-      <div class="send-row">
-        <button class="send-btn" data-action="send">Send →</button>
       </div>
       <div class="status"></div>
+      <div class="sections">
+        <!-- Page RPCs: self-hides when the host page has no window.__crewRpc,
+             otherwise a collapsible list of exposed function names + their
+             _schema metadata (description, sensitive flag). -->
+        <div class="rpc-section collapsed">
+          <div class="rpc-header section-head">${ICONS.chevron}<span>Page RPCs</span><span class="rpc-count count"></span></div>
+          <div class="rpc-list"></div>
+        </div>
+        <!-- Live API capture. Counter + last-10 request log (method, URL, status).
+             Seeded from errorCollector.getApiRequests() on open, then updated via
+             a subscribe() listener — no polling. Starts collapsed. -->
+        <div class="capture-section collapsed">
+          <div class="capture-header section-head">${ICONS.chevron}<span>API 請求</span><span class="capture-count count">0</span></div>
+          <div class="capture-list"></div>
+        </div>
+      </div>
     </div>
     <!-- Generic modal lives in its own shadow host appended directly to
          document.documentElement (see ensureCrewModalHost). It used to
@@ -1124,7 +914,7 @@ function createCompanionPanel() {
   const rpcHeader  = root.querySelector('.rpc-header') as HTMLDivElement;
   const rpcCount   = root.querySelector('.rpc-count') as HTMLSpanElement;
   const rpcList    = root.querySelector('.rpc-list') as HTMLDivElement;
-  let rpcCollapsed = false;
+  let rpcCollapsed = true;
   rpcHeader.addEventListener('click', () => {
     rpcCollapsed = !rpcCollapsed;
     rpcSection.classList.toggle('collapsed', rpcCollapsed);
@@ -1141,11 +931,11 @@ function createCompanionPanel() {
       return;
     }
     rpcSection.classList.add('visible');
-    rpcCount.textContent = `(${rpcs.length})`;
+    rpcCount.textContent = String(rpcs.length);
     rpcList.innerHTML = rpcs.map((r) => `
       <div class="rpc-item">
-        <span class="rpc-name">${escRpc(r.name)}()</span>${r.sensitive ? `<span class="rpc-sensitive">⚠ sensitive</span>` : ''}
-        <div class="rpc-desc">${escRpc(r.description || '(no schema)')}</div>
+        <span class="rpc-name">${escRpc(r.name)}()</span>${r.sensitive ? `<span class="rpc-sensitive">⚠ 敏感</span>` : ''}
+        <div class="rpc-desc">${escRpc(r.description || '（沒有說明）')}</div>
       </div>
     `).join('');
   };
@@ -1192,7 +982,8 @@ function createCompanionPanel() {
     // ring buffer (cap ~100), visible list is just the last 10. Also
     // reminds the user this is passive — nothing is sent to the AI
     // unless an agent explicitly calls get_api_requests.
-    captureCount.textContent = `· ${captureTotal} (last 10 shown)`;
+    captureCount.textContent = String(captureTotal);
+    captureHeader.title = `共 ${captureTotal} 筆，展開後列出最近 10 筆`;
   };
   const renderCaptureList = () => {
     captureList.innerHTML = captureRecent.map((r) => `
@@ -1201,7 +992,7 @@ function createCompanionPanel() {
         <span class="capture-url" title="${escRpc(r.url || '')}">${escRpc(truncUrl(r.url || ''))}</span>
         <span class="capture-status ${statusClass(r.status ?? 0)}">${escRpc(String(r.status ?? 0))}</span>
       </div>
-    `).join('');
+    `).join('') + `<div class="capture-note">${captureTotal === 0 ? '還沒有請求' : `列出最近 ${captureRecent.length} 筆（共 ${captureTotal} 筆）`}</div>`;
   };
   const seed = errorCollector.getApiRequests();
   captureTotal = seed.length;
@@ -1259,7 +1050,7 @@ function createCompanionPanel() {
     // which made the selector vanish whenever the WS poll was in-flight
     // or the app was offline.
     selectRow.classList.remove('hidden');
-    const opts = ['<option value="">(focused terminal)</option>'];
+    const opts = ['<option value="">目前聚焦的終端</option>'];
     for (const r of lastRoles) {
       const label = r.avatar ? `${escRpc(r.avatar)} ${escRpc(r.role)}` : escRpc(r.role);
       const sel = r.role === selectedRole ? ' selected' : '';
@@ -1335,8 +1126,18 @@ function createCompanionPanel() {
   const setStatus = (msg: string, isError = false) => {
     const s = root.querySelector('.status') as HTMLDivElement;
     s.textContent = msg;
-    s.style.color = isError ? '#ff7070' : '#888';
+    s.style.color = isError ? 'var(--danger)' : 'var(--muted)';
   };
+
+  // ⌘/Ctrl+Enter sends from the composer; plain Enter stays a newline.
+  const isMac = /Mac/.test(navigator.platform);
+  (root.querySelector('.send-hint') as HTMLSpanElement).textContent = `${isMac ? '⌘' : 'Ctrl'}↵ 送出`;
+  (root.querySelector('.composer textarea') as HTMLTextAreaElement).addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) {
+      e.preventDefault();
+      (root.querySelector('.send-btn') as HTMLButtonElement).click();
+    }
+  });
 
   root.addEventListener('click', async (e) => {
     const btn = (e.target as HTMLElement).closest('button[data-action]') as HTMLButtonElement | null;
@@ -1389,9 +1190,13 @@ function createCompanionPanel() {
         toggleReactInspector(btn);
         return;
 
-      case 'headers':
-        await toggleHeadersSection(root, btn);
+      case 'headers': {
+        const view = root.querySelector('.headers-view') as HTMLDivElement;
+        const hidden = view.classList.toggle('hidden');
+        btn.classList.toggle('active', !hidden);
+        chrome.storage.local.set({ headersViewHidden: hidden }).catch(() => {});
         return;
+      }
 
       case 'clear-selected':
         panelSetElement(null);
@@ -1415,11 +1220,11 @@ function createCompanionPanel() {
         const question = ta.value.trim();
         const drawings = annotationDrawer.getDrawings();
         if (!question && !panelSelectedElement && drawings.length === 0) {
-          setStatus('Type a question, select an element, or draw a region first.', true);
+          setStatus('先輸入問題、選取元素或畫框。', true);
           return;
         }
         btn.disabled = true;
-        setStatus('Sending…');
+        setStatus('送出中…');
         try {
           const payload = {
             type: 'companion_send_annotation',
@@ -1437,7 +1242,7 @@ function createCompanionPanel() {
             chrome.runtime.sendMessage(payload, (r) => resolve(r || { error: 'no response' }));
           });
           if (resp.ok) {
-            setStatus('Sent ✓');
+            setStatus(`已送給 ${selectedRole || '目前聚焦的終端'} ✓`);
             ta.value = '';
             panelSetElement(null);
             // Drawer auto-clears on send so the next session starts fresh.
@@ -1446,7 +1251,7 @@ function createCompanionPanel() {
             const drawBtn = root.querySelector('button[data-action="draw"]') as HTMLButtonElement | null;
             drawBtn?.classList.remove('active');
           } else {
-            setStatus(resp.error || 'Send failed', true);
+            setStatus(resp.error || '送出失敗', true);
           }
         } catch (err) {
           setStatus(String(err), true);
@@ -1458,43 +1263,23 @@ function createCompanionPanel() {
     }
   });
 
-  // ---- Toolbar profile select (quick-switch active header profile) ----
-  // Mirrors the .hp-profile-select inside the 🌐 headers section so the
-  // user can flip profile without expanding that whole block. Writes go
-  // through chrome.storage.local (same keys the SW watches to rebuild
-  // DNR rules), and a storage.onChanged listener keeps this dropdown and
-  // the inline one in sync whichever side the change originated from.
-  //
-  // The ✎ (edit) and ↗ (jump-to-target) buttons used to sit in the toolbar
-  // right of this select; they were cramped and only relevant once 🌐 is
-  // expanded, so they moved into the headers-section (see renderHeadersSection
-  // — Edit/Done toggle + ↗ jump button next to the inline profile select).
-  const toolbarProfileSel = root.querySelector('.toolbar-profile-select') as HTMLSelectElement;
-  const repaintToolbarProfileSelect = async () => {
-    const { headerProfiles = [], activeHeaderProfile = '' } = await new Promise<any>((resolve) => {
-      chrome.storage.local.get(['headerProfiles', 'activeHeaderProfile'], resolve);
-    });
-    const profiles: HeaderProfile[] = headerProfiles;
-    const active = activeHeaderProfile as string;
-    toolbarProfileSel.innerHTML = `
-      <option value="">(none — no headers)</option>
-      ${profiles.map((p) => `<option value="${p.id}" ${p.id === active ? 'selected' : ''}>${escape(p.name)}</option>`).join('')}
-    `;
-    toolbarProfileSel.classList.toggle('has-active', !!active && profiles.some((p) => p.id === active));
-  };
-  repaintToolbarProfileSelect();
-  toolbarProfileSel.addEventListener('change', async () => {
-    await chrome.storage.local.set({ activeHeaderProfile: toolbarProfileSel.value });
-    toolbarProfileSel.classList.toggle('has-active', !!toolbarProfileSel.value);
-    // If the 🌐 section happens to be open, keep its inner view fresh.
-    const section = root.querySelector('.headers-section') as HTMLDivElement | null;
-    if (section?.classList.contains('visible')) {
-      renderHeadersSection(section);
-    }
-  });
+  // ---- Current headers card ----
+  // Shown on open so the active profile and its enabled headers are visible
+  // without a click; 🌐 hides/shows it (remembered). Editing happens in the
+  // drawer (lib/headers-ui.ts). The storage listener repaints the card for
+  // changes made in the drawer, another tab, or the SW's file restore.
+  const headersView = root.querySelector('.headers-view') as HTMLDivElement;
+  const headersBtn = root.querySelector('button[data-action="headers"]') as HTMLButtonElement;
+  const repaintHeadersView = () =>
+    renderHeadersView(headersView, () => { void openHeadersDrawer(panelRoot, openCrewModal); });
+  repaintHeadersView();
+  chrome.storage.local.get('headersViewHidden').then(({ headersViewHidden }) => {
+    headersView.classList.toggle('hidden', !!headersViewHidden);
+    headersBtn.classList.toggle('active', !headersViewHidden);
+  }).catch(() => {});
   panelOnStorageChanged = (changes, area) => {
     if (area !== 'local') return;
-    if (changes.headerProfiles || changes.activeHeaderProfile) repaintToolbarProfileSelect();
+    if (changes.headerProfiles || changes.activeHeaderProfile) repaintHeadersView();
   };
   chrome.storage.onChanged.addListener(panelOnStorageChanged);
 
@@ -1514,31 +1299,31 @@ function createCompanionPanel() {
     // first mock). Toggled via the .empty class for styling.
     mockIndicator.classList.toggle('empty', count === 0);
     mockIndicator.classList.toggle('hidden', false);
-    mockIndicator.textContent = count > 0 ? `${count} mock${count === 1 ? '' : 's'}` : '+ mock';
-    mockIndicator.title = count > 0 ? `${count} active API mock(s) — click to manage` : 'No active mocks — click to add one';
+    mockIndicator.textContent = count > 0 ? `${count} 個 mock` : '＋ mock';
+    mockIndicator.title = count > 0 ? `${count} 個 API mock 生效中，點一下管理` : '沒有生效中的 mock，點一下新增';
     // Update panel if visible
     if (mockPanel.classList.contains('visible')) renderMockPanel(active);
   };
 
   const renderMockPanel = (mocks: any[]) => {
     if (mocks.length === 0) {
-      mockPanel.innerHTML = `<div style="color:#888;text-align:center;padding:4px;">No active mocks</div>
-        <div class="mock-bottom-row"><button class="mock-add-btn">+ Add mock</button></div>`;
+      mockPanel.innerHTML = `<div class="mock-empty">沒有生效中的 mock</div>
+        <div class="mock-bottom-row"><button class="mock-add-btn">＋ 新增 mock</button></div>`;
       bindMockAddBtn();
       return;
     }
     const rows = mocks.map((m: any) => {
       const label = m.pattern || m.regex || '(custom)';
-      const ttl = m.expiresAt ? ` (expires ${new Date(m.expiresAt).toLocaleTimeString()})` : '';
+      const ttl = m.expiresAt ? `（${new Date(m.expiresAt).toLocaleTimeString()} 到期）` : '';
       return `<div class="mock-entry">
         <span class="mock-pattern">${escape(label)}${ttl}</span>
         <span class="mock-entry-actions">
-          <button class="mock-edit-btn" data-mock-id="${m.id}" title="Edit mock">✎</button>
-          <button class="mock-clear-btn" data-mock-id="${m.id}" title="Remove">✕</button>
+          <button class="mock-edit-btn" data-mock-id="${m.id}" title="編輯">✎</button>
+          <button class="mock-clear-btn" data-mock-id="${m.id}" title="移除">✕</button>
         </span>
       </div>`;
     }).join('');
-    mockPanel.innerHTML = rows + `<div class="mock-bottom-row"><button class="mock-add-btn">+ Add mock</button><button class="mock-clear-btn" data-mock-id="">Clear all</button></div>`;
+    mockPanel.innerHTML = rows + `<div class="mock-bottom-row"><button class="mock-add-btn">＋ 新增 mock</button><button class="mock-clear-btn" data-mock-id="">全部清除</button></div>`;
     mockPanel.querySelectorAll('.mock-clear-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const id = (btn as HTMLElement).dataset.mockId || '';
@@ -1571,15 +1356,15 @@ function createCompanionPanel() {
     const respJson = target ? (typeof target.response === 'string' ? target.response : JSON.stringify(target.response, null, 2)) : '';
     const ttlMin = target?.expiresAt ? Math.max(1, Math.round((target.expiresAt - Date.now()) / 60000)) : '';
     openCrewModal(
-      target ? 'Edit mock' : 'Add mock',
+      target ? '編輯 mock' : '新增 mock',
       `
       <div class="field-row">
         <div>
-          <label>Pattern (URL substring)</label>
+          <label>Pattern（URL 包含的字串）</label>
           <input type="text" data-k="pattern" value="${escape(target?.pattern || '')}" />
         </div>
         <div>
-          <label>Regex (alternative)</label>
+          <label>Regex（擇一填寫）</label>
           <input type="text" data-k="regex" value="${escape(target?.regex || '')}" />
         </div>
       </div>
@@ -1599,19 +1384,19 @@ function createCompanionPanel() {
           <input type="text" data-k="contentType" value="${escape(target?.contentType || 'application/json')}" />
         </div>
         <div>
-          <label>TTL (minutes, blank = no expiry)</label>
+          <label>有效時間（分鐘，空白＝不過期）</label>
           <input type="number" data-k="ttlMinutes" value="${ttlMin}" min="1" />
         </div>
       </div>
       <div>
-        <label>Description</label>
+        <label>說明</label>
         <input type="text" data-k="description" value="${escape(target?.description || '')}" />
       </div>
       <div>
-        <label>Response body (string or JSON)</label>
+        <label>Response body（字串或 JSON）</label>
         <textarea data-k="response" rows="10">${escape(respJson)}</textarea>
       </div>
-      <div class="crew-modal-error" style="font-size:11px;"></div>
+      <div class="crew-modal-error" style="font-size:12px;"></div>
       `,
       async (body) => {
         const get = (k: string) => (body.querySelector(`[data-k="${k}"]`) as HTMLInputElement | HTMLTextAreaElement)?.value || '';
@@ -1620,7 +1405,7 @@ function createCompanionPanel() {
         const ct = get('contentType').toLowerCase();
         if (ct.includes('json')) {
           try { respValue = JSON.parse(respRaw); }
-          catch { throw new Error('Response body is not valid JSON for content-type ' + ct); }
+          catch { throw new Error('Response body 不是合法的 JSON（content-type: ' + ct + '）'); }
         }
         const ttl = parseInt(get('ttlMinutes'), 10);
         const base = target || {};
@@ -1705,449 +1490,6 @@ function createCompanionPanel() {
   document.documentElement.appendChild(panelHost);
 }
 
-
-// ============================================================================
-// Headers section (inline toggle inside panel body)
-// ============================================================================
-//
-// Inline headers section embedded in the panel body (not a floating popup).
-// Toggled on/off by the 🌐 toolbar button. Picks active profile + toggles
-// individual headers on/off. All writes go through chrome.storage.local,
-// which the service worker watches to re-sync declarativeNetRequest rules.
-// Deep profile editing (add/rename/delete, import/export) intentionally
-// stays out of this UI — it's a switcher, not an editor.
-
-interface HeaderEntry { name: string; value: string; enabled?: boolean; }
-interface HeaderProfile { id: string; name: string; headers: HeaderEntry[]; targetUrl?: string; }
-
-async function toggleHeadersSection(root: HTMLDivElement, btn: HTMLButtonElement) {
-  const section = root.querySelector('.headers-section') as HTMLDivElement;
-  if (section.classList.contains('visible')) {
-    section.classList.remove('visible');
-    btn.classList.remove('active');
-    return;
-  }
-  await renderHeadersSection(section, { previewMode: true });
-  section.classList.add('visible');
-  btn.classList.add('active');
-}
-
-async function renderHeadersSection(section: HTMLDivElement, opts?: { forceEditMode?: boolean; previewMode?: boolean }) {
-  const { headerProfiles = [], activeHeaderProfile = '' } = await new Promise<any>((resolve) => {
-    chrome.storage.local.get(['headerProfiles', 'activeHeaderProfile'], resolve);
-  });
-  let profiles: HeaderProfile[] = headerProfiles;
-  const activeRef = { value: activeHeaderProfile as string };
-  let editMode = opts?.forceEditMode ?? false;
-  const previewMode = opts?.previewMode ?? false;
-
-  const persist = () => chrome.storage.local.set({ headerProfiles: profiles, activeHeaderProfile: activeRef.value });
-
-  const paint = () => {
-    const active = profiles.find((p) => p.id === activeRef.value);
-    const enabledHeaders = active ? active.headers.filter((h) => h.enabled !== false) : [];
-
-    if (previewMode) {
-      // Preview mode shares the same title-row + profile-row as edit mode
-      // (so Edit + ↗ jump are reachable without a separate toolbar ✎),
-      // just renders the header list read-only and click-to-copy. Falls
-      // through to the main markup below with editMode=false.
-      if (!active) {
-        section.innerHTML = `<div style="font-size:11px;color:#888;padding:8px 4px;">No active profile.</div>`;
-        return;
-      }
-    }
-
-    section.innerHTML = `
-      <div class="hp-title-row">
-        <span style="font-weight:600;">Request Headers</span>
-        <div class="hp-actions">
-          <button class="hp-new-profile" title="New profile">+ Profile</button>
-          ${active && editMode ? `<button class="hp-delete" title="Delete profile">🗑</button>` : ''}
-          ${active && !editMode && active.targetUrl?.trim()
-            ? `<button class="hp-jump" title="Open ${escape(active.targetUrl.trim())} with this profile's headers">↗</button>`
-            : ''}
-          ${active ? `<button class="hp-toggle-edit ${editMode ? 'active' : ''}" title="Edit headers">${editMode ? 'Done' : 'Edit'}</button>` : ''}
-          ${enabledHeaders.length > 0 ? `<button class="hp-copy" title="Copy active headers to clipboard">Copy</button>` : ''}
-          <button class="hp-io" title="Import / Export JSON">⇅</button>
-        </div>
-      </div>
-      <div class="hp-io-area hidden">
-        <textarea class="hp-io-text" rows="4" placeholder="Paste ModHeader-format JSON to import, or press Export"></textarea>
-        <div class="hp-io-actions">
-          <button class="hp-do-import">Import</button>
-          <button class="hp-do-export">Export all</button>
-          <span class="hp-io-msg"></span>
-        </div>
-      </div>
-      ${active && editMode
-        ? `<input type="text" class="hp-profile-name-input" value="${escape(active.name)}" placeholder="Profile name" />
-           <input type="text" class="hp-target-url-input" value="${escape(active.targetUrl || '')}" placeholder="Target URL (optional — adds ↗ jump icon)" />`
-        : ''}
-      ${active ? (() => {
-        const visible = editMode
-          ? active.headers.map((h, i) => ({ h, i }))
-          : active.headers.map((h, i) => ({ h, i })).filter((x) => x.h.enabled !== false);
-        const readOnly = previewMode && !editMode;
-        return `
-        <div class="hp-list${readOnly ? ' hp-preview-list' : ''}"${readOnly ? ' title="Click to copy all headers"' : ''}>
-          ${visible.length === 0
-            ? `<div style="font-size:11px;color:#666;">${editMode ? 'No headers yet — add some below.' : 'No enabled headers in this profile.'}</div>`
-            : visible.map(({ h, i }) => editMode ? `
-              <div class="hp-edit-row">
-                <input type="checkbox" class="hp-toggle" data-index="${i}" ${h.enabled !== false ? 'checked' : ''} />
-                <input type="text" class="hp-name-input" data-index="${i}" value="${escape(h.name)}" placeholder="Header name" />
-                <input type="text" class="hp-value-input" data-index="${i}" value="${escape(h.value)}" placeholder="Value" />
-                <button class="hp-remove-row" data-index="${i}" title="Remove">×</button>
-              </div>
-            ` : `
-              <label>
-                <code>${escape(h.name)}</code>
-                <span style="color:#666;">:</span>
-                <span class="hv" title="${escape(h.value)}">${escape(h.value)}</span>
-              </label>
-            `).join('')}
-        </div>
-        ${editMode ? `
-          <div class="hp-add-row">
-            <button class="hp-add-btn">+ Header</button>
-            <button class="hp-edit-all-btn">Edit All</button>
-          </div>
-        ` : ''}
-      `; })() : ''}
-    `;
-
-    const sel = section.querySelector('.hp-profile-select') as HTMLSelectElement | null;
-    sel?.addEventListener('change', async () => {
-      activeRef.value = sel.value;
-      editMode = false;
-      await persist();
-      paint();
-    });
-
-    // ↗ jump: open the active profile's targetUrl in a new tab. The profile's
-    // headers are already applied via DNR (the SW rebuilds rules on storage
-    // change), so the new tab loads with them injected. Moved here from the
-    // toolbar — it's only relevant once 🌐 is expanded.
-    (section.querySelector('.hp-jump') as HTMLButtonElement | null)?.addEventListener('click', () => {
-      const target = profiles.find((p) => p.id === activeRef.value);
-      const url = target?.targetUrl?.trim();
-      if (url) window.open(url, '_blank', 'noopener,noreferrer');
-    });
-
-    // Preview mode: click the read-only header list to copy all enabled
-    // headers as `Name: Value` lines. (Edit mode has Copy / Edit All instead.)
-    if (previewMode && !editMode) {
-      const previewList = section.querySelector('.hp-preview-list') as HTMLDivElement | null;
-      previewList?.addEventListener('click', async () => {
-        const active = profiles.find((p) => p.id === activeRef.value);
-        const lines = (active ? active.headers.filter((h) => h.enabled !== false) : [])
-          .map((h) => `${h.name}: ${h.value}`).join('\n');
-        try { await navigator.clipboard.writeText(lines); } catch {
-          const ta = document.createElement('textarea');
-          ta.value = lines;
-          ta.style.position = 'fixed';
-          ta.style.opacity = '0';
-          document.body.appendChild(ta);
-          ta.select();
-          try { document.execCommand('copy'); } catch {}
-          document.body.removeChild(ta);
-        }
-        const msg = document.createElement('div');
-        msg.className = 'hp-preview-copied show';
-        msg.textContent = 'Copied!';
-        section.appendChild(msg);
-        setTimeout(() => msg.remove(), 1200);
-      });
-    }
-
-    (section.querySelector('.hp-new-profile') as HTMLButtonElement)?.addEventListener('click', async () => {
-      const name = prompt('Profile name?')?.trim();
-      if (!name) return;
-      const p: HeaderProfile = { id: crypto.randomUUID(), name, headers: [] };
-      profiles.push(p);
-      activeRef.value = p.id;
-      editMode = true;
-      await persist();
-      paint();
-    });
-
-    (section.querySelector('.hp-profile-name-input') as HTMLInputElement | null)?.addEventListener('input', async (e) => {
-      const active = profiles.find((p) => p.id === activeRef.value);
-      if (!active) return;
-      active.name = (e.target as HTMLInputElement).value;
-      await persist();
-    });
-
-    // Target URL — optional per-profile deep-link. When set, a ↗ button
-    // appears next to the profile dropdown; clicking it activates this
-    // profile + opens the URL in a new tab so "switch headers then test
-    // that page" becomes a single click. Auto-saves on input like the
-    // rest of the editor.
-    (section.querySelector('.hp-target-url-input') as HTMLInputElement | null)?.addEventListener('input', async (e) => {
-      const active = profiles.find((p) => p.id === activeRef.value);
-      if (!active) return;
-      const v = (e.target as HTMLInputElement).value.trim();
-      active.targetUrl = v || undefined;
-      await persist();
-    });
-
-
-    (section.querySelector('.hp-delete') as HTMLButtonElement)?.addEventListener('click', async () => {
-      if (!confirm('Delete this profile?')) return;
-      profiles = profiles.filter((p) => p.id !== activeRef.value);
-      activeRef.value = '';
-      editMode = false;
-      await persist();
-      paint();
-    });
-
-    (section.querySelector('.hp-toggle-edit') as HTMLButtonElement)?.addEventListener('click', () => {
-      if (editMode) {
-        // Done → back to preview (read-only list), keep section open.
-        editMode = false;
-        paint();
-        return;
-      }
-      editMode = true;
-      paint();
-    });
-
-    // Copy active (enabled) headers as readable `Name: Value` lines. This is
-    // what you'd paste into a chat / ticket / another person's Postman — not
-    // the full profile JSON (that's what Import / Export handles).
-    (section.querySelector('.hp-copy') as HTMLButtonElement)?.addEventListener('click', async (ev) => {
-      const btn = ev.currentTarget as HTMLButtonElement;
-      const lines = enabledHeaders.map((h) => `${h.name}: ${h.value}`).join('\n');
-      try {
-        await navigator.clipboard.writeText(lines);
-        const original = btn.textContent;
-        btn.textContent = `Copied ${enabledHeaders.length}`;
-        btn.disabled = true;
-        setTimeout(() => { btn.textContent = original; btn.disabled = false; }, 1400);
-      } catch (e) {
-        // clipboard-API on chrome extension content scripts is usually fine
-        // from a user gesture, but fall back to legacy execCommand just in
-        // case (e.g. permissions-policy blocked on some origins).
-        const ta = document.createElement('textarea');
-        ta.value = lines;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        try { document.execCommand('copy'); } catch { /* give up */ }
-        document.body.removeChild(ta);
-        btn.textContent = 'Copied';
-        setTimeout(() => paint(), 1400);
-      }
-    });
-
-    section.querySelectorAll<HTMLInputElement>('.hp-toggle').forEach((cb) => {
-      cb.addEventListener('change', async () => {
-        const idx = Number(cb.dataset.index);
-        const active = profiles.find((p) => p.id === activeRef.value);
-        if (!active) return;
-        active.headers[idx].enabled = cb.checked;
-        await persist();
-      });
-    });
-
-    // Auto-save on 'input' (live) rather than 'change' (blur) so the user
-    // doesn't lose a row to a forgotten tab-out. No debounce needed since
-    // chrome.storage.local.set is fire-and-forget; throughput is fine.
-    // Blur handler removes rows that end up with both name and value
-    // empty — keeps the list from accumulating abandoned blanks when the
-    // user clicks + Header and changes their mind.
-    const blurCleanup = (idx: number) => async () => {
-      const active = profiles.find((p) => p.id === activeRef.value);
-      if (!active) return;
-      const h = active.headers[idx];
-      if (!h) return;
-      if (!h.name.trim() && !h.value.trim()) {
-        active.headers.splice(idx, 1);
-        await persist();
-        paint();
-      }
-    };
-    section.querySelectorAll<HTMLInputElement>('.hp-name-input').forEach((inp) => {
-      const idx = Number(inp.dataset.index);
-      inp.addEventListener('input', async () => {
-        const active = profiles.find((p) => p.id === activeRef.value);
-        if (!active) return;
-        active.headers[idx].name = inp.value.trim();
-        await persist();
-      });
-      inp.addEventListener('blur', blurCleanup(idx));
-    });
-
-    section.querySelectorAll<HTMLInputElement>('.hp-value-input').forEach((inp) => {
-      const idx = Number(inp.dataset.index);
-      inp.addEventListener('input', async () => {
-        const active = profiles.find((p) => p.id === activeRef.value);
-        if (!active) return;
-        active.headers[idx].value = inp.value;
-        await persist();
-      });
-      inp.addEventListener('blur', blurCleanup(idx));
-    });
-
-    section.querySelectorAll<HTMLButtonElement>('.hp-remove-row').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const idx = Number(btn.dataset.index);
-        const active = profiles.find((p) => p.id === activeRef.value);
-        if (!active) return;
-        active.headers.splice(idx, 1);
-        await persist();
-        paint();
-      });
-    });
-
-    // + Header button — inserts an empty enabled row at the end of the
-    // list, persists immediately, re-paints, and focuses the new name
-    // input. Matches the inline-add pattern the user asked for (no
-    // separate staging inputs + Save).
-    (section.querySelector('.hp-add-btn') as HTMLButtonElement)?.addEventListener('click', async () => {
-      const active = profiles.find((p) => p.id === activeRef.value);
-      if (!active) return;
-      active.headers.push({ name: '', value: '', enabled: true });
-      await persist();
-      paint();
-      // Focus the last name input after re-paint so the user can type
-      // straight away. `section` lives in shadow DOM — plain `focus()`
-      // works the same as in light DOM.
-      const inputs = section.querySelectorAll<HTMLInputElement>('.hp-name-input');
-      inputs[inputs.length - 1]?.focus();
-    });
-
-    // Edit All — modal bulk edit covering ALL profiles, not just active.
-    // Format: `# Profile Name` line begins a profile, subsequent
-    // `Name: Value` lines are its headers. Blank lines separate profiles.
-    // Lines starting with `#` followed by URL: <url> set targetUrl.
-    (section.querySelector('.hp-edit-all-btn') as HTMLButtonElement)?.addEventListener('click', () => {
-      const serialized = profiles.map((p) => {
-        const lines: string[] = [`# ${p.name}`];
-        if (p.targetUrl) lines.push(`# URL: ${p.targetUrl}`);
-        for (const h of p.headers) {
-          const prefix = h.enabled === false ? '# ' : '';
-          lines.push(`${prefix}${h.name}: ${h.value}`);
-        }
-        return lines.join('\n');
-      }).join('\n\n');
-      openCrewModal(
-        'Edit all header profiles',
-        `
-        <div style="font-size:11px;color:#aaa;line-height:1.4;">
-          One profile per block. <code># Name</code> line starts a profile.
-          <code># URL: ...</code> sets targetUrl. Disabled headers prefix with <code>#</code>.
-        </div>
-        <textarea data-k="bulk" rows="20" style="font-family:ui-monospace,monospace;">${escape(serialized)}</textarea>
-        <div class="crew-modal-error" style="font-size:11px;"></div>
-        `,
-        async (body) => {
-          const text = (body.querySelector('[data-k="bulk"]') as HTMLTextAreaElement).value;
-          const blocks = text.split(/\n\s*\n+/).map((b) => b.trim()).filter(Boolean);
-          const next: HeaderProfile[] = [];
-          for (const block of blocks) {
-            const lines = block.split('\n').map((l) => l.trimEnd());
-            if (lines.length === 0) continue;
-            const first = lines[0].trim();
-            if (!first.startsWith('#')) {
-              throw new Error(`Profile block must start with "# Name", got: ${first.slice(0, 40)}`);
-            }
-            const name = first.slice(1).trim();
-            const oldProfile = profiles.find((p) => p.name === name);
-            const profile: HeaderProfile = {
-              id: oldProfile?.id || crypto.randomUUID(),
-              name,
-              headers: [],
-              targetUrl: oldProfile?.targetUrl,
-            };
-            for (const raw of lines.slice(1)) {
-              const line = raw.trim();
-              if (!line) continue;
-              if (line.startsWith('# URL:') || line.startsWith('#URL:')) {
-                profile.targetUrl = line.replace(/^#\s*URL:\s*/, '').trim();
-                continue;
-              }
-              const disabled = line.startsWith('#');
-              const body = disabled ? line.replace(/^#\s*/, '') : line;
-              const idx = body.indexOf(':');
-              if (idx === -1) continue;
-              profile.headers.push({
-                name: body.slice(0, idx).trim(),
-                value: body.slice(idx + 1).trim(),
-                enabled: !disabled,
-              });
-            }
-            next.push(profile);
-          }
-          profiles.length = 0;
-          profiles.push(...next);
-          if (!profiles.find((p) => p.id === activeRef.value) && profiles[0]) {
-            activeRef.value = profiles[0].id;
-          }
-          await persist();
-          paint();
-        },
-        { saveLabel: 'Apply' },
-      );
-    });
-
-    // Import / Export (ModHeader JSON format)
-    const ioArea = section.querySelector('.hp-io-area') as HTMLDivElement | null;
-    const ioText = section.querySelector('.hp-io-text') as HTMLTextAreaElement | null;
-    const ioMsg = section.querySelector('.hp-io-msg') as HTMLSpanElement | null;
-    (section.querySelector('.hp-io') as HTMLButtonElement)?.addEventListener('click', () => {
-      if (!ioArea) return;
-      ioArea.classList.toggle('hidden');
-      if (!ioArea.classList.contains('hidden')) ioText?.focus();
-    });
-    (section.querySelector('.hp-do-import') as HTMLButtonElement)?.addEventListener('click', async () => {
-      if (!ioText) return;
-      try {
-        const data = JSON.parse(ioText.value);
-        const arr = Array.isArray(data) ? data : [data];
-        const imported: HeaderProfile[] = arr.map((item: any) => ({
-          id: crypto.randomUUID(),
-          name: item.title || item.shortTitle || 'Imported',
-          headers: (item.headers || []).map((h: any) => ({
-            name: h.name || '',
-            value: h.value ?? '',
-            enabled: h.enabled !== false,
-          })),
-        }));
-        profiles.push(...imported);
-        if (imported.length > 0) activeRef.value = imported[0].id;
-        await persist();
-        if (ioMsg) { ioMsg.textContent = `Imported ${imported.length} profile(s)`; ioMsg.style.color = '#8c8'; }
-        ioText.value = '';
-        setTimeout(() => paint(), 800);
-      } catch (err: any) {
-        if (ioMsg) { ioMsg.textContent = `Parse error: ${err.message}`; ioMsg.style.color = '#f66'; }
-      }
-    });
-    (section.querySelector('.hp-do-export') as HTMLButtonElement)?.addEventListener('click', () => {
-      if (!ioText) return;
-      const data = profiles.map((p) => ({
-        title: p.name,
-        shortTitle: p.name.slice(0, 2),
-        version: 2,
-        headers: p.headers.map((h) => ({
-          name: h.name,
-          value: h.value,
-          enabled: h.enabled !== false,
-          appendMode: false,
-        })),
-        respHeaders: [],
-      }));
-      ioText.value = JSON.stringify(data, null, 2);
-      ioText.select();
-      if (ioMsg) { ioMsg.textContent = 'Copy the JSON above'; ioMsg.style.color = '#8c8'; }
-    });
-  };
-
-  paint();
-}
 
 // ============================================================================
 // React Inspector — hover to see component name, props keys, hooks summary

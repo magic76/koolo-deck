@@ -13,6 +13,7 @@
 
 import { writable, derived, get } from 'svelte/store';
 import { persisted } from '../../stores/persisted';
+import { subscribe as subscribeWs } from '../../stores/ws';
 
 export interface UserPage {
   id: string;
@@ -103,6 +104,29 @@ export function closePage(): void {
   document.getElementById('user-page-view')?.classList.add('hidden');
   document.getElementById('terminal-view')?.classList.remove('hidden');
 }
+
+export async function refreshPages(): Promise<void> {
+  const api = getApi();
+  if (!api?.userPagesList) return;
+  try {
+    pages.set(await api.userPagesList());
+  } catch {
+    // Keep the previous list — an empty sidebar is worse than a stale one.
+  }
+}
+
+// A backend that writes a page directory itself (/retro) can't reach the
+// Tauri `user-pages-updated` event, so it broadcasts this instead. The hub
+// sends one frame per connected terminal ws, so coalesce the burst into a
+// single rescan.
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+subscribeWs('user_pages_updated', () => {
+  if (refreshTimer) return;
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null;
+    void refreshPages();
+  }, 100);
+});
 
 export async function runShell(id: string, restart: boolean): Promise<void> {
   const api = getApi();

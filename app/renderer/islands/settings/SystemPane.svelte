@@ -8,7 +8,7 @@
   import { getApi } from './store';
   import MemoryScanList from './MemoryScanList.svelte';
   import { effectiveLocale } from '../../i18n/locale';
-  import { strings } from '../../i18n/strings';
+  import { t, strings } from '../../i18n/strings';
 
   const api = getApi();
   let xcodeCli = $state<boolean | null>(null);

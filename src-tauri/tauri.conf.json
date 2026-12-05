@@ -1,38 +1,48 @@
 {
-    "$schema": "https://schema.tauri.app/config/2",
-    "productName": "Crew Deck",
-    "version": "0.9.64",
-    "identifier": "com.crewdeck",
-    "build": {
-        "frontendDist": "../app/renderer/dist",
-        "beforeBuildCommand": {
-            "script": "npm --prefix app run build:app-ui",
-            "cwd": "../"
-        }
-    },
-    "app": {
-        "withGlobalTauri": true,
-        "macOSPrivateApi": true,
-        "windows": [],
-        "security": {
-            "csp": null
-        }
-    },
-    "bundle": {
-        "active": true,
-        "targets": ["app"],
-        "icon": [
-            "icons/32x32.png",
-            "icons/128x128.png",
-            "icons/128x128@2x.png",
-            "icons/icon.icns",
-            "icons/icon.ico"
-        ],
-        "resources": [
-            "../app/resources/crew-statusline.cjs"
-        ],
-        "externalBin": [
-            "binaries/mcp_proxy"
-        ]
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Koolo Deck",
+  "version": "1.3.18",
+  "identifier": "com.koolodeck",
+  "build": {
+    "frontendDist": "../app/renderer/dist",
+    "beforeBuildCommand": {
+      "script": "npm --prefix app run build:app-ui",
+      "cwd": "../"
     }
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "macOSPrivateApi": true,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": [
+      "../app/resources/crew-statusline.cjs",
+      "../app/claude-hooks/*.js",
+      "../extension/dist/**/*"
+    ],
+    "externalBin": [
+      "binaries/mcp_proxy",
+      "binaries/crew"
+    ],
+    "macOS": {
+      "frameworks": [
+        "native-terminal/build/libNativeTerm.dylib"
+      ]
+    }
+  }
 }

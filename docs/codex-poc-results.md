@@ -1,5 +1,7 @@
 # Codex MCP POC Results
 
+> Historical doc (pre-Tauri migration). Paths like pty-server/ and mcp-bridge/ no longer exist; see ARCHITECTURE.md.
+
 Date: 2026-04-24
 
 Scope: live validation of the assumptions in `docs/codex-integration-analysis.md` using temporary startup logging in `mcp-bridge/server.ts`, then full cleanup.
@@ -28,7 +30,7 @@ Config state:
 ```toml
 [mcp_servers.crew]
 command = "bash"
-args = ["-c", "cd /Users/ly.x/git/claudeExtension/mcp-bridge && ./node_modules/.bin/tsx server.ts"]
+args = ["-c", "cd /path/to/crew-deck/mcp-bridge && ./node_modules/.bin/tsx server.ts"]
 env_vars = ["CREW_DECK_SESSION_ID"]
 ```
 
@@ -100,7 +102,7 @@ Result:
 Interpretation:
 
 - Codex does not forward arbitrary shell env vars into this stdio MCP child by default.
-- Explicit `env_vars` whitelisting is required for Crew Deck's session-ID env design.
+- Explicit `env_vars` whitelisting is required for Koolo Deck's session-ID env design.
 
 ## Test 2: bridge lifecycle
 
@@ -181,7 +183,7 @@ The proposed design in `docs/codex-integration-analysis.md` still works and does
 
 Recommended implementation stance:
 
-- Introduce a Crew Deck-owned generic env var such as `CREW_DECK_SESSION_ID`
+- Introduce a Koolo Deck-owned generic env var such as `CREW_DECK_SESSION_ID`
 - Keep `CLAUDE_SESSION_ID` only as a Claude-compat fallback
 - For Codex MCP registration, always emit:
 

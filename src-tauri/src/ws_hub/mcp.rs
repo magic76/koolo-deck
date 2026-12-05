@@ -21,7 +21,11 @@ pub async fn dispatch(
     store: &SessionStore,
 ) -> Result<Value, String> {
     if is_browser_tool(type_) {
-        if type_ == "take_screenshot" {
+        // Prefer the companion extension (real tab capture). Only fall back to
+        // grabbing the Crew Deck app window when NO companion is connected —
+        // otherwise a bound browser tab would be silently mis-captured as the
+        // desktop app window (with an empty URL).
+        if type_ == "take_screenshot" && connected_companion(store).await.is_none() {
             if let Some(result) = take_screenshot_fallback(caller_session, store).await {
                 return result;
             }
@@ -29,6 +33,7 @@ pub async fn dispatch(
         return forward_to_companion(type_, params, caller_session, store).await;
     }
     match type_ {
+        "use_tab" => handle_use_tab(params, caller_session, store).await,
         "get_peers" => handle_get_peers(params, caller_session, store).await,
         "list_terminals" => handle_list_terminals(store).await,
         "read_terminal_output" => handle_read_terminal_output(params, store).await,
@@ -103,7 +108,9 @@ pub async fn dispatch(
         "capture_region" => {
             crate::ws_hub::handlers::screenshot::handle_capture_region(params, store).await
         }
-        "show_card" => crate::ws_hub::handlers::cards::handle_show_card(params, store).await,
+        "show_card" => {
+            crate::ws_hub::handlers::cards::handle_show_card(params, caller_session, store).await
+        }
         "retro_generate" => {
             crate::ws_hub::handlers::retro::handle_retro_generate(params, store).await
         }
@@ -117,6 +124,9 @@ pub async fn dispatch(
         }
         "debug_origin" => forward_to_companion("debug_origin", params, caller_session, store).await,
         "has_companion" => Ok(json!({ "connected": store.has_companion().await })),
+        "introspect_deck" => {
+            crate::ws_hub::handlers::introspect::handle_introspect_deck(params, store).await
+        }
         "search_archive" => {
             crate::ws_hub::handlers::messaging::handle_search_messages(params, store).await
         }
@@ -130,6 +140,23 @@ async fn take_screenshot_fallback(
 ) -> Option<Result<Value, String>> {
     #[cfg(target_os = "macos")]
     {
+        // The caller's own native pane, rendered offscreen. Preferred over the
+        // window capture below because that one raises the app to the front,
+        // broadcasts focus_role to switch the visible pane, sleeps 1.5s and
+        // then grabs the whole window — so an agent asking for "my terminal"
+        // interrupted the user, moved what they were looking at, and in grid
+        // mode came back with every other role's pane in the frame too.
+        if let Some(b64) = crate::native_term::capture_session_jpeg_base64(_caller_session) {
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            return Some(Ok(json!({
+                "dataUrl": format!("data:image/jpeg;base64,{b64}"),
+                "url": "",
+                "timestamp": format!("{}", ts),
+            })));
+        }
         let rec = _store.find(_caller_session).await;
         if let Some(rec) = rec {
             let role = rec.role.lock().await.clone();
@@ -183,8 +210,24 @@ async fn forward_to_companion(
     let mut augmented = params.clone();
     if let Some(object) = augmented.as_object_mut() {
         object.insert("__caller_session".to_string(), json!(caller_session));
-        if let Some(watched_tab) = params.get("__watched_tab").cloned() {
-            object.insert("__watched_tab".to_string(), watched_tab);
+        // The caller's own pin wins; otherwise hand the companion whatever tab
+        // this agent last worked in, so it stays on that page when the user
+        // moves to another tab.
+        match params.get("__watched_tab").cloned() {
+            Some(watched_tab) => {
+                object.insert("__watched_tab".to_string(), watched_tab);
+            }
+            None => {
+                let bound = store
+                    .browser_tab_bindings
+                    .lock()
+                    .await
+                    .get(caller_session)
+                    .copied();
+                if let Some(tab) = bound {
+                    object.insert("__watched_tab".to_string(), json!(tab));
+                }
+            }
         }
     }
     let request = serde_json::to_string(&augmented).map_err(|error| error.to_string())?;
@@ -208,6 +251,19 @@ async fn forward_to_companion(
                     .map(ToOwned::to_owned)
                     .unwrap_or_else(|| error.to_string()))
             } else {
+                // Remember the tab the companion actually used. First call
+                // binds; later calls reuse it. A tab that has since closed
+                // resolves stale there, falls back to the active tab, and the
+                // binding follows that fallback here.
+                if let Some(tab) = response.get("__resolved_tab").and_then(Value::as_i64) {
+                    if tab > 0 && !caller_session.is_empty() {
+                        store
+                            .browser_tab_bindings
+                            .lock()
+                            .await
+                            .insert(caller_session.to_string(), tab);
+                    }
+                }
                 Ok(response.get("data").cloned().unwrap_or(Value::Null))
             }
         }
@@ -216,6 +272,39 @@ async fn forward_to_companion(
             store.pending_mcp_requests.lock().await.remove(id);
             Err("companion request timed out".to_string())
         }
+    }
+}
+
+/// Point this agent at a different tab, or let go of the one it holds.
+///
+/// Pure hub state — no companion round trip, so a tab id that has gone stale by
+/// the time it is used simply falls back to the active tab there, exactly like
+/// a tab closed mid-task. `tabId: 0` (or omitted) releases the binding, which
+/// puts the agent back on "whatever is in front" until its next call re-binds.
+async fn handle_use_tab(
+    params: &Value,
+    caller_session: &str,
+    store: &SessionStore,
+) -> Result<Value, String> {
+    if caller_session.is_empty() {
+        return Err("use_tab: no caller session".to_string());
+    }
+    let tab = params.get("tabId").and_then(Value::as_i64).unwrap_or(0);
+    let mut bindings = store.browser_tab_bindings.lock().await;
+    if tab > 0 {
+        bindings.insert(caller_session.to_string(), tab);
+        Ok(json!({
+            "ok": true,
+            "tabId": tab,
+            "note": "Browser tools will use this tab until it closes or you call use_tab again."
+        }))
+    } else {
+        bindings.remove(caller_session);
+        Ok(json!({
+            "ok": true,
+            "tabId": null,
+            "note": "Released. The next browser call binds to whatever tab is active then."
+        }))
     }
 }
 
@@ -371,7 +460,7 @@ async fn handle_read_terminal_output(
         .await
         .ok_or_else(|| format!("no terminal for role '{role}'"))?;
     let buf = rec.output_buffer.lock().await;
-    let full_text = strip_ansi(&buf.join(""));
+    let full_text = strip_ansi(&buf.iter().cloned().collect::<String>());
     let all_lines = full_text.split('\n').collect::<Vec<_>>();
     let start = all_lines.len().saturating_sub(lines);
     let output = all_lines[start..].join("\n");
@@ -389,7 +478,7 @@ fn role_config(role: &str) -> serde_json::Map<String, Value> {
     let Some(home) = dirs::home_dir() else {
         return serde_json::Map::new();
     };
-    let raw = fs::read_to_string(home.join(".crew-deck/state.json")).unwrap_or_default();
+    let raw = fs::read_to_string(home.join(".koolo-deck/state.json")).unwrap_or_default();
     let parsed = serde_json::from_str::<Value>(&raw).unwrap_or(Value::Null);
     parsed
         .get("agentRoles")
@@ -434,10 +523,10 @@ fn memory_snippet(role: &str, cwd: &str, fallback: &str) -> String {
         let raw = fs::read_to_string(path).unwrap_or_default();
         let trimmed = raw.trim();
         if !trimmed.is_empty() {
-            return if trimmed.len() > 500 {
-                format!("{}…", &trimmed[..500])
-            } else {
-                trimmed.to_string()
+            // By characters, not bytes: these files are often Chinese.
+            return match trimmed.char_indices().nth(500) {
+                Some((end, _)) => format!("{}…", &trimmed[..end]),
+                None => trimmed.to_string(),
             };
         }
     }
@@ -494,5 +583,6 @@ fn is_browser_tool(type_: &str) -> bool {
             | "inspect_source"
             | "highlight_component"
             | "extract_browser_auth"
+            | "qa_use_headers"
     )
 }

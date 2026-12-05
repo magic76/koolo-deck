@@ -1,5 +1,5 @@
 import { activeTabId, getSession } from '../../shared/state.js';
-import { createTerminal, removeTerminal, switchTerminal, setTerminalRole, terminals, sendToPtyServer, waitForTerminalReady, recordLaunchCommand, applyCodexResume, applyOpencodeResume, withOpencodeModel, withOpencodePersonaPrompt, isCodexCommand, isOpenCodeCommand } from './terminal.js';
+import { createTerminal, removeTerminal, switchTerminal, setTerminalRole, terminals, deckDebugState, sendToPtyServer, waitForTerminalReady, roleConfigExists, recordLaunchCommand, applyCodexResume, applyOpencodeResume, withOpencodeModel, withOpencodePersonaPrompt, isCodexCommand, isOpenCodeCommand } from './terminal.js';
 import { subscribe as subscribeWs } from './stores/ws.js';
 
 interface RoleConfig {
@@ -249,8 +249,7 @@ export async function handleMcpRequest(req: any): Promise<any> {
           .trim();
       }
 
-      // Auto-resume: if we have a saved Claude session for this role, append
-      // the resume flag to its configured direct CLI command.
+      // Auto-resume: if we have a saved Claude session for this role, pass --resume.
       // Skip for opencode — it has its own resume path via applyOpencodeResume.
       if (!freshStart && !isOpenCodeCommand(baseCmd) && !baseCmd.includes('--resume') && !baseCmd.includes('-r ')) {
         const savedSessions: Record<string, string> = await new Promise((resolve) => {
@@ -272,7 +271,7 @@ export async function handleMcpRequest(req: any): Promise<any> {
       // for non-opencode / already-resuming (-s/--session present) / freshStart.
       baseCmd = await applyOpencodeResume(roleName, baseCmd, { freshStart });
 
-      // Inject a fully-qualified role model into OpenCode commands. No-op
+      // Inject role model into opencode commands. No-op
       // for non-opencode / commands already carrying -m / roles with no model.
       baseCmd = withOpencodeModel(baseCmd, config.model);
 
@@ -303,7 +302,7 @@ export async function handleMcpRequest(req: any): Promise<any> {
           } else {
             // cd with HOME fallback: `cd CWD || cd` — if the configured
             // cwd doesn't exist on this machine (default helper config
-            // points at ~/koolo-deck which most users don't have),
+            // points at ~/git/crew-deck which most users don't have),
             // fall back to $HOME so the CLI still launches instead of
             // silently failing on the && short-circuit. The shell still
             // prints the original cd error so the user sees what gave
@@ -359,7 +358,7 @@ export async function handleMcpRequest(req: any): Promise<any> {
           // cd with HOME fallback — see comment in the relaunch branch
           // above. Same rationale: tolerate missing cwd so the CLI still
           // launches when the configured directory doesn't exist on this
-          // machine (helper bootstrap default of ~/koolo-deck etc.).
+          // machine (helper bootstrap default of ~/git/crew-deck etc.).
           const cwdPart = config.cwd ? `cd ${config.cwd} || cd; ` : '';
           const flagsPart = config.claudeFlags?.trim() ? ` ${config.claudeFlags.trim()}` : '';
           // hash -r — see comment in the relaunch branch above. Same
@@ -411,7 +410,7 @@ export async function handleMcpRequest(req: any): Promise<any> {
       //   3. startCmd — user's personal terminal default (whatever they type
       //      into the start overlay when opening a plain shell)
       //   4. legacy terminalCmd (same field under an older key)
-      //   5. literal 'claude' — matches the top-level default
+      //   5. literal 'claude' — matches the new top-level default
       const result = await chrome.storage.local.get(['workerStartCmd', 'startCmd', 'terminalCmd']);
       const baseCmd = (
         startCommand ||
@@ -766,7 +765,7 @@ export async function handleMcpRequest(req: any): Promise<any> {
           // itself threw at declaration time (parser bug under Electron),
           // the catch never ran and executeScript returned no result.
           try {
-            // React 16 (Pika / Binance) uses __reactInternalInstance$ prefix.
+            // React 16 uses __reactInternalInstance$ prefix.
             // React 17+ uses __reactFiber$. Support both.
             const FIBER_PREFIXES = ['__reactFiber$', '__reactInternalInstance$'];
             const CONTAINER_PREFIXES = ['__reactContainer$', '__reactContainere$'];
@@ -1123,6 +1122,34 @@ function shouldHandle(type: string, role: string): boolean {
   }
   return true;
 }
+
+// introspect_deck asks for the renderer's state. The broadcast lands once per
+// terminal WS; answer the first and only on one open socket — the hub resolves
+// the request by id, so a second reply would just be dropped there.
+subscribeWs('introspect_request', (msg) => {
+  const id = typeof msg.id === 'string' ? msg.id : '';
+  if (!id || !shouldHandle('introspect_request', id)) return;
+  const ws = Array.from(terminals.values()).find((t) => t.ws?.readyState === WebSocket.OPEN)?.ws;
+  ws?.send(JSON.stringify({ __mcp: true, id, data: deckDebugState() }));
+});
+
+// Card HTML rendering request: loaded on first use so the main bundle does not carry it.
+subscribeWs('card_html_request', (msg) => {
+  const id = typeof msg.id === 'string' ? msg.id : '';
+  if (!id || !shouldHandle('card_html_request', id)) return;
+  const ws = Array.from(terminals.values()).find((t) => t.ws?.readyState === WebSocket.OPEN)?.ws;
+  const reply = (data: { html: string } | { error: string }) => ws?.send(JSON.stringify({ __mcp: true, id, data }));
+  void import('./islands/cards/lenient.js')
+    .then(({ renderCard }) => {
+      const markdown = typeof msg.markdown === 'string' ? msg.markdown : '';
+      const title = typeof msg.title === 'string' ? msg.title : '';
+      const { html } = renderCard(markdown, title);
+      // The theme / copy-source toolbar is for a live page; in a picture it
+      // only covers the title.
+      reply({ html: html.replace('</head>', '<style>.am-toolbar{display:none!important}</style></head>') });
+    })
+    .catch((e: unknown) => reply({ error: String((e as Error)?.message ?? e) }));
+});
 
 subscribeWs('spawn_worker_request', (msg) => {
   const roleName = typeof msg.role === 'string' ? msg.role : '';

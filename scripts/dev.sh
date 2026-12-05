@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start Crew Deck dev mode.
+# Start Koolo Deck dev mode.
 # 1. Always builds UI (vite build → dist/) — no diff-checking; the cost
 #    of a missed build is a silent stale-binary regression.
 # 2. Always builds Rust binary (cargo build) — same reason.
@@ -24,7 +24,9 @@ step "✓ UI built to dist/"
 
 # 2. Build Rust binary
 step "cargo check (fail fast on compile errors)…"
-export RUSTC_WRAPPER=sccache
+if command -v sccache >/dev/null 2>&1; then
+  export RUSTC_WRAPPER=sccache
+fi
 cd "$TAURI_DIR"
 cargo check 2>&1 | tail -5
 if [ ${PIPESTATUS[0]} -ne 0 ]; then

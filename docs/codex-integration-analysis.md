@@ -1,8 +1,10 @@
 # Codex CLI Integration Analysis
 
+> Historical doc (pre-Tauri migration). Paths like pty-server/ and mcp-bridge/ no longer exist; see ARCHITECTURE.md.
+
 Date: 2026-04-24
 
-Scope: determine the smallest viable path to support `codex` alongside the existing Claude Code integration in Crew Deck.
+Scope: determine the smallest viable path to support `codex` alongside the existing Claude Code integration in Koolo Deck.
 
 ## Local state inspected
 
@@ -35,7 +37,7 @@ Evidence:
 - OpenAI docs: `https://developers.openai.com/codex/config-reference`
 - Local CLI: `codex mcp add --help`
 
-Practical conclusion for Crew Deck:
+Practical conclusion for Koolo Deck:
 
 - Codex can launch the existing stdio bridge with injected env.
 - The safest assumption is: **configure env forwarding explicitly**.
@@ -75,9 +77,9 @@ Evidence:
 - Local machine: `~/.codex/config.toml` exists
 - Local repo: no `.codex/config.toml` currently exists
 
-Practical conclusion for Crew Deck:
+Practical conclusion for Koolo Deck:
 
-- Codex does **not** use the repo-root `.mcp.json` file that Crew Deck currently ships for Claude.
+- Codex does **not** use the repo-root `.mcp.json` file that Koolo Deck currently ships for Claude.
 - Codex support requires a TOML config path, not a JSON `.mcp.json` path.
 
 ### C. Does Codex support MCP tool calls the same way Claude does (stdio JSON-RPC)?
@@ -90,9 +92,9 @@ What the docs prove:
 - Supported transports include stdio servers started as local processes by command, plus streamable HTTP servers.
 - Codex launches configured MCP servers automatically when a session starts and exposes their tools next to built-ins.
 
-Why this is enough for Crew Deck:
+Why this is enough for Koolo Deck:
 
-- Crew Deck's bridge is already a standard MCP stdio server implemented with `StdioServerTransport`.
+- Koolo Deck's bridge is already a standard MCP stdio server implemented with `StdioServerTransport`.
 - Codex's documented stdio-MCP support matches that shape.
 
 Evidence:
@@ -126,17 +128,17 @@ Important distinction:
 - Codex appears to have internal run/session/thread identifiers.
 - I found **no evidence** that Codex forwards one into MCP child env or passes one over the MCP stdio transport at process startup.
 
-Implication for Crew Deck:
+Implication for Koolo Deck:
 
 - You should not design around a hidden Codex-native session identifier unless you verify it experimentally.
-- For now, a Crew Deck-owned env var such as `CREW_DECK_SESSION_ID` is the cleanest option.
+- For now, a Koolo Deck-owned env var such as `CREW_DECK_SESSION_ID` is the cleanest option.
 
 Confidence: **medium-high**
 
 Reason it is not absolute:
 
 - Absence of documentation is not absolute proof of absence.
-- But there is no official mechanism surfaced in the docs or local CLI help that matches what Crew Deck needs.
+- But there is no official mechanism surfaced in the docs or local CLI help that matches what Koolo Deck needs.
 
 ### E. Any CLI flags relevant for headless/scripted operation?
 
@@ -336,7 +338,7 @@ Test:
 
 Why it matters:
 
-- Crew Deck's session-to-role mapping assumes a stable association between one CLI session and one bridge process.
+- Koolo Deck's session-to-role mapping assumes a stable association between one CLI session and one bridge process.
 
 ### 4. Whether Codex exposes any hidden session/thread identifier to MCP children
 
@@ -347,7 +349,7 @@ Test:
 
 Why it matters:
 
-- If a native Codex thread identifier exists, it could become a better long-term identity source than a Crew Deck-owned env var.
+- If a native Codex thread identifier exists, it could become a better long-term identity source than a Koolo Deck-owned env var.
 
 ### 5. Trusted-project behavior for repo-local `.codex/config.toml`
 

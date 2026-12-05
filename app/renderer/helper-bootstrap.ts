@@ -37,7 +37,7 @@ interface RoleSeed {
 const HELPER_BOOTSTRAP_FLAG = 'helperBootstrapped';
 const HELPER_ROLE_NAME = 'helper';
 
-/** Resolve the helper cwd. Default is `~/.crew-deck` — the app's own
+/** Resolve the helper cwd. Default is `~/.koolo-deck` — the app's own
  *  data dir. The helper bootstrap IPC writes a CLAUDE.md (carrying the
  *  load_my_persona() rule) and the helper.md memory file under that
  *  directory the first time we seed, so a fresh install works without
@@ -45,13 +45,13 @@ const HELPER_ROLE_NAME = 'helper';
  *
  *  Resolution order:
  *    1. settings.crewDeckRepoPath if present (explicit override)
- *    2. ~/.crew-deck (default; pty-server expandTilde's ~)
+ *    2. ~/.koolo-deck (default; pty-server expandTilde's ~)
  */
 async function resolveHelperCwd(): Promise<string> {
   const pick = await chrome.storage.local.get(['crewDeckRepoPath']);
   const explicit = typeof pick.crewDeckRepoPath === 'string' ? pick.crewDeckRepoPath.trim() : '';
   if (explicit) return explicit;
-  return '~/.crew-deck';
+  return '~/.koolo-deck';
 }
 
 function buildHelperRole(cwd: string): RoleSeed {
@@ -61,21 +61,21 @@ function buildHelperRole(cwd: string): RoleSeed {
     systemContext: helperSystemPrompt,
     // Sonnet 4.6 1m default per product decision: cheap, fast enough for
     // 85% of onboarding queries. User can /model to Opus when stuck.
-    model: 'sonnet',
+    model: 'bedrock-claude-4-6-sonnet',
     claudeFlags: '',
     // Persona is now delivered via the `load_my_persona()` MCP tool +
     // crew-deck/CLAUDE.md bootstrap rule. The agent reads CLAUDE.md on
     // session start, sees the "MUST first call load_my_persona()" rule,
     // calls it, and recall reads <cwd>/.claude/memory/helper.md.
     //
-    // This means startCommand stays plain (no `--append-system-prompt`)
-    // and the same trick works for other
+    // This means startCommand stays plain (no `--append-system-prompt`,
+    // no flag conflicts) and the same trick works for other
     // roles in shared-cwd setups (be/fe in mono share cwd but each
     // gets their own per-role memory file).
-    startCommand: 'claude --model sonnet',
+    startCommand: 'claude',
     avatar: '🆘',
     tag: 'helper',
-    title: 'Crew Deck Helper',
+    title: 'Koolo Deck Helper',
   };
 }
 

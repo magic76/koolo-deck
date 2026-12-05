@@ -4,6 +4,8 @@
 // env-injection logic (CREW_DECK_SESSION_ID / TERM / COLUMNS / LINES / PATH
 // prefix / CLAUDE_CODE_CHILD_SESSION) from spawnPty so AI CLIs still bind.
 
+use std::collections::VecDeque;
+use std::panic::Location;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -17,15 +19,77 @@ pub struct Pty {
     pub child: Arc<Mutex<Box<dyn portable_pty::Child + Send + Sync>>>,
     pub master: Mutex<Box<dyn portable_pty::MasterPty + Send>>,
     pub pid: Option<u32>,
+    /// What went into this PTY and which line of code sent it. Every writer
+    /// goes through `write` / `write_bytes`, so recording here covers all of
+    /// them without each call site having to say who it is — the caller's
+    /// file:line comes from `#[track_caller]`. In memory only, and it travels
+    /// with the `Arc<Pty>` through orphan adoption.
+    journal: std::sync::Mutex<VecDeque<InputEntry>>,
     session_id: String,
     // Browser-test only: raw output from this exact PTY, independent of
     // renderer layout, WebSocket adoption or the hub's output buffer.
     test_output: Option<tokio::sync::watch::Receiver<Vec<u8>>>,
 }
 
+/// One write, or a run of writes from the same place close together.
+#[derive(Clone, serde::Serialize)]
+pub struct InputEntry {
+    /// Unix ms of the first write in the run.
+    pub at: u64,
+    /// Source location relative to `src/`, e.g. `ws_hub/handlers/messaging.rs:368`.
+    pub src: String,
+    pub len: usize,
+    /// Escaped preview. Empty when `redacted`.
+    pub text: String,
+    /// Keystrokes: only the length is kept, so a password typed into a pane
+    /// never ends up readable through `introspect_deck`.
+    pub redacted: bool,
+    #[serde(skip)]
+    last: u64,
+}
+
+const JOURNAL_CAP: usize = 200;
+const JOURNAL_TEXT_CAP: usize = 300;
+const JOURNAL_MERGE_MS: u64 = 1000;
+const REDACTED_MERGE_LOOKBACK: usize = 4;
+/// The renderer's WS forwards both programmatic sends (launch commands,
+/// pastes) and keystrokes from the webview xterm while the native views are
+/// parked, through the same line. A keystroke or escape sequence is a handful
+/// of bytes; anything a program sends is longer. A password *pasted* into a
+/// parked pane would still be recorded — there is no telling it apart here.
+const KEYSTROKE_MAX_BYTES: usize = 8;
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn escape_preview(data: &[u8], out: &mut String) {
+    for ch in String::from_utf8_lossy(data).chars() {
+        if out.chars().count() >= JOURNAL_TEXT_CAP {
+            out.push('…');
+            return;
+        }
+        match ch {
+            '\r' => out.push('⏎'),
+            '\n' => out.push('↵'),
+            '\t' => out.push('⇥'),
+            '\x1b' => out.push('␛'),
+            '\x7f' => out.push('⌫'),
+            c if (c as u32) < 0x20 => {
+                out.push('^');
+                out.push((b'@' + c as u8) as char);
+            }
+            c => out.push(c),
+        }
+    }
+}
+
 fn home_bin_prefix() -> Option<String> {
     let home = dirs::home_dir()?;
-    let bin = home.join(".crew-deck/bin");
+    let bin = home.join(".koolo-deck/bin");
     let path = std::env::var_os("PATH")
         .map(PathBuf::from)
         .unwrap_or_default();
@@ -59,7 +123,9 @@ impl Pty {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
         let mut cmd = CommandBuilder::new(&shell);
         let browser_test = std::env::var_os("CREW_DECK_BROWSER_TEST").is_some();
-        if !browser_test { cmd.arg("-l"); }
+        if !browser_test {
+            cmd.arg("-l");
+        }
         cmd.arg("-i");
 
         let resolved_cwd = if browser_test || cwd.is_empty() {
@@ -119,6 +185,19 @@ impl Pty {
         let port = if browser_test { "18318" } else { "18316" };
         cmd.env("CREW_DECK_PORT", port);
         cmd.env("CREW_DECK_WS_URL", format!("ws://127.0.0.1:{port}"));
+        // Put `~/.koolo-deck/bin` ahead of the inherited PATH so the `crew` CLI
+        // resolves inside every pane. This was written when the hub moved to
+        // Rust but never called, so `crew thread` / `crew archive` /
+        // `crew output` / `crew terminals` — the cold-path coordination
+        // commands the project documents — have all been "command not found".
+        //
+        // Exported here rather than left to the user's shell rc: the binary is
+        // ours and ships with the app, so requiring people to add it to their
+        // own PATH makes the app's own tooling their problem. A login shell's
+        // rc still runs after this and can override it.
+        if let Some(path) = home_bin_prefix() {
+            cmd.env("PATH", path);
+        }
 
         let child = pair.slave.spawn_command(cmd)?;
         drop(pair.slave);
@@ -149,7 +228,9 @@ impl Pty {
                             tx.send_modify(|tail| {
                                 tail.extend_from_slice(&buf[..n]);
                                 let excess = tail.len().saturating_sub(16 * 1024);
-                                if excess > 0 { tail.drain(..excess); }
+                                if excess > 0 {
+                                    tail.drain(..excess);
+                                }
                             });
                         }
                         pending.extend_from_slice(&buf[..n]);
@@ -197,6 +278,7 @@ impl Pty {
                 child: Arc::new(Mutex::new(child)),
                 master: Mutex::new(master),
                 pid,
+                journal: std::sync::Mutex::new(VecDeque::new()),
                 session_id: session_id.to_string(),
                 test_output,
             },
@@ -214,22 +296,19 @@ impl Pty {
             if self.pid.is_none() || Some(pid as u32) == self.pid { return false; }
             let result = tokio::task::spawn_blocking(move || {
                 let output = std::process::Command::new("ps")
-                    .args(["-p", &pid.to_string(), "-o", "comm=", "-o", "args="])
+                    .args(["-p", &pid.to_string(), "-o", "comm="])
                     .output().ok()?;
                 if !output.status.success() { return None; }
-                let line = String::from_utf8(output.stdout).ok()?;
-                let mut fields = line.split_whitespace();
-                let comm = fields.next()?;
+                let comm = String::from_utf8(output.stdout).ok()?;
+                let comm = comm.trim();
                 let name = std::path::Path::new(comm).file_name()?.to_str()?;
-                if matches!(name, "claude" | "codex" | "opencode") { return Some(true); }
-                if name != "node" { return Some(false); }
-                // npm launcher: node executable followed by a known CLI script.
-                let _argv0 = fields.next()?;
-                let script = fields.next()?;
-                let script_name = std::path::Path::new(script).file_name()?.to_str()?;
-                Some(matches!(script_name, "claude" | "codex" | "opencode")
-                    || (script_name == "cli.js" && script.contains("/@anthropic-ai/claude-code/"))
-                    || (script_name == "codex.js" && script.contains("/@openai/codex/")))
+                let name = name.trim_start_matches('-');
+                // Allow any foreground child process (agy, claude, codex, opencode,
+                // custom CLIs/wrappers) while still blocking bare interactive shells.
+                Some(!matches!(
+                    name,
+                    "sh" | "zsh" | "bash" | "fish" | "dash" | "csh" | "tcsh" | "ksh" | "login"
+                ))
             }).await;
             return matches!(result, Ok(Some(true)));
         }
@@ -242,36 +321,124 @@ impl Pty {
     /// The nonce and session ID are assembled by printf, so echoed input
     /// cannot satisfy the receipt. Never resend on a missing receipt.
     pub async fn write_test_message(&self, text: &str) -> std::io::Result<()> {
-        let mut output = self.test_output.clone().ok_or_else(||
-            std::io::Error::new(std::io::ErrorKind::Unsupported, "not a browser-test PTY"))?;
-        let clean: String = text.chars().filter(|c| !c.is_control() || *c == '\n' || *c == '\t').collect();
+        let mut output = self.test_output.clone().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::Unsupported, "not a browser-test PTY")
+        })?;
+        let clean: String = text
+            .chars()
+            .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+            .collect();
         let quoted = clean.replace('\'', "'\\''");
         let nonce = uuid::Uuid::new_v4().simple().to_string();
         let receipt = format!("DECK_PTY_ACK_{nonce}:{}", self.session_id);
-        let command = format!("printf '\\n%s\\n' '{quoted}' && printf '%s%s:%s\\n' 'DECK_PTY_ACK_' '{nonce}' \"$CREW_DECK_SESSION_ID\"\r");
+        let command = format!(
+            "printf '\\n%s\\n' '{quoted}' && printf '%s%s:%s\\n' 'DECK_PTY_ACK_' '{nonce}' \"$CREW_DECK_SESSION_ID\"\r"
+        );
         self.write(&command).await?;
         let result = tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop {
-                if output.borrow_and_update().windows(receipt.len()).any(|part| part == receipt.as_bytes()) {
+                if output
+                    .borrow_and_update()
+                    .windows(receipt.len())
+                    .any(|part| part == receipt.as_bytes())
+                {
                     return Ok(());
                 }
-                output.changed().await.map_err(|_| std::io::Error::new(
-                    std::io::ErrorKind::BrokenPipe, format!("PTY session {} exited before delivery receipt", self.session_id)))?;
+                output.changed().await.map_err(|_| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::BrokenPipe,
+                        format!("PTY session {} exited before delivery receipt", self.session_id),
+                    )
+                })?;
             }
-        }).await;
+        })
+        .await;
         match result {
             Ok(result) => result,
-            Err(_) => Err(std::io::Error::new(std::io::ErrorKind::TimedOut,
-                format!("PTY session {} did not acknowledge message output", self.session_id))),
+            Err(_) => Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("PTY session {} did not acknowledge message output", self.session_id),
+            )),
         }
     }
 
-    pub async fn write(&self, data: &str) -> std::io::Result<()> {
+    // Not `async fn`: `#[track_caller]` only reaches the caller from a plain
+    // fn, so these record synchronously and hand back the write as a future.
+    // Call sites still read `pty.write(x).await`.
+    #[track_caller]
+    pub fn write<'a>(
+        &'a self,
+        data: &'a str,
+    ) -> impl std::future::Future<Output = std::io::Result<()>> + 'a {
+        let loc = Location::caller();
+        self.record(loc.file(), loc.line(), data.as_bytes(), false);
+        self.write_raw(data.as_bytes())
+    }
+
+    /// Raw bytes — keyboard input from the native view is not necessarily valid
+    /// UTF-8 (multi-byte chars split across callbacks, 8-bit Option+key, IME),
+    /// so it must not round-trip through String::from_utf8_lossy.
+    #[track_caller]
+    pub fn write_bytes<'a>(
+        &'a self,
+        data: &'a [u8],
+    ) -> impl std::future::Future<Output = std::io::Result<()>> + 'a {
+        let loc = Location::caller();
+        self.record(loc.file(), loc.line(), data, true);
+        self.write_raw(data)
+    }
+
+    async fn write_raw(&self, data: &[u8]) -> std::io::Result<()> {
         use std::io::Write;
         let mut w = self.writer.lock().await;
-        w.write_all(data.as_bytes())?;
+        w.write_all(data)?;
         w.flush()?;
         Ok(())
+    }
+
+    fn record(&self, file: &str, line: u32, data: &[u8], raw_bytes: bool) {
+        if data.is_empty() {
+            return;
+        }
+        let file = file.split_once("src/").map(|(_, rest)| rest).unwrap_or(file);
+        let src = format!("{file}:{line}");
+        // The native view sends keys as raw bytes (its file drop goes through
+        // `write`); the renderer WS line carries keystrokes only while the
+        // views are parked (see KEYSTROKE_MAX_BYTES).
+        let redacted = (raw_bytes && file.ends_with("native_term.rs"))
+            || (file == "ws_hub.rs" && data.len() <= KEYSTROKE_MAX_BYTES);
+        let now = now_ms();
+        let Ok(mut j) = self.journal.lock() else { return };
+        // Redacted runs may fold into any of the last few entries, not just the
+        // newest. A pane with a native view gets a reply from each of its two
+        // terminal emulators every 200ms, interleaved; merging only with the
+        // newest entry kept those as separate entries and flushed the whole
+        // journal in ~20s. Readable text still only extends the newest entry,
+        // so two senders' commands never splice into one preview.
+        let lookback = if redacted { REDACTED_MERGE_LOOKBACK } else { 1 };
+        if let Some(prev) = j.iter_mut().rev().take(lookback).find(|e| {
+            e.src == src && e.redacted == redacted && now.saturating_sub(e.last) <= JOURNAL_MERGE_MS
+        }) {
+            prev.len += data.len();
+            prev.last = now;
+            if !redacted {
+                escape_preview(data, &mut prev.text);
+            }
+            return;
+        }
+        let mut text = String::new();
+        if !redacted {
+            escape_preview(data, &mut text);
+        }
+        j.push_back(InputEntry { at: now, src, len: data.len(), text, redacted, last: now });
+        while j.len() > JOURNAL_CAP {
+            j.pop_front();
+        }
+    }
+
+    /// Oldest first.
+    pub fn input_journal(&self) -> Vec<InputEntry> {
+        self.journal.lock().map(|j| j.iter().cloned().collect()).unwrap_or_default()
     }
 
     pub fn resize(&self, cols: u16, rows: u16) -> Result<()> {
@@ -294,5 +461,58 @@ impl Pty {
     pub async fn try_wait(&self) -> std::io::Result<Option<portable_pty::ExitStatus>> {
         let mut c = self.child.lock().await;
         c.try_wait()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn journal_records_caller_merges_runs_and_escapes() {
+        let (pty, _rx) = Pty::spawn(80, 24, "", "").expect("spawn");
+        let line = line!() + 1;
+        pty.write("echo hi\r").await.unwrap();
+        pty.write("\x1b").await.unwrap(); // different line → new entry
+        let j = pty.input_journal();
+        assert_eq!(j.len(), 2, "{:?}", j.iter().map(|e| &e.src).collect::<Vec<_>>());
+        assert_eq!(j[0].src, format!("ws_hub/pty.rs:{line}"));
+        assert_eq!(j[0].text, "echo hi⏎");
+        assert!(!j[0].redacted);
+        assert_eq!(j[1].text, "␛");
+
+        // Same call site inside the merge window folds into one entry.
+        for _ in 0..3 {
+            pty.write("ab").await.unwrap();
+        }
+        let j = pty.input_journal();
+        assert_eq!(j.len(), 3);
+        assert_eq!(j[2].text, "ababab");
+        assert_eq!(j[2].len, 6);
+        let _ = pty.kill().await;
+    }
+
+    #[tokio::test]
+    async fn interleaved_keystroke_sources_fold_instead_of_flooding() {
+        let (pty, _rx) = Pty::spawn(80, 24, "", "").expect("spawn");
+        // Two emulators answering the same query, alternately, many times.
+        let (webview, native): (&[u8], &[u8]) = (b"\x1b[5;12R", b"\x1b[25;120R");
+        for _ in 0..50 {
+            pty.record("src/ws_hub.rs", 375, webview, false);
+            pty.record("src/native_term.rs", 143, native, true);
+        }
+        let j = pty.input_journal();
+        assert_eq!(j.len(), 2, "{:?}", j.iter().map(|e| (&e.src, e.len)).collect::<Vec<_>>());
+        assert!(j.iter().all(|e| e.redacted && e.text.is_empty()));
+        assert_eq!(j[0].len + j[1].len, 50 * (webview.len() + native.len()));
+
+        // A readable send between them is kept as its own entry, and the
+        // runs on either side of it still fold.
+        pty.record("src/ws_hub.rs", 375, b"claude --resume x\r", false);
+        pty.record("src/native_term.rs", 143, b"\x1b[25;120R", true);
+        let j = pty.input_journal();
+        assert_eq!(j.len(), 3);
+        assert_eq!(j[2].text, "claude --resume x⏎");
+        let _ = pty.kill().await;
     }
 }

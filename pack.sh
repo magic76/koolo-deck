@@ -2,15 +2,25 @@
 # Local Tauri app + bundle zip. Never tags, pushes or publishes.
 set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
-if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
-  echo 'Local bundle helper currently supports Apple Silicon macOS only.' >&2
+if [[ "$(uname -s)" != Darwin ]]; then
+  echo 'Local bundle helper supports macOS only.' >&2
   exit 1
 fi
+ARCH="$(uname -m)"
+case "$ARCH" in
+  arm64)  TARGET_TRIPLE="aarch64-apple-darwin" ;;
+  x86_64) TARGET_TRIPLE="x86_64-apple-darwin" ;;
+  *)
+    echo "Unsupported macOS architecture: $ARCH (expected arm64 or x86_64)." >&2
+    exit 1
+    ;;
+esac
 cd "$PROJECT_DIR/src-tauri"
 VERSION="$(node -p "require('./tauri.conf.json').version")"
-cargo build --release --bin mcp_proxy
+cargo build --release --bin mcp_proxy --bin crew
 mkdir -p binaries
-cp target/release/mcp_proxy binaries/mcp_proxy-aarch64-apple-darwin
+cp target/release/mcp_proxy "binaries/mcp_proxy-${TARGET_TRIPLE}"
+cp target/release/crew "binaries/crew-${TARGET_TRIPLE}"
 cargo tauri build
 cd "$PROJECT_DIR"
-bash scripts/make-release-bundle.sh "$VERSION"
+bash scripts/make-release-bundle.sh "$VERSION" "$ARCH"

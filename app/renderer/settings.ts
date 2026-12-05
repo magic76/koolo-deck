@@ -20,6 +20,7 @@
 //     Roles view in a future step.
 
 import { loadAgentRoles, saveAgentRoles } from './islands/settings/store.js';
+import { nativeConfirm } from './lib/confirm.js';
 import { teamGroups, saveTeams, type TeamGroup } from './teams.js';
 
 export type { RoleConfig } from './islands/settings/store.js';
@@ -161,7 +162,7 @@ export function initTeamsSection(): void {
         const msg = memberCount
           ? `Delete team "${team.name}"?\n\n${memberCount} role(s) will be released back to the default grouping (their own tag bucket in the sidebar).`
           : `Delete team "${team.name}"?`;
-        if (!confirm(msg)) return;
+        if (!(await nativeConfirm(msg))) return;
         await saveTeams(teamGroups.filter((t: TeamGroup) => t.id !== team.id));
         render();
       });

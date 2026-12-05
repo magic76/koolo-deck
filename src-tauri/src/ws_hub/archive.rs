@@ -1,19 +1,23 @@
 // Per-session output archive: the cold tier of the output memory system.
 //
 // Hot tier  — TerminalRecord.output_buffer (last MAX_BUFFER_CHUNKS chunks, RAM).
-// Cold tier — ~/.crew-deck/archive/<sessionId>.jsonl (evicted chunks, JSON-line).
+// Cold tier — ~/.koolo-deck/archive/<sessionId>.jsonl (evicted chunks, JSON-line).
 //
-// When push_output evicts a chunk from the hot ring, archive_chunk appends it
+// When push_output evicts chunks from the hot ring, archive_chunks appends them
 // here so the full history stays recoverable without unbounded memory growth.
 // read_session_archive concatenates cold + hot for MCP consumers.
 //
-// File IO is synchronous (std::fs) — writes are tiny (sub-kB chunks) and the
-// eviction path is already behind a tokio Mutex; matches pty-server/archive.ts
-// which uses appendFileSync on the same hot path.
+// File IO is synchronous (std::fs) and the writes are tiny, but it is on the
+// path that drains a program's stdout — so the handle is kept open rather than
+// reopened per call, and push_output releases the buffer locks before getting
+// here.
 
-use std::fs::{self, OpenOptions};
+use std::collections::hash_map::Entry;
+use std::collections::HashMap;
+use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
@@ -21,11 +25,11 @@ use serde_json::{json, Value};
 /// 24h — mirrors pty-server/archive.ts sweepStaleArchives default.
 const STALE_AGE: Duration = Duration::from_secs(24 * 60 * 60 * 1000);
 
-/// Resolve ~/.crew-deck/archive/, creating it (and the parent) if missing.
+/// Resolve ~/.koolo-deck/archive/, creating it (and the parent) if missing.
 /// Returns None only when the home directory itself cannot be determined.
 pub fn archive_dir() -> Option<PathBuf> {
     let home = dirs::home_dir()?;
-    let dir = home.join(".crew-deck").join("archive");
+    let dir = home.join(".koolo-deck").join("archive");
     if let Err(e) = fs::create_dir_all(&dir) {
         eprintln!("[archive] create_dir_all failed for {:?}: {e}", dir);
         // Still return the path — callers will gracefully no-op on write failure.
@@ -56,32 +60,68 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
-/// Append an evicted chunk to ~/.crew-deck/archive/<session_id>.jsonl as a
-/// JSON line `{"ts":<ms>,"chunk":"<text>"}`. Silently no-ops on IO failure
-/// (eviction must never break the hot path).
-pub fn archive_chunk(session_id: &str, chunk: &str) {
-    if chunk.is_empty() {
+/// Append handles, kept open per session.
+///
+/// This is called once per evicted chunk, which in steady state is once per
+/// chunk of pty output. Opening the file each time made that a syscall per
+/// spinner frame; a program that animates while it thinks produces hundreds a
+/// second, all of them on the path that drains its stdout.
+fn archive_files() -> &'static Mutex<HashMap<String, File>> {
+    static F: OnceLock<Mutex<HashMap<String, File>>> = OnceLock::new();
+    F.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Append evicted chunks to ~/.koolo-deck/archive/<session_id>.jsonl, one JSON
+/// line each: `{"ts":<ms>,"chunk":"<text>"}`. Silently no-ops on IO failure —
+/// eviction must never break the hot path.
+pub fn archive_chunks(session_id: &str, chunks: &[String]) {
+    let mut serialized = String::new();
+    for chunk in chunks {
+        if chunk.is_empty() {
+            continue;
+        }
+        match serde_json::to_string(&json!({ "ts": now_ms(), "chunk": chunk })) {
+            Ok(s) => {
+                serialized.push_str(&s);
+                serialized.push('\n');
+            }
+            Err(e) => eprintln!("[archive] serialize failed for {session_id}: {e}"),
+        }
+    }
+    if serialized.is_empty() {
         return;
     }
     let Some(path) = archive_path(session_id) else {
         return;
     };
-    let line = json!({ "ts": now_ms(), "chunk": chunk });
-    let mut serialized = match serde_json::to_string(&line) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("[archive] serialize failed for {session_id}: {e}");
-            return;
+    let Ok(mut files) = archive_files().lock() else {
+        return;
+    };
+    let file = match files.entry(session_id.to_string()) {
+        Entry::Occupied(e) => e.into_mut(),
+        Entry::Vacant(e) => {
+            match OpenOptions::new().create(true).append(true).open(&path) {
+                Ok(f) => e.insert(f),
+                Err(err) => {
+                    eprintln!("[archive] open failed for {session_id} ({path:?}): {err}");
+                    return;
+                }
+            }
         }
     };
-    serialized.push('\n');
-    let res = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-        .and_then(|mut f| f.write_all(serialized.as_bytes()));
+    let res = file.write_all(serialized.as_bytes());
     if let Err(e) = res {
         eprintln!("[archive] append failed for {session_id} ({path:?}): {e}");
+    }
+}
+
+/// Drop a session's append handle. Without this the map only ever grows, and
+/// what it holds are file descriptors — a process that opens terminals all day
+/// would run out. Called from `unregister`; reopening on the next write is
+/// harmless if anything arrives afterwards.
+pub fn close_archive(session_id: &str) {
+    if let Ok(mut files) = archive_files().lock() {
+        files.remove(session_id);
     }
 }
 

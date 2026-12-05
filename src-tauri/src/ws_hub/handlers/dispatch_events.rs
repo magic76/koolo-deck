@@ -41,7 +41,7 @@ pub async fn handle_dispatch_event(
                 .to_string();
             *store.active_role.lock().await = role;
         }
-        "capture_terminal_result" | "serialize_terminal_result" => {
+        "capture_terminal_result" => {
             super::screenshot::resolve_capture_terminal_result(parsed).await;
             return DispatchAction::Continue;
         }
@@ -138,7 +138,7 @@ pub async fn handle_dispatch_event(
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
-            let path = dirs::home_dir().map(|h| h.join(".crew-deck/headers.json"));
+            let path = dirs::home_dir().map(|h| h.join(".koolo-deck/headers.json"));
             let (profiles, active_id) = match path {
                 Some(p) if p.exists() => {
                     let raw = std::fs::read_to_string(&p).unwrap_or_default();
@@ -172,7 +172,7 @@ pub async fn handle_dispatch_event(
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
-            let path = dirs::home_dir().map(|h| h.join(".crew-deck/headers.json"));
+            let path = dirs::home_dir().map(|h| h.join(".koolo-deck/headers.json"));
             if let Some(p) = path {
                 let _ = std::fs::create_dir_all(
                     p.parent().unwrap_or(std::path::Path::new(".")),
@@ -202,7 +202,7 @@ pub async fn handle_dispatch_event(
                 .and_then(|v| v.as_str())
                 .unwrap_or("local");
             if let Some(home) = dirs::home_dir() {
-                let path = home.join(".crew-deck/state.json");
+                let path = home.join(".koolo-deck/state.json");
                 let mut state = std::fs::read_to_string(&path)
                     .ok()
                     .and_then(|s| serde_json::from_str::<Value>(&s).ok())
@@ -236,17 +236,23 @@ pub async fn handle_dispatch_event(
                     bound.insert(role.clone(), json!(rec.session_id));
                 }
             }
-            send_json(ws_sink, json!({
-                "type":"browser_test_identity",
-                "roundId":std::env::var("CREW_DECK_BROWSER_TEST_ROUND_ID").unwrap_or_default(),
-                "reservations":reservations, "bound":bound, "liveSessions":live_sessions
-            })).await;
+            send_json(
+                ws_sink,
+                json!({
+                    "type": "browser_test_identity",
+                    "roundId": std::env::var("CREW_DECK_BROWSER_TEST_ROUND_ID").unwrap_or_default(),
+                    "reservations": reservations,
+                    "bound": bound,
+                    "liveSessions": live_sessions
+                }),
+            )
+            .await;
         }
         "browser_test_history" if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() => {
             let result = crate::commands_fs::msglog_load_history(None);
             let response = match result {
-                Ok(data) => json!({"type":"browser_test_history_result","messages":data["messages"]}),
-                Err(error) => json!({"type":"browser_test_history_result","error":error}),
+                Ok(data) => json!({"type": "browser_test_history_result", "messages": data["messages"]}),
+                Err(error) => json!({"type": "browser_test_history_result", "error": error}),
             };
             // On reload, terminal adoption transfers the connection sink to
             // the restored record. The original connection sink is then empty.
@@ -298,6 +304,18 @@ pub async fn handle_dispatch_event(
                 .unwrap_or("")
                 .to_string();
             if let Some(rec) = rec_arc {
+                // Logged because the renderer is the only one that knows how
+                // many times it wrote a start command, and it has no log the
+                // user can hand over. A second line here for one session is
+                // the whole diagnosis of "the launch command got typed into
+                // the CLI it already started".
+                let prior = rec.launch_command.lock().await.clone();
+                log::info!(
+                    "[launch] session={} role={} repeat={} cmd={command}",
+                    rec.session_id,
+                    rec.role.lock().await,
+                    !prior.is_empty(),
+                );
                 *rec.launch_command.lock().await = command.clone();
                 let is_resume = command.contains("--resume")
                     || command.contains("--continue")
@@ -308,11 +326,8 @@ pub async fn handle_dispatch_event(
                     && command.contains("codex")
                     && !command.contains("opencode")
                 {
-                    let pty = rec.pty.clone();
-                    tokio::spawn(async move {
-                        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-                        let _ = pty.write("load_my_persona()\r").await;
-                    });
+                    rec.inject_persona(std::time::Duration::from_secs(10), "startup")
+                        .await;
                 }
             }
         }
@@ -323,12 +338,12 @@ pub async fn handle_dispatch_event(
                 .unwrap_or("")
                 .to_string();
             if let Some(rec) = store.find(&sid).await {
-                *rec.persona_loaded.lock().await = true;
-                let pty = rec.pty.clone();
-                tokio::spawn(async move {
-                    tokio::time::sleep(std::time::Duration::from_secs(6)).await;
-                    let _ = pty.write("load_my_persona()\r").await;
-                });
+                let source = parsed
+                    .get("source")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("manual");
+                rec.inject_persona(std::time::Duration::from_secs(6), source)
+                    .await;
             }
         }
         // Renderer-originated consensus / topic-board ops.
@@ -407,8 +422,18 @@ pub async fn handle_dispatch_event(
                 (rec_arc, parsed.get("role").and_then(|v| v.as_str()))
             {
                 if parsed.get("sessionId").and_then(Value::as_str) != Some(rec.session_id.as_str())
-                    || !store.bind_role(rec, role, parsed.get("explicitAssignment").and_then(Value::as_bool) == Some(true)).await {
-                    eprintln!("[ws_hub] ignored stale role binding role={role} session={}", rec.session_id);
+                    || !store
+                        .bind_role(
+                            rec,
+                            role,
+                            parsed.get("explicitAssignment").and_then(Value::as_bool) == Some(true),
+                        )
+                        .await
+                {
+                    eprintln!(
+                        "[ws_hub] ignored stale role binding role={role} session={}",
+                        rec.session_id
+                    );
                     return DispatchAction::Continue;
                 }
                 let start_command =
@@ -416,7 +441,7 @@ pub async fn handle_dispatch_event(
                         .or_else(|| crate::ws_hub::start_command_for_role(role))
                         .unwrap_or_default();
                 *rec.start_command.lock().await = start_command;
-                 crate::ws_hub::emit_to_renderers(
+                crate::ws_hub::emit_to_renderers(
                     store,
                     "agent_update",
                     json!({

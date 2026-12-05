@@ -1,4 +1,4 @@
-// Dispatch event persistence — append-only JSONL at ~/.crew-deck/dispatches.jsonl.
+// Dispatch event persistence — append-only JSONL at ~/.koolo-deck/dispatches.jsonl.
 //
 // Mirrors pty-server/dispatch-persistence.ts. On boot, replay the file into
 // dispatch_map so dispatch state survives ws_hub restart.
@@ -47,7 +47,7 @@ pub enum PersistEvent {
 
 pub fn dispatches_file() -> Option<PathBuf> {
     let home = dirs::home_dir()?;
-    Some(home.join(".crew-deck").join("dispatches.jsonl"))
+    Some(home.join(".koolo-deck").join("dispatches.jsonl"))
 }
 
 pub fn persist_event(event: &PersistEvent) {

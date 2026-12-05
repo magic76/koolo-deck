@@ -5,7 +5,7 @@
 // feature module (plans.ts / tasks.ts / msglog.ts) into a fixed pane id
 // under #crew-content.
 
-export type CrewTab = 'plans' | 'consensus' | 'tasks' | 'convos';
+export type CrewTab = 'plans' | 'consensus' | 'tasks' | 'convos' | 'live';
 
 const STATE_KEY = 'crewPanelState';
 const DEFAULT_WIDTH = 340;
@@ -83,7 +83,7 @@ function applyActiveTab(): void {
   document.querySelectorAll<HTMLElement>('.crew-tab').forEach((el) => {
     el.classList.toggle('active', el.dataset.tab === state.activeTab);
   });
-  for (const tab of ['plans', 'consensus', 'tasks', 'convos'] as CrewTab[]) {
+  for (const tab of ['plans', 'consensus', 'tasks', 'convos', 'live'] as CrewTab[]) {
     const pane = document.getElementById(`crew-${tab}-pane`);
     if (pane) pane.classList.toggle('hidden', tab !== state.activeTab);
   }

@@ -16,13 +16,14 @@ USAGE
   python3 crew-dead-features.py            # last 30 days, default report path
   python3 crew-dead-features.py --days 90
   python3 crew-dead-features.py --regenerate-registry
-                                           # rescan mcp-bridge/tools/*.ts
+                                           # rescan the Rust mcp_proxy tool defs
                                            # to refresh the registry JSON
 
 REGISTRY MAINTENANCE
   The registry lives at scripts/crew-mcp-tools.json (next to this script).
-  --regenerate-registry parses mcp-bridge/tools/*.ts for `server.tool('...')`
-  declarations and rewrites the JSON. Run this whenever new tools land.
+  --regenerate-registry parses src-tauri/src/bin/mcp_proxy/tools/*.rs for
+  `name: "..."` tool declarations and rewrites the JSON. Run this whenever
+  new tools land.
 
 PRIVACY
   Reads only your own ~/.claude/projects/. Writes one markdown file to
@@ -53,25 +54,25 @@ def load_registry(registry_path: Path) -> dict:
 
 
 def regenerate_registry(repo_root: Path, registry_path: Path) -> None:
-    """Re-derive the tool list from mcp-bridge/tools/*.ts.
+    """Re-derive the tool list from the Rust mcp_proxy tool defs.
 
-    Parses every `server.tool('name', ...)` declaration. Mirrors the runtime
-    registration, so the registry stays in lockstep with what crew-deck
-    actually ships.
+    Parses every `name: "..."` field inside a `ToolDef { ... }` literal in
+    src-tauri/src/bin/mcp_proxy/tools/*.rs. Mirrors the runtime registration,
+    so the registry stays in lockstep with what crew-deck actually ships.
     """
-    tools_dir = repo_root / "mcp-bridge" / "tools"
+    tools_dir = repo_root / "src-tauri" / "src" / "bin" / "mcp_proxy" / "tools"
     if not tools_dir.is_dir():
         print(f"error: {tools_dir} does not exist. Run --regenerate-registry "
               f"from inside the crew-deck repo.", file=sys.stderr)
         sys.exit(1)
-    pattern = re.compile(r"""server\.tool\(\s*['"]([a-z_][a-z0-9_]*)['"]""")
+    pattern = re.compile(r"""\bname:\s*"([a-z_][a-z0-9_]*)\"""")
     tools: list[dict] = []
-    for ts_file in sorted(tools_dir.glob("*.ts")):
-        src = ts_file.read_text(encoding="utf-8", errors="replace")
+    for rs_file in sorted(tools_dir.glob("*.rs")):
+        src = rs_file.read_text(encoding="utf-8", errors="replace")
         for m in pattern.finditer(src):
             tools.append({
                 "name": m.group(1),
-                "source": f"mcp-bridge/tools/{ts_file.name}",
+                "source": f"src-tauri/src/bin/mcp_proxy/tools/{rs_file.name}",
             })
     tools.sort(key=lambda t: t["name"])
     registry = {
@@ -166,7 +167,7 @@ def render_report(
     unused = sorted(set(registered) - set(used))
     unknown = sorted(set(usage) - set(registered))
 
-    out.append(f"# Crew Deck dead-features report — {today}")
+    out.append(f"# Koolo Deck dead-features report — {today}")
     out.append("")
     out.append(f"_Window: last **{days} days** · {sessions_seen} sessions scanned · "
                "100% local — no network calls._")
@@ -262,16 +263,15 @@ def main() -> int:
     registry_path = (args.registry or script_dir / REGISTRY_FILENAME).expanduser()
 
     if args.regenerate_registry:
-        # Walk up from the script dir to find mcp-bridge/. Falls back to a
-        # plausible repo root if the script lives in a checkout.
+        # Walk up from the script dir to find the Rust mcp_proxy tool defs.
         candidate = script_dir.parent
         while candidate != candidate.parent:
-            if (candidate / "mcp-bridge" / "tools").is_dir():
+            if (candidate / "src-tauri" / "src" / "bin" / "mcp_proxy" / "tools").is_dir():
                 regenerate_registry(candidate, registry_path)
                 return 0
             candidate = candidate.parent
-        print("error: could not find mcp-bridge/tools/ above this script. "
-              "Run from a crew-deck checkout.", file=sys.stderr)
+        print("error: could not find src-tauri/src/bin/mcp_proxy/tools/ above "
+              "this script. Run from a crew-deck checkout.", file=sys.stderr)
         return 1
 
     projects_root = args.projects.expanduser()

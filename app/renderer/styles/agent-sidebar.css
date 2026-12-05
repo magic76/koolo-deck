@@ -374,6 +374,13 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+.model-picker-option .model-tier-badge {
+    font-size: 9px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    text-transform: capitalize;
+    flex-shrink: 0;
+}
 .model-picker-option:hover {
     background: rgba(78, 163, 255, 0.12);
     border-color: rgba(78, 163, 255, 0.3);
@@ -450,15 +457,20 @@
     filter: drop-shadow(0 0 5px var(--success));
 }
 
-/* Static image avatar — sways gently instead of sprite sheet animation */
+/* Static image avatar — sways gently instead of sprite sheet animation.
+   Sized to nearly fill the 50px context ring (uploaded avatars are usually
+   square, so `contain` at 44px reads far bigger than the old 32px while still
+   showing the whole image); centred in the ring rather than bottom-aligned
+   like the standing sprite characters. */
 .avatar-static {
-    width: 32px;
-    height: 48px;
+    width: 44px;
+    height: 44px;
     object-fit: contain;
     image-rendering: auto;
-    transform-origin: bottom center;
+    transform-origin: center;
     position: relative;
     z-index: 1;
+    align-self: center;
 }
 .avatar-static.idle {
     animation: static-sway 2.8s ease-in-out infinite alternate;
@@ -740,6 +752,12 @@
 .agent-card-compact-nudge:hover {
     background: var(--accent-soft);
 }
+/* Smallest (standard 90px) sidebar: the 📋 nudge hugs the avatar's right
+ * edge and reads as cramped — shift it 10px right. Row mode is left-anchored
+ * by its own rule below; wide mode has room and keeps the base position. */
+#agent-sidebar:not(.sidebar-row):not(.sidebar-wide) .agent-card-compact-nudge {
+    transform: translateX(10px);
+}
 
 /* Accent color (per-role) — painted as a left border so it's visible
  * even when the card is packed tight in a 90px sidebar. Custom property
@@ -818,6 +836,11 @@
 }
 #agent-sidebar.collapsed .agent-card-avatar {
     font-size: 18px;
+}
+/* Narrow 40px sidebar — cap the custom avatar so it doesn't overflow. */
+#agent-sidebar.collapsed .avatar-static {
+    width: 34px;
+    height: 34px;
 }
 #agent-sidebar.collapsed .agent-card {
     padding: 6px 2px;
@@ -923,6 +946,11 @@
     background-size: 192px 128px;
     transform: scale(0.5);
     transform-origin: bottom center;
+}
+/* Row mode ring is 32px — keep the custom avatar proportional to it. */
+#agent-sidebar.sidebar-row .avatar-static {
+    width: 28px;
+    height: 28px;
 }
 #agent-sidebar.sidebar-row .agent-card-avatar[class*="ctx-ring-"]::before,
 #agent-sidebar.sidebar-row .agent-card-avatar[class*="ctx-ring-"]::after {
@@ -1059,6 +1087,18 @@
 #btn-sidebar-collapse[data-mode="standard"] rect:nth-child(1) { fill: var(--accent); }
 #btn-sidebar-collapse[data-mode="row"] rect:nth-child(2) { fill: var(--accent); }
 #btn-sidebar-collapse[data-mode="wide"] rect:nth-child(3) { fill: var(--accent); }
+
+/* Hidden: the sidebar leaves the layout entirely, so the panes take the full
+   width. Toggled from the top bar, because the collapse button lives inside the
+   sidebar and would leave with it. */
+#agent-sidebar.sidebar-hidden {
+    display: none;
+}
+/* Lit while the sidebar is away, so the top bar says where it went. */
+#terminal-top-bar #btn-sidebar-show.is-on {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
 
 #more-menu {
     position: absolute;
@@ -1338,3 +1378,28 @@
     border-color: rgba(255,255,255,0.2);
     color: var(--fg);
 }
+
+/* ---- Empty team hint ----
+ * Shown under a team header when the team has zero roles. Mirrors the
+ * team-card header's padding/radius rhythm and uses a dashed border so
+ * it reads as a drop affordance — the existing onTeamDrop handler
+ * already accepts role drags onto the .team-dropzone wrapper. */
+.team-empty {
+    margin: 2px 8px 6px 8px;
+    padding: 6px 10px;
+    font-size: 9px;
+    line-height: 1.3;
+    color: var(--fg-muted);
+    text-align: center;
+    border: 1px dashed rgba(255,255,255,0.08);
+    border-radius: 6px;
+    background: rgba(255,255,255,0.02);
+    user-select: none;
+}
+.sidebar-group-header.drag-over ~ .team-empty {
+    border-color: rgba(80,180,255,0.35);
+    background: rgba(80,180,255,0.08);
+    color: var(--fg);
+}
+#agent-sidebar.collapsed .team-empty { display: none; }
+#agent-sidebar.sidebar-wide .team-empty { grid-column: 1 / -1; }

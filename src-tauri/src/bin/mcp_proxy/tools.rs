@@ -98,6 +98,7 @@ const BROWSER_TOOLS: &[&str] = &[
     "take_screenshot",
     "query_selector",
     "get_open_tabs",
+    "use_tab",
     "get_api_requests",
     "fill_input",
     "click_element",
@@ -115,6 +116,7 @@ const BROWSER_TOOLS: &[&str] = &[
     "companion_guide",
     "triage",
     "debug_origin",
+    "qa_use_headers",
 ];
 
 pub fn all_tools() -> Vec<ToolDef> {

@@ -1,11 +1,10 @@
 <!--
   Workflows editor — Settings → Workflows pane root.
 
-  CRUD on the *.md files under ~/.crew-deck/workflows/ that feed the
+  CRUD on the *.md files under ~/.koolo-deck/workflows/ that feed the
   + New Plan form's picker. Layout: left rail lists files + "+ New" +
   "Load defaults…"; right pane is a textarea editor with Save / Delete.
-  Main-side fs watcher pushes live updates via onWorkflowsUpdated so
-  external edits (vim, etc.) reflect here without a refresh.
+  The list is fetched on mount; external edits appear on the next mount.
 
   First Svelte island — the pattern here is the reference for the
   migration: island root owns layout + WS/IPC wiring; child components
@@ -31,10 +30,9 @@
   let newId = $state('');
   let defaultsOpen = $state(false);
 
-  // Pull fresh list on mount and subscribe to fs-watcher pushes. If
-  // the selected workflow vanishes (deleted elsewhere), drop the
-  // selection so the right pane clears.
-  let unsubscribe: (() => void) | null = null;
+  // Pull the workflow list on mount. There is no fs-watcher push: the
+  // Electron main process used to emit onWorkflowsUpdated, but the Tauri
+  // hub has no watcher, so external edits only show up on the next mount.
   onMount(() => {
     const api = getApi();
     if (!api?.workflowsList) return;
@@ -45,15 +43,6 @@
         workflows.set([]);
       }
     })();
-    unsubscribe = api.onWorkflowsUpdated((next) => {
-      workflows.set(next);
-      const cur = get(currentId);
-      if (cur && !next.some((w) => w.id === cur)) {
-        currentId.set(null);
-        currentContent.set('');
-      }
-    });
-    return () => { unsubscribe?.(); unsubscribe = null; };
   });
 
   async function selectWorkflow(id: string): Promise<void> {
@@ -77,8 +66,7 @@
       writeStatus('id: only letters, digits, - and _', true);
       return;
     }
-    // Race against the fs watcher: check the just-read store for
-    // collision before writing.
+    // Check the just-read store for a collision before writing.
     const existing = get(workflows);
     if (existing.some((w) => w.id === id)) {
       writeStatus('id already exists', true);

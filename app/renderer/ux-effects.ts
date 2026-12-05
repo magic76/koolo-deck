@@ -43,6 +43,9 @@ export function spawnConfetti(role: string): void {
     canvas.remove();
     return;
   }
+  // Alias to a locally-typed const so the nested `frame` closure keeps the
+  // non-null narrowing (TS drops narrowing of outer consts inside callbacks).
+  const g: CanvasRenderingContext2D = ctx;
 
   const cx = rect.width / 2;
   const cy = rect.height / 2;
@@ -69,19 +72,19 @@ export function spawnConfetti(role: string): void {
   function frame(now: number): void {
     const elapsed = now - start;
     const alpha = Math.max(0, 1 - elapsed / CONFETTI_LIFETIME_MS);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.globalAlpha = alpha;
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    g.globalAlpha = alpha;
     for (const p of particles) {
       p.vy += 0.3;
       p.x += p.vx;
       p.y += p.vy;
       p.rotation += p.vr;
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rotation);
-      ctx.fillStyle = p.color;
-      ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
-      ctx.restore();
+      g.save();
+      g.translate(p.x, p.y);
+      g.rotate(p.rotation);
+      g.fillStyle = p.color;
+      g.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+      g.restore();
     }
     if (elapsed < CONFETTI_LIFETIME_MS) {
       requestAnimationFrame(frame);

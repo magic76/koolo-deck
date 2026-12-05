@@ -6,16 +6,16 @@ pub fn tools() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "send_message",
-            description: "Fire-and-forget to `to`: an agent role, `user`, `tag:<name>`, or `*` (broadcast). Messages to `user` are recorded in the app and sent through the configured Telegram bot when enabled; there is no inbound Telegram chat routing. 30s dedup. Blocking replies → send_message_and_wait. Task dispatch → handoff.\n\nFor `user` messages, keep text concise and readable on a phone. Use `card` as the alternate text body for a non-trivial message; Telegram displays it as plain text. For long code, diffs, or tables, upload an image with `image` and give it a short `content` caption. Large captions are sent as follow-up text. If Telegram is disabled, the message remains in the app log and `delivered` is 0.",
+            description: "Fire-and-forget to `to`: agent role, \"user\" (routes to app/Telegram), or \"tag:<name>\". 30s dedup. Blocking replies → send_message_and_wait. Task dispatch → handoff.\n\nNo broadcast: `to:\"*\"` is rejected. To reach several roles, call this once per role — a message every terminal receives pulls in agents the topic doesn't concern, and their replies feed back to you.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "to": { "type": "string", "description": "Agent role, `user`, `tag:<name>`, or `*`. User notifications use Telegram when enabled." },
-                    "content": { "type": "string", "description": "Message body — required even when card/image is set. Telegram displays plain text. When `image` is set, this is the caption." },
+                    "to": { "type": "string", "description": "Role, \"user\", or \"tag:<name>\". \"*\" is rejected — call once per role instead." },
+                    "content": { "type": "string", "description": "Message body. Use markdown formatting for readability: ## headings, **bold**, - lists, ```code blocks```." },
                     "priority": { "type": "string", "enum": ["normal", "urgent"], "description": "\"urgent\" flags the log entry." },
-                    "replyTo": { "type": "number", "description": "Optional message id to include in the app message log and agent-to-agent framing. Telegram does not thread incoming replies." },
-                    "card": { "type": "string", "description": "Optional alternate text body for non-trivial user notifications. If omitted, `content` is sent. Markdown is delivered as plain text. Ignored when `image` is also set." },
-                    "image": { "type": "string", "description": "Optional absolute path to a PNG/JPG. When `to:\"user\"`, uploads the image through Telegram with `content` as the caption. Use for long code, diffs, ANSI output, or tables that are hard to read on a phone. For example, write output to a terminal and capture it, or use an existing image. Takes precedence over `card`." }
+                    "replyTo": { "type": "number", "description": "Optional inbound message id you are replying to." },
+                    "card": { "type": "string", "description": "Optional markdown card body for non-trivial replies." },
+                    "image": { "type": "string", "description": "Optional absolute path to a PNG/JPG (< 8MB, .png/.jpg/.jpeg)." }
                 },
                 "required": ["to", "content"]
             }),
@@ -26,7 +26,7 @@ pub fn tools() -> Vec<ToolDef> {
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "to": { "type": "string", "description": "Role, \"tag:<name>\", or \"*\"." },
+                    "to": { "type": "string", "description": "Role, or \"tag:<name>\" (tag targets reject expectCompletion). \"*\" is rejected." },
                     "content": { "type": "string", "description": "Message body." },
                     "priority": { "type": "string", "enum": ["normal", "urgent"] },
                     "replyTo": { "type": "number", "description": "Id of the message being replied to." },

@@ -13,6 +13,7 @@
 // through any future layout wrapper (e.g. collapsed groups, virtual list).
 
 import { writable } from 'svelte/store';
+import { parkNativeTerms } from '../../../terminal';
 import type { TerminalInstance } from '../../../terminal';
 
 export type MenuKind = 'card' | null;
@@ -29,10 +30,18 @@ const INITIAL: MenuState = { kind: null, x: 0, y: 0, inst: null };
 export const menuState = writable<MenuState>(INITIAL);
 
 export function openCardMenu(x: number, y: number, inst: TerminalInstance): void {
+  // The menu is a DOM element and every pane's terminal is an NSView sitting
+  // above the whole webview, so without this the menu opens *underneath* the
+  // terminal it was opened from. Park the views for as long as it is up.
+  parkNativeTerms();
   menuState.set({ kind: 'card', x, y, inst });
 }
 
 export function closeMenu(): void {
+  // No unpark here. terminal.ts already parks on any mousedown outside the
+  // panes and unparks on one inside them, so the click that closes this menu
+  // has already decided — and unparking on top of that would put the views
+  // back over whatever panel the same click just opened.
   menuState.set(INITIAL);
 }
 

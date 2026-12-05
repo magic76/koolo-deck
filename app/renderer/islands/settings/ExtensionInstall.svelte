@@ -32,7 +32,10 @@
 
   async function loadPath(): Promise<void> {
     if (!api?.extensionPath) return;
-    bundledPath = await api.extensionPath();
+    // The Tauri command returns { path: "..." }, not a bare string — reading it
+    // directly rendered the path box as "[object Object]".
+    const res = await api.extensionPath() as unknown;
+    bundledPath = (res && typeof res === 'object' ? (res as { path?: string }).path : res as string) || '';
     const r = await chrome.storage.local.get('extensionInstallPath');
     customPath = (r.extensionInstallPath as string | undefined) || '';
   }
@@ -56,9 +59,8 @@
     if (!api?.openDirectory || !api?.extensionCopyTo) return;
     copying = true;
     try {
-      const picked = await api.openDirectory();
-      if (picked.canceled || !picked.filePaths?.length) return;
-      const dest = picked.filePaths[0];
+      const dest = await api.openDirectory();
+      if (!dest) return;
       flashStatus('Copying…', 'var(--fg-muted)', 30_000);
       const r = await api.extensionCopyTo(dest);
       if (!r.ok) { flashStatus(`Copy failed: ${r.error || ''}`, 'var(--danger)'); return; }

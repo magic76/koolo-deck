@@ -70,7 +70,7 @@ chrome.action.onClicked.addListener(async (tab) => {
 //   1. Stale screenshot: take_screenshot called later races against session
 //      tab re-binding and can land on an old tab. Capturing at send time
 //      freezes the bytes alongside the user's description.
-//   2. Dev-tool error overlays (Pika/Shuvi/Next/Vite) render in iframes
+//   2. Dev-tool error overlays (Next/Vite/bundler) render in iframes
 //      that get_page_content's main-document query can't see. Rendered
 //      pixels from captureVisibleTab include them for free.
 //
@@ -300,7 +300,7 @@ let collectedNetworkFailures: NetworkFailure[] = [];
 const reloadPendingTabs = new Map<number, string>(); // tabId → url at time of reload start
 const reloadDebounceTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
-// ── Crew bridge (local development integration) ───────────────────────────────
+// ── Crew bridge (local development integration) ─────────────────────────
 //
 // content/crew-bridge runs on localhost:3100, injects
 // `window.__crewBridge`, and posts messages to us. We validate origin
@@ -874,7 +874,8 @@ chrome.runtime.onMessage.addListener((msg: SidePanelMessage | ContentMessage, se
     return true;  // keep SW alive until WS delivery completes
   }
 
-  // Local bridge (window.__crewBridge) — content script on localhost relays postMessages from the page to us as crew_bridge_*.
+  // Local bridge (window.__crewBridge) — content script on localhost
+  // origins relays postMessages from the page to us as crew_bridge_*.
   const rbType = (msg as any).type as string | undefined;
   if (rbType && typeof rbType === 'string' && rbType.startsWith('crew_bridge_')) {
     handleCrewBridgeMessage(rbType.slice('crew_bridge_'.length), (msg as any).payload, sender)

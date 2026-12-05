@@ -24,6 +24,7 @@ const CLAUDE_HOOKS: &[ClaudeHook] = &[
         matcher: "SessionStart",
     },
 ];
+const CLAUDE_LEGACY_HOOKS: &[ClaudeHook] = &[];
 const CODEX_HOOKS: &[CodexHook] = &[
     CodexHook {
         name: "stop-track.js",
@@ -67,6 +68,24 @@ fn claude_hooks_dir() -> Result<PathBuf, String> {
 }
 
 fn claude_hooks_bundle_dir() -> Result<PathBuf, String> {
+    // Dev (cargo built in-tree) resolves via repo_root(). Installed/packaged
+    // apps have no source tree, so fall back to exe-relative Resources where
+    // `cargo tauri build` copies `../app/claude-hooks/*.js` (Tauri prefixes the
+    // `../` segment as `_up_`). Mirrors statusline_script_path().
+    let exe_parent = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()));
+    let mut candidates: Vec<PathBuf> = vec![repo_root()?.join("app/claude-hooks")];
+    if let Some(parent) = &exe_parent {
+        candidates.push(parent.join("../Resources/_up_/app/claude-hooks"));
+        candidates.push(parent.join("../Resources/app/claude-hooks"));
+        candidates.push(parent.join("../Resources/claude-hooks"));
+    }
+    for c in &candidates {
+        if c.exists() {
+            return Ok(c.clone());
+        }
+    }
     Ok(repo_root()?.join("app/claude-hooks"))
 }
 
@@ -144,11 +163,46 @@ fn hook_entry_references_script(entry: &Value, script_names: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
-fn remove_json_hook_entries(hooks: &mut Map<String, Value>, matcher: &str, script_names: &[&str]) {
+/// Does this command launch one of Crew Deck's own hook scripts?
+///
+/// Matched on the script *file name*, not a full path, on purpose: an older
+/// install keeps its own copy under a different directory and that leftover is
+/// exactly what makes one session start fire the same hook twice. The command
+/// has to look like a node invocation, so a user's own script that merely
+/// mentions one of these names is left alone.
+fn command_is_crew_hook(command: &str, script_names: &[&str]) -> bool {
+    command.contains("node") && script_names.iter().any(|name| command.contains(name))
+}
+
+/// Take Crew Deck's own commands out of one event's entries.
+///
+/// Deliberately not "drop the whole entry": a user may have combined their own
+/// command with ours inside a single entry, and an app update has no business
+/// deleting a line it did not write — only the ones it did. Entries left with
+/// nothing in them are dropped, and the event key with them.
+fn strip_crew_hook_commands(hooks: &mut Map<String, Value>, matcher: &str, script_names: &[&str]) {
     let Some(Value::Array(entries)) = hooks.get_mut(matcher) else {
         return;
     };
-    entries.retain(|entry| !hook_entry_references_script(entry, script_names));
+    for entry in entries.iter_mut() {
+        let Some(list) = entry.get_mut("hooks").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        list.retain(|hook| {
+            !hook
+                .get("command")
+                .and_then(Value::as_str)
+                .map(|command| command_is_crew_hook(command, script_names))
+                .unwrap_or(false)
+        });
+    }
+    entries.retain(|entry| {
+        entry
+            .get("hooks")
+            .and_then(Value::as_array)
+            .map(|list| !list.is_empty())
+            .unwrap_or(true)
+    });
     if entries.is_empty() {
         hooks.remove(matcher);
     }
@@ -290,13 +344,9 @@ fn clean_hooks_json(raw_json: &str, script_names: &[&str]) -> Option<String> {
     let crew_events = ["Stop", "SessionStart", "PermissionRequest"];
     let mut any_hooks_left = false;
     for event in crew_events {
-        if let Some(Value::Array(entries)) = hooks.get_mut(event) {
-            entries.retain(|entry| !hook_entry_references_script(entry, script_names));
-            if entries.is_empty() {
-                hooks.remove(event);
-            } else {
-                any_hooks_left = true;
-            }
+        strip_crew_hook_commands(hooks, event, script_names);
+        if hooks.contains_key(event) {
+            any_hooks_left = true;
         }
     }
     if hooks
@@ -397,7 +447,17 @@ pub(crate) fn claude_hooks_install() -> Result<Value, String> {
         let root = object_mut(&mut settings)?;
         let hooks_value = root.entry("hooks".to_string()).or_insert_with(|| json!({}));
         let hooks = object_mut(hooks_value)?;
+        for legacy in CLAUDE_LEGACY_HOOKS {
+            strip_crew_hook_commands(hooks, legacy.matcher, &[legacy.name]);
+            let _ = fs::remove_file(hooks_dir.join(legacy.name));
+        }
         for hook in CLAUDE_HOOKS {
+            // Strip first, then always add one back. The old code only skipped
+            // the add when an entry was already there, so every duplicate stayed
+            // forever — a leftover from an older install, or one a user had
+            // merged by hand — and each session start fired the hook once per
+            // copy: the user watched load_my_persona() get typed N times.
+            strip_crew_hook_commands(hooks, hook.matcher, &[hook.name]);
             let list_value = hooks
                 .entry(hook.matcher.to_string())
                 .or_insert_with(|| json!([]));
@@ -407,18 +467,13 @@ pub(crate) fn claude_hooks_install() -> Result<Value, String> {
             let list = list_value
                 .as_array_mut()
                 .ok_or_else(|| "hook matcher is not an array".to_string())?;
-            if !list
-                .iter()
-                .any(|entry| hook_entry_references_script(entry, &[hook.name]))
-            {
-                list.push(json!({
-                    "hooks": [{
-                        "type": "command",
-                        "command": format!("node \"{}\"", hooks_dir.join(hook.name).display()),
-                        "timeout": 5,
-                    }]
-                }));
-            }
+            list.push(json!({
+                "hooks": [{
+                    "type": "command",
+                    "command": format!("node \"{}\"", hooks_dir.join(hook.name).display()),
+                    "timeout": 5,
+                }]
+            }));
         }
         write_json_pretty(&settings_path, &settings)
     })();
@@ -436,7 +491,10 @@ pub(crate) fn claude_hooks_uninstall() -> Result<Value, String> {
         let mut settings = read_json_or_empty(&settings_path);
         if let Some(hooks) = settings.get_mut("hooks").and_then(Value::as_object_mut) {
             for hook in CLAUDE_HOOKS {
-                remove_json_hook_entries(hooks, hook.matcher, &[hook.name]);
+                strip_crew_hook_commands(hooks, hook.matcher, &[hook.name]);
+            }
+            for hook in CLAUDE_LEGACY_HOOKS {
+                strip_crew_hook_commands(hooks, hook.matcher, &[hook.name]);
             }
             if hooks.is_empty() {
                 object_mut(&mut settings)?.remove("hooks");
@@ -444,6 +502,9 @@ pub(crate) fn claude_hooks_uninstall() -> Result<Value, String> {
         }
         write_json_pretty(&settings_path, &settings)?;
         for hook in CLAUDE_HOOKS {
+            let _ = fs::remove_file(hooks_dir.join(hook.name));
+        }
+        for hook in CLAUDE_LEGACY_HOOKS {
             let _ = fs::remove_file(hooks_dir.join(hook.name));
         }
         Ok(())
@@ -504,6 +565,7 @@ pub(crate) fn codex_hooks_install() -> Result<Value, String> {
             }
             fs::copy(&source, hooks_dir.join(hook.name)).map_err(|e| e.to_string())?;
         }
+
         // Read existing config.toml (or empty), strip old crew hook blocks,
         // then append fresh blocks for each hook.
         let mut toml = fs::read_to_string(&config_path).unwrap_or_default();
@@ -790,7 +852,7 @@ pub(crate) fn prereq_install_xcode_cli() -> Result<Value, String> {
     {
         Ok(output) if output.status.success() => Ok(json!({
             "ok": true,
-            "message": "Install dialog shown — user follows GUI prompts. Restart Crew Deck after install completes."
+            "message": "Install dialog shown — user follows GUI prompts. Restart Koolo Deck after install completes."
         })),
         Ok(output) => {
             let message = format!(
@@ -824,7 +886,7 @@ pub(crate) fn paste_image_as_path() -> Result<Value, String> {
                     .unwrap_or(0);
                 let dir = dirs::home_dir()
                     .unwrap_or_else(|| std::path::PathBuf::from("/tmp"))
-                    .join(".crew-deck/paste");
+                    .join(".koolo-deck/paste");
                 let _ = std::fs::create_dir_all(&dir);
                 // Write the clipboard PNG to a temp file, then convert to
                 // JPEG q70 via `sips` (macOS built-in). This matches the
@@ -857,4 +919,72 @@ pub(crate) fn paste_image_as_path() -> Result<Value, String> {
     }
     #[cfg(not(target_os = "macos"))]
     Ok(json!({ "ok": false, "reason": "macOS only" }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CREW_ELSEWHERE: &str =
+        "node \"/Applications/Old Crew.app/Contents/claude-hooks/session-start-persona.js\"";
+    const CREW_HERE: &str = "node \"/Users/x/.claude/hooks/session-start-persona.js\"";
+    const MINE: &str = "node /Users/x/.claude/hooks/mine.js";
+
+    fn entry(commands: &[&str]) -> Value {
+        json!({
+            "hooks": commands
+                .iter()
+                .map(|c| json!({ "type": "command", "command": c, "timeout": 5 }))
+                .collect::<Vec<_>>()
+        })
+    }
+
+    fn commands(entry: &Value) -> Vec<String> {
+        entry["hooks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| h["command"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    /// The case this was written for: two installations registered the hook, so
+    /// one session start typed load_my_persona() twice.
+    #[test]
+    fn strips_every_copy_but_keeps_a_command_sharing_the_entry() {
+        let mut hooks = Map::new();
+        hooks.insert(
+            "SessionStart".to_string(),
+            json!([
+                entry(&[CREW_ELSEWHERE]),
+                entry(&[CREW_HERE, MINE]),
+                entry(&["node /Users/x/.claude/hooks/session-start-persona.js.bak"]),
+            ]),
+        );
+        strip_crew_hook_commands(&mut hooks, "SessionStart", &["session-start-persona.js"]);
+        let left = hooks["SessionStart"].as_array().unwrap();
+        assert_eq!(left.len(), 1, "only the user's own command should survive");
+        assert_eq!(commands(&left[0]), vec![MINE.to_string()]);
+    }
+
+    #[test]
+    fn leaves_a_command_that_only_mentions_the_name() {
+        let mut hooks = Map::new();
+        hooks.insert(
+            "SessionStart".to_string(),
+            json!([entry(&["sh /Users/x/session-start-persona.js"])]),
+        );
+        strip_crew_hook_commands(&mut hooks, "SessionStart", &["session-start-persona.js"]);
+        assert_eq!(hooks["SessionStart"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn drops_an_emptied_event_and_touches_no_other() {
+        let mut hooks = Map::new();
+        hooks.insert("SessionStart".to_string(), json!([entry(&[CREW_HERE])]));
+        hooks.insert("UserPromptSubmit".to_string(), json!([entry(&[CREW_HERE])]));
+        strip_crew_hook_commands(&mut hooks, "SessionStart", &["session-start-persona.js"]);
+        assert!(!hooks.contains_key("SessionStart"));
+        assert!(hooks.contains_key("UserPromptSubmit"));
+    }
 }

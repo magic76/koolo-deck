@@ -36,7 +36,9 @@ fn parse_index_line(line: &str, dir: &Path) -> Option<IndexEntry> {
     let after_bracket = line.strip_prefix("- [")?;
     let close_title = after_bracket.find("](")?;
     let title = after_bracket[..close_title].trim().to_string();
-    let after_url = after_bracket[close_title + 2..].strip_prefix("(")?;
+    // `](` is already consumed here; stripping another `(` failed every line,
+    // so search silently fell back to filenames only.
+    let after_url = &after_bracket[close_title + 2..];
     let close_url = after_url.find(')')?;
     let file = after_url[..close_url].trim().to_string();
     if !file.ends_with(".md") {
@@ -181,7 +183,8 @@ fn clone_entry(e: &IndexEntry) -> IndexEntry {
     }
 }
 
-pub fn search_auto_memory(auto_mem_dir: &Path, query: &str, top_k: usize) -> Vec<ScoredEntry> {
+/// Index entries plus any .md file the index forgot to list.
+fn auto_memory_corpus(auto_mem_dir: &Path) -> Vec<IndexEntry> {
     let indexed = parse_memory_index(auto_mem_dir);
     let indexed_files: HashSet<String> = indexed.iter().map(|e| e.file.clone()).collect();
     let fallback: Vec<IndexEntry> = list_memory_files(auto_mem_dir)
@@ -190,11 +193,15 @@ pub fn search_auto_memory(auto_mem_dir: &Path, query: &str, top_k: usize) -> Vec
         .collect();
     let mut corpus: Vec<IndexEntry> = indexed;
     corpus.extend(fallback);
+    corpus
+}
+
+fn rank(corpus: &[IndexEntry], query: &str, top_k: usize, min_score: f64) -> Vec<ScoredEntry> {
     if corpus.is_empty() {
         return vec![];
     }
-    let mut scored = score_entries(&corpus, query);
-    scored.retain(|s| s.score > 0.01);
+    let mut scored = score_entries(corpus, query);
+    scored.retain(|s| s.score > min_score);
     scored.sort_by(|a, b| {
         b.score
             .partial_cmp(&a.score)
@@ -202,4 +209,107 @@ pub fn search_auto_memory(auto_mem_dir: &Path, query: &str, top_k: usize) -> Vec
     });
     scored.truncate(top_k);
     scored
+}
+
+pub fn search_auto_memory(auto_mem_dir: &Path, query: &str, top_k: usize) -> Vec<ScoredEntry> {
+    rank(&auto_memory_corpus(auto_mem_dir), query, top_k, 0.01)
+}
+
+/// Each `- ` line of a remember()-style file is one memory. The systemContext
+/// block is the same protocol boilerplate copied into every role file, so it
+/// is left out — it would match every query about messaging.
+pub fn list_memory_lines(path: &Path) -> Vec<IndexEntry> {
+    let Ok(raw) = fs::read_to_string(path) else {
+        return vec![];
+    };
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("memory.md");
+    let mut out = Vec::new();
+    let mut in_context = false;
+    for (i, line) in raw.lines().enumerate() {
+        if line.contains("<!-- BEGIN systemContext") {
+            in_context = true;
+            continue;
+        }
+        if line.contains("<!-- END systemContext") {
+            in_context = false;
+            continue;
+        }
+        if in_context {
+            continue;
+        }
+        let Some(text) = line.strip_prefix("- ").map(str::trim) else {
+            continue;
+        };
+        if text.is_empty() {
+            continue;
+        }
+        out.push(IndexEntry {
+            title: String::new(),
+            file: format!("{name}#L{}", i + 1),
+            description: text.to_string(),
+            full_path: path.to_path_buf(),
+        });
+    }
+    out
+}
+
+/// Below this a cross-project hit is more likely noise than an answer.
+/// Measured 2026-10-15 on ~900 entries: unanswerable queries topped out at
+/// 6–11, real answers at 12.5+. idf grows with the corpus, so revisit if the
+/// memory count changes by an order of magnitude.
+pub const CROSS_MIN_SCORE: f64 = 8.0;
+
+/// Search every other role's and project's memory. Callers return these as
+/// index lines, not file bodies, so a wider search does not mean a bigger
+/// context.
+pub fn search_cross(
+    auto_mem_dirs: &[PathBuf],
+    line_files: &[PathBuf],
+    query: &str,
+    top_k: usize,
+) -> Vec<ScoredEntry> {
+    let mut corpus = Vec::new();
+    for dir in auto_mem_dirs {
+        corpus.extend(auto_memory_corpus(dir));
+    }
+    for file in line_files {
+        corpus.extend(list_memory_lines(file));
+    }
+    rank(&corpus, query, top_k, CROSS_MIN_SCORE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_lines_skip_the_system_context_block() {
+        let dir = std::env::temp_dir().join(format!("crew-memlines-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("worker.md");
+        fs::write(
+            &path,
+            "# worker memory\n\n<!-- BEGIN systemContext -->\n- boot → recall()\n<!-- END systemContext -->\n\n- 2026-10-01 [gotcha] zsh eats --include\n-\n",
+        )
+        .unwrap();
+        let lines = list_memory_lines(&path);
+        fs::remove_dir_all(&dir).ok();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].file, "worker.md#L7");
+        assert_eq!(lines[0].description, "2026-10-01 [gotcha] zsh eats --include");
+    }
+
+    #[test]
+    fn index_lines_keep_their_description() {
+        let dir = std::env::temp_dir().join(format!("crew-memindex-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("gotcha_zsh.md"), "body").unwrap();
+        fs::write(dir.join("MEMORY.md"), "- [zsh eats grep](gotcha_zsh.md) — unquoted --include aborts the command\n").unwrap();
+        let entries = parse_memory_index(&dir);
+        fs::remove_dir_all(&dir).ok();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].title, "zsh eats grep");
+        assert_eq!(entries[0].file, "gotcha_zsh.md");
+        assert_eq!(entries[0].description, "unquoted --include aborts the command");
+    }
 }

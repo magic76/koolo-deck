@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Crew Deck",
+  "name": "Koolo Deck",
   "version": "1.2.0",
   "description": "Multi-agent AI CLI workspace with messaging, shared memory, and annotation",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAm4L+ng3L5Dht5EFsEKuZjbxipWxx/T0UQoNAZvIZWf2/5nd9vFWlQD2g59EGMbZAksgrG5HfAKi3as37khVs4pdq4qCsGt7Plp54SOkEg03cke/QrsHDiOab9j2UTonP7UehM0rXw9+b0Gyuoup2zDJLteR/eh7FoVoVx9m+x6f5PbLTZPWBGZ/jzMz0NBHqnulSVJi0esKlcPV4U+9B5EyJDSRyKBgMYbV0eKQzeOE+TEd03Puxbx/SVBlFkhepiBzGjpRa7YnAf5NuHxMg8mgZjPop7ftj852iew9nPBi5rkqsshNZniNBU934wk4JtXjQ7cDGc8W2kI9yXJWZ1QIDAQAB",
@@ -65,6 +65,6 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "Crew Deck"
+    "default_title": "Koolo Deck"
   }
 }

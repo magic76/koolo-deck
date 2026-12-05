@@ -9,6 +9,7 @@
   import { currentId, currentContent, status, writeStatus, getApi, workflows } from './store';
   import { effectiveLocale } from '../../i18n/locale';
   import { t, strings } from '../../i18n/strings';
+  import { nativeConfirm } from '../../lib/confirm';
 
   const s = $derived($strings);
   void $effectiveLocale;
@@ -27,7 +28,7 @@
     const api = getApi();
     if (!api || !$currentId) return;
     const id = $currentId;
-    if (!confirm(`Delete workflow "${id}.md"? This can't be undone.`)) return;
+    if (!(await nativeConfirm(`Delete workflow "${id}.md"? This can't be undone.`))) return;
     const res = await api.workflowsDelete(id);
     if (!res.ok) {
       writeStatus(`delete failed: ${res.reason}`, true);

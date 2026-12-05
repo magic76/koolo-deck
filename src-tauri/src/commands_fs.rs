@@ -48,6 +48,13 @@ pub struct MsglogLoadArgs {
 }
 
 #[derive(Deserialize)]
+pub struct ClaudeSessionTailArgs {
+    #[serde(rename = "sessionId")]
+    session_id: String,
+    count: Option<usize>,
+}
+
+#[derive(Deserialize)]
 pub struct WorkflowIdArg {
     id: String,
 }
@@ -487,7 +494,7 @@ pub fn memory_delete(args: PathArg) -> Result<Value, String> {
     }
 }
 
-// ~/.crew-deck is the canonical root for message logs in the Tauri port.
+// ~/.koolo-deck is the canonical root for message logs in the Tauri port.
 // ws_hub/handlers/messaging.rs::append_message_log writes daily shards
 // here; this reader must point at the same place. The old /tmp/crew-deck
 // path was the Electron-era Node pty-server's ANNOTATION_DIR — writers
@@ -496,7 +503,7 @@ pub fn memory_delete(args: PathArg) -> Result<Value, String> {
 // after the migration).
 fn crew_deck_dir() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("/tmp"))
-        .join(".crew-deck")
+        .join(".koolo-deck")
 }
 
 fn messages_log_dir() -> PathBuf {
@@ -616,7 +623,7 @@ fn read_non_empty_lines(path: &Path) -> Vec<String> {
 pub fn msglog_read_spill(args: PathArg) -> Result<Value, String> {
     let norm = normalize_path(Path::new(&args.path));
     // Spill files (large messages overflow to <id>.md) are written by
-    // ws_hub/handlers/messaging.rs to ~/.crew-deck/msgs/. Reader must
+    // ws_hub/handlers/messaging.rs to ~/.koolo-deck/msgs/. Reader must
     // match the writer — the old /tmp/crew-deck/msgs path is stale.
     let spill_root = crew_deck_dir().join("msgs");
     let tmp_root = spill_root.as_path();
@@ -651,6 +658,327 @@ pub fn msglog_load_history(args: Option<MsglogLoadArgs>) -> Result<Value, String
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .collect();
     Ok(json!({ "messages": messages }))
+}
+
+// Read what a role has actually been doing, from Claude Code's own session
+// transcript (~/.claude/projects/<cwd-slug>/<sessionId>.jsonl).
+//
+// The alternative — scraping the terminal's xterm buffer — is unusable for
+// this: Claude Code is a full-screen TUI, so the scrollback is mostly spinner
+// frames ("Actioning…" repeated hundreds of times), box-drawing borders, status
+// bars and \r overdraw. The transcript has the same conversation as structured
+// records, so we take the assistant/user text blocks and skip thinking and
+// tool_use noise.
+//
+// The session id alone locates the file — every project dir is scanned rather
+// than deriving the cwd slug, so this works regardless of which directory the
+// role runs in.
+fn find_claude_session_file(session_id: &str) -> Option<PathBuf> {
+    // Guard against a caller-supplied id escaping into a path.
+    if session_id.is_empty()
+        || !session_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return None;
+    }
+    let projects = dirs::home_dir()?.join(".claude/projects");
+    let entries = fs::read_dir(projects).ok()?;
+    for entry in entries.flatten() {
+        let candidate = entry.path().join(format!("{session_id}.jsonl"));
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// Pull the readable text out of one transcript record. Returns None for
+/// records that carry no prose (tool results, thinking-only turns, meta rows).
+fn transcript_text(record: &Value) -> Option<(String, String)> {
+    let kind = record.get("type").and_then(Value::as_str)?;
+    if kind != "assistant" && kind != "user" {
+        return None;
+    }
+    let content = record.get("message")?.get("content")?;
+    let mut parts = Vec::new();
+    match content {
+        // User turns are often a plain string.
+        Value::String(text) => parts.push(text.trim().to_string()),
+        Value::Array(blocks) => {
+            for block in blocks {
+                if block.get("type").and_then(Value::as_str) != Some("text") {
+                    continue;
+                }
+                if let Some(text) = block.get("text").and_then(Value::as_str) {
+                    parts.push(text.trim().to_string());
+                }
+            }
+        }
+        _ => {}
+    }
+    parts.retain(|p| !p.is_empty());
+    if parts.is_empty() {
+        return None;
+    }
+    Some((kind.to_string(), parts.join("\n")))
+}
+
+#[tauri::command]
+pub fn claude_session_tail(args: Option<ClaudeSessionTailArgs>) -> Result<Value, String> {
+    let Some(args) = args else {
+        return Ok(json!({ "error": "sessionId required" }));
+    };
+    let count = args.count.unwrap_or(10).clamp(1, 100);
+    let Some(path) = find_claude_session_file(&args.session_id) else {
+        return Ok(json!({ "error": "session transcript not found" }));
+    };
+    let content = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let mut entries: VecDeque<Value> = VecDeque::with_capacity(count);
+    for line in content.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(record) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let Some((role, text)) = transcript_text(&record) else {
+            continue;
+        };
+        if entries.len() == count {
+            entries.pop_front();
+        }
+        entries.push_back(json!({
+            "role": role,
+            "text": text,
+            "timestamp": record.get("timestamp").cloned().unwrap_or(Value::Null),
+        }));
+    }
+    Ok(json!({ "entries": entries.into_iter().collect::<Vec<_>>() }))
+}
+
+#[derive(Deserialize)]
+pub struct ReadRoleConversationArgs {
+    cli: String,
+    #[serde(rename = "sessionId")]
+    session_id: String,
+    count: Option<usize>,
+}
+
+struct ConvEntry {
+    role: String,
+    text: String,
+}
+
+/// One call to read a role's latest conversation regardless of which CLI backs
+/// it — the voice layer used to only understand Claude transcripts, so Codex /
+/// OpenCode roles fell back to the messy terminal screen. Dispatches by CLI:
+///   * claude   → ~/.claude/projects/**/<session>.jsonl
+///   * codex    → ~/.codex/sessions/**/rollout-*-<session>.jsonl
+///   * opencode → ~/.local/share/opencode/opencode.db (SQLite: part ⋈ message)
+/// Returns entries oldest→newest; an empty list means "not found" (the caller
+/// then falls back to the screen buffer).
+#[tauri::command]
+pub async fn read_role_conversation(args: ReadRoleConversationArgs) -> Result<Value, String> {
+    let cli = args.cli.clone();
+    let session_id = args.session_id.clone();
+    let count = args.count.unwrap_or(30).clamp(1, 80);
+    // File reads + a SQLite query — keep them off the UI thread.
+    let entries = tokio::task::spawn_blocking(move || match cli.as_str() {
+        "claude" => Ok(claude_conv_entries(&session_id, count)),
+        "codex" => Ok(codex_conv_entries(&session_id, count)),
+        "opencode" => Ok(opencode_conv_entries(&session_id, count)),
+        other => Err(format!("unknown cli: {other}")),
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let out: Vec<Value> = entries
+        .into_iter()
+        .map(|e| json!({ "role": e.role, "text": e.text }))
+        .collect();
+    Ok(json!({ "cli": args.cli, "entries": out }))
+}
+
+fn claude_conv_entries(session_id: &str, count: usize) -> Vec<ConvEntry> {
+    let Some(path) = find_claude_session_file(session_id) else {
+        return Vec::new();
+    };
+    let Ok(content) = fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let mut entries: VecDeque<ConvEntry> = VecDeque::with_capacity(count);
+    for line in content.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(record) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let Some((role, text)) = transcript_text(&record) else {
+            continue;
+        };
+        if entries.len() == count {
+            entries.pop_front();
+        }
+        entries.push_back(ConvEntry { role, text });
+    }
+    entries.into_iter().collect()
+}
+
+/// Codex rollout: `response_item` with `payload.type == "message"`; the prose
+/// lives in `output_text` (assistant) / `input_text` (user) content blocks.
+fn codex_conv_entries(session_id: &str, count: usize) -> Vec<ConvEntry> {
+    let Some(path) = find_codex_rollout_file(session_id) else {
+        return Vec::new();
+    };
+    let Ok(content) = fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let mut entries: VecDeque<ConvEntry> = VecDeque::with_capacity(count);
+    for line in content.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(record) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if record.get("type").and_then(Value::as_str) != Some("response_item") {
+            continue;
+        }
+        let Some(payload) = record.get("payload") else {
+            continue;
+        };
+        if payload.get("type").and_then(Value::as_str) != Some("message") {
+            continue;
+        }
+        let role = payload.get("role").and_then(Value::as_str).unwrap_or("");
+        if role != "assistant" && role != "user" {
+            continue;
+        }
+        let mut parts = Vec::new();
+        if let Some(blocks) = payload.get("content").and_then(Value::as_array) {
+            for block in blocks {
+                let bt = block.get("type").and_then(Value::as_str).unwrap_or("");
+                if bt == "output_text" || bt == "input_text" || bt == "text" {
+                    if let Some(text) = block.get("text").and_then(Value::as_str) {
+                        let text = text.trim();
+                        if !text.is_empty() {
+                            parts.push(text.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        if parts.is_empty() {
+            continue;
+        }
+        if entries.len() == count {
+            entries.pop_front();
+        }
+        entries.push_back(ConvEntry {
+            role: role.to_string(),
+            text: parts.join("\n"),
+        });
+    }
+    entries.into_iter().collect()
+}
+
+/// Codex rollout filenames embed the session uuid: rollout-<ts>-<uuid>.jsonl.
+/// Walk the dated tree and pick the newest file whose name contains the id.
+fn find_codex_rollout_file(session_id: &str) -> Option<PathBuf> {
+    if session_id.is_empty()
+        || !session_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+    {
+        return None;
+    }
+    let root = dirs::home_dir()?.join(".codex/sessions");
+    fn walk(dir: &Path, needle: &str, depth: u8) -> Option<PathBuf> {
+        if depth == 0 {
+            return None;
+        }
+        let entries = fs::read_dir(dir).ok()?;
+        let mut best: Option<(SystemTime, PathBuf)> = None;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if let Some(found) = walk(&path, needle, depth - 1) {
+                    let mtime = fs::metadata(&found)
+                        .and_then(|m| m.modified())
+                        .unwrap_or(UNIX_EPOCH);
+                    if best.as_ref().is_none_or(|(t, _)| mtime > *t) {
+                        best = Some((mtime, found));
+                    }
+                }
+            } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                if name.ends_with(".jsonl") && name.contains(needle) {
+                    let mtime = fs::metadata(&path)
+                        .and_then(|m| m.modified())
+                        .unwrap_or(UNIX_EPOCH);
+                    if best.as_ref().is_none_or(|(t, _)| mtime > *t) {
+                        best = Some((mtime, path));
+                    }
+                }
+            }
+        }
+        best.map(|(_, p)| p)
+    }
+    walk(&root, session_id, 5)
+}
+
+/// OpenCode stores messages in a SQLite DB: `message` (role) + `part` (typed
+/// content). Prose parts have `data.type == "text"`; many are whitespace-only
+/// streamed fragments, so fetch a generous window, drop empties, keep the
+/// newest `count`, and return them oldest→newest.
+fn opencode_conv_entries(session_id: &str, count: usize) -> Vec<ConvEntry> {
+    use rusqlite::{params, Connection, OpenFlags};
+    let Some(home) = dirs::home_dir() else {
+        return Vec::new();
+    };
+    let db = home.join(".local/share/opencode/opencode.db");
+    if !db.exists() {
+        return Vec::new();
+    }
+    let Ok(conn) = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+        return Vec::new();
+    };
+    let sql = "SELECT json_extract(m.data,'$.role'), p.data \
+               FROM part p JOIN message m ON m.id = p.message_id \
+               WHERE p.session_id = ?1 AND json_extract(p.data,'$.type')='text' \
+               ORDER BY m.time_created DESC, p.time_created DESC LIMIT ?2";
+    let Ok(mut stmt) = conn.prepare(sql) else {
+        return Vec::new();
+    };
+    let fetch = (count * 8).max(64) as i64;
+    let Ok(rows) = stmt.query_map(params![session_id, fetch], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    }) else {
+        return Vec::new();
+    };
+    let mut newest_first: Vec<ConvEntry> = Vec::new();
+    for row in rows.flatten() {
+        let (role, data) = row;
+        let Ok(value) = serde_json::from_str::<Value>(&data) else {
+            continue;
+        };
+        let text = value.get("text").and_then(Value::as_str).unwrap_or("").trim();
+        if text.is_empty() {
+            continue;
+        }
+        newest_first.push(ConvEntry {
+            role: if role == "user" { "user".into() } else { "assistant".into() },
+            text: text.to_string(),
+        });
+        if newest_first.len() >= count {
+            break;
+        }
+    }
+    newest_first.reverse();
+    newest_first
 }
 
 #[tauri::command]
@@ -705,7 +1033,7 @@ pub fn msglog_prune() -> Result<Value, String> {
 }
 
 fn workflows_dir() -> Result<PathBuf, String> {
-    Ok(home_dir()?.join(".crew-deck/workflows"))
+    Ok(home_dir()?.join(".koolo-deck/workflows"))
 }
 
 fn defaults_dir() -> PathBuf {
@@ -2030,13 +2358,152 @@ fn remove_codex_crew_sections(content: &str) -> String {
     out.join("\n")
 }
 
+fn register_opencode_mcp(bridge_path: &Path) -> Result<(), String> {
+    // Only register if opencode is actually set up — don't create a config for a
+    // tool the user doesn't use (mirrors register_codex_mcp's dir guard).
+    let path = opencode_config_path()?;
+    if !path.parent().map(Path::exists).unwrap_or(false) {
+        return Ok(());
+    }
+    let mut servers = read_opencode_mcp();
+    servers.insert(
+        "crew".to_string(),
+        json!({
+            "type": "local",
+            "command": [path_string(bridge_path)],
+            "enabled": true,
+            "environment": { "PATH": CHILD_PATH, "CREW_DECK_WS_URL": "ws://127.0.0.1:18316" }
+        }),
+    );
+    write_opencode_mcp(&servers)
+}
+
+/// Register the crew MCP (mcp_proxy sidecar) into every CLI the user might run:
+/// claude, codex, opencode. Best-effort — a failure for one CLI doesn't block
+/// the others. Idempotent: overwrites the `crew` entry, so it also self-heals
+/// the mcp_proxy path if the app moved. Returns the per-CLI results.
+fn register_all_mcp(app: &tauri::AppHandle) -> Result<Value, String> {
+    let bridge = deploy_mcp_bridge(app)?;
+    let claude = register_claude_mcp(&bridge);
+    let codex = register_codex_mcp(&bridge);
+    let opencode = register_opencode_mcp(&bridge);
+    let role_configs = register_role_config_mcp(&bridge);
+    if let Err(e) = &role_configs {
+        log::warn!("[mcp] role-config register failed: {e}");
+    }
+    if let Err(e) = &claude {
+        log::warn!("[mcp] claude register failed: {e}");
+    }
+    if let Err(e) = &codex {
+        log::warn!("[mcp] codex register failed: {e}");
+    }
+    if let Err(e) = &opencode {
+        log::warn!("[mcp] opencode register failed: {e}");
+    }
+    Ok(json!({
+        "ok": claude.is_ok(),
+        "claude": claude.is_ok(),
+        "codex": codex.is_ok(),
+        "opencode": opencode.is_ok(),
+        "roleConfigs": role_configs.unwrap_or(0),
+        "error": claude.err(),
+    }))
+}
+
+/// Repoint the `crew` server inside `~/.claude/role-configs/*.json`.
+///
+/// A role whose startCommand carries `--mcp-config <file> --strict-mcp-config`
+/// gets exactly the servers in that file — the global config the app just wrote
+/// is ignored for it. Those files were authored against the Electron bridge this
+/// app replaced, so a role could keep talking to a retired .cjs for months while
+/// every other role used the sidecar: its tool calls time out (the hub never
+/// answers the old protocol), and because the hub handles a connection's
+/// requests inline, every later call from that role queues behind the stuck one.
+///
+/// Only entries that still name the old bridge are touched — node as the
+/// command, an `mcp-bridge.cjs` argument, or a path under Electron — so a
+/// deliberate custom command is left alone.
+fn register_role_config_mcp(bridge: &Path) -> Result<usize, String> {
+    let dir = home_dir()?.join(".claude").join("role-configs");
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Ok(0);
+    };
+    let proxy = path_string(bridge);
+    let mut fixed = 0usize;
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        if name.contains(".bak") {
+            continue;
+        }
+        let Some(mut cfg) = read_json_file(&path) else { continue };
+        let Some(crew) = cfg
+            .get_mut("mcpServers")
+            .and_then(|m| m.as_object_mut())
+            .and_then(|m| m.get_mut("crew"))
+            .and_then(|c| c.as_object_mut())
+        else {
+            continue;
+        };
+
+        let command = crew
+            .get("command")
+            .and_then(|c| c.as_str())
+            .unwrap_or("")
+            .to_string();
+        let legacy_arg = crew
+            .get("args")
+            .and_then(|a| a.as_array())
+            .map(|args| {
+                args.iter().any(|v| {
+                    v.as_str()
+                        .map(|s| s.contains("mcp-bridge.cjs"))
+                        .unwrap_or(false)
+                })
+            })
+            .unwrap_or(false);
+        let is_node = Path::new(&command).file_name().and_then(|n| n.to_str()) == Some("node");
+        let is_ours = command == proxy && !legacy_arg;
+        if is_ours || !(legacy_arg || is_node || command.contains("Electron")) {
+            continue;
+        }
+
+        crew.insert("type".to_string(), json!("stdio"));
+        crew.insert("command".to_string(), json!(proxy));
+        crew.insert("args".to_string(), json!([]));
+        let env = crew.entry("env".to_string()).or_insert_with(|| json!({}));
+        if let Some(env) = env.as_object_mut() {
+            env.entry("PATH".to_string()).or_insert_with(|| json!(CHILD_PATH));
+            env.insert(
+                "CREW_DECK_WS_URL".to_string(),
+                json!("ws://127.0.0.1:18316"),
+            );
+        }
+        let Ok(text) = serde_json::to_string_pretty(&cfg) else {
+            continue;
+        };
+        if fs::write(&path, format!("{text}\n")).is_ok() {
+            fixed += 1;
+            log::info!("[mcp] role-config {name}: crew → {proxy}");
+        }
+    }
+    Ok(fixed)
+}
+
+/// Called at startup so a fresh install wires up crew MCP without the user
+/// having to touch anything.
+pub fn register_all_mcp_on_startup(app: &tauri::AppHandle) {
+    if let Err(e) = register_all_mcp(app) {
+        log::warn!("[mcp] startup register failed: {e}");
+    }
+}
+
 #[tauri::command]
 pub fn diag_reregister_mcp(app: tauri::AppHandle) -> Result<Value, String> {
-    let bridge = match deploy_mcp_bridge(&app) {
-        Ok(path) => path,
-        Err(error) => return Ok(json!({ "ok": false, "error": error })),
-    };
-    Ok(json!({ "ok": true }))
+    register_all_mcp(&app)
 }
 
 #[tauri::command]
@@ -2065,12 +2532,20 @@ pub fn save_avatar(args: Value) -> Result<Value, String> {
     };
     let dir = dirs::home_dir()
         .ok_or_else(|| "no $HOME".to_string())?
-        .join(".crew-deck/avatars");
+        .join(".koolo-deck/avatars");
     fs::create_dir_all(&dir).map_err(|e| format!("mkdir: {e}"))?;
     let ext = if data_url.starts_with("data:image/png") { "png" }
         else if data_url.starts_with("data:image/gif") { "gif" }
         else if data_url.starts_with("data:image/webp") { "webp" }
         else { "jpg" };
+    // Remove any avatar the role previously had under a different extension —
+    // otherwise the reader (which probes png→gif→webp→jpg and takes the first
+    // hit) keeps serving the stale file and the update appears to fail.
+    for stale in ["png", "gif", "webp", "jpg"] {
+        if stale != ext {
+            let _ = fs::remove_file(dir.join(format!("{role}.{stale}")));
+        }
+    }
     let path = dir.join(format!("{role}.{ext}"));
     fs::write(&path, &bytes).map_err(|e| format!("write: {e}"))?;
     Ok(json!({ "ok": true, "path": path.to_string_lossy().to_string() }))

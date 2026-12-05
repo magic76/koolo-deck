@@ -217,6 +217,21 @@ export function teamForRole(role: string): TeamGroup | null {
   return teamGroups.find((t) => t.roles.includes(role)) || null;
 }
 
+// Teams carry no color of their own, so assign an accent by the team's
+// position in the list. Hashing the id into an 8-colour palette collided
+// badly (birthday problem) — with a handful of teams, most shared a hue.
+// Position-based keeps the first 8 teams visually distinct; it only
+// repeats after the palette is exhausted. The palette is picked to stay
+// legible on the dark grid background.
+const TEAM_PALETTE = [
+  '#4a9d7f', '#d98a4a', '#6a8cd9', '#c05a8f',
+  '#a97fd9', '#4aa9c0', '#c0b04a', '#8f9d4a',
+];
+export function teamColor(team: TeamGroup): string {
+  const idx = teamGroups.findIndex((t) => t.id === team.id);
+  return TEAM_PALETTE[(idx >= 0 ? idx : 0) % TEAM_PALETTE.length];
+}
+
 // Return the leader label for a tag-based sidebar group.
 export function leaderForTag(tag: string): string | undefined {
   if (!tag) return undefined;

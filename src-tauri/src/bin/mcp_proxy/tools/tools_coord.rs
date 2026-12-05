@@ -46,13 +46,13 @@ pub fn tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "recall",
-            description: "Read your role's long-term memory. Pass `query` for a topic-narrowed slice (top-k matching auto-memory files); omit to load everything (persona/identity always fully loaded). Use `query` to save tokens on memory-rich projects.",
+            description: "Read long-term memory. Omit `query` to load your persona (everything for your role). Pass `query` to look something up mid-task: it searches this project plus every other role's and project's memory, returns the best local match in full and the rest as one-line index entries (score, text, path) — open a path if it looks useful.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "keyword": { "type": "string", "description": "Case-insensitive line-substring filter applied AFTER file selection. Narrow within results." },
-                    "query": { "type": "string", "description": "Topic to find (e.g. \"force push policy\", \"Telegram notifications\"). Returns the top-k auto-memory files whose curated description matches; cross-project shared + role-private files always included. Empty string or omitted → no narrowing." },
-                    "topK": { "type": "number", "description": "Max auto-memory files returned when `query` is set. Default 5. Range 1–20." }
+                    "query": { "type": "string", "description": "Topic to find (e.g. \"force push policy\", \"handoff protocol\"). Searches this project and all other roles/projects. Only the strongest local hit comes back in full; other hits are index lines. Persona files are not repeated. Empty string or omitted → load the full persona." },
+                    "topK": { "type": "number", "description": "Max hits per source (this project, other roles/projects) when `query` is set. Default 5. Range 1–20." }
                 }
             }),
         },
@@ -93,9 +93,21 @@ pub fn tools() -> Vec<ToolDef> {
                     "status": { "type": "string", "enum": ["done", "failed"], "description": "Default \"done\"." },
                     "error": { "type": "string", "description": "Error message when status=\"failed\"." },
                     "artifacts": { "type": "array", "items": { "type": "string" }, "description": "Files / urls produced." },
-                    "attempt": { "type": "number", "description": "Attempt number for idempotency. Usually omit." }
+                    "attempt": { "type": "number", "description": "Attempt number for idempotency. Usually omit." },
+                    "card": { "type": "string", "description": "One-page report for the user, kept on your role's card in the sidebar (📄). Write it when the work changed something the user should understand or act on; skip it for trivial tasks. Markdown draft: optional `---` frontmatter (title:, template: doc); `## Heading` starts a panel; tables may use ok / no / warn cells for ✓ ✗ ! badges. Diagram fences, laid out for you, one item per line: ```flow TB — `A -> B: label`, `{Decision?}`, `[(DB)]`, `*X` highlights; ```kv — `key: value`; ```callout ok|warn|err Title — body text; ```sequence — `A -> B: message` (`-->` for a reply); ```tree — indent two spaces per level; ```timeline — `when | title | note`, separated by pipes, not colons. A fence that breaks its syntax shows as raw text. Cover: what changed, why, risk, and what the user must do. Write in the user's language." }
                 },
                 "required": ["role", "summary"]
+            }),
+        },
+        ToolDef {
+            name: "introspect_deck",
+            description: "Read Koolo Deck's own live state, for debugging the app itself. `hub`: every terminal's role / session / dispatch status / context % / start + launch command, plus `input` — what was written into its PTY, oldest first, each with `src` (the source file:line that wrote it; `ws_hub.rs:N` = sent by the renderer, `native_term.rs:N` = the native view) and an escaped preview (⏎ = Enter, ␛ = Esc; keystrokes are `redacted`, length only). `renderer`: layout mode, grid slots, active pane, whether native views are parked, and per pane hasLaunchedCli / inGrid / display / ws state.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "role": { "type": "string", "description": "Only this role's terminal in `hub`. Renderer state is always whole." },
+                    "inputLimit": { "type": "number", "description": "Newest input entries kept per terminal. Default 40, max held 200." }
+                }
             }),
         },
     ]

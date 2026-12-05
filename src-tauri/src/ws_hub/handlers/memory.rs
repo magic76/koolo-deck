@@ -13,12 +13,12 @@
 
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::ws_hub::memory_search::search_auto_memory;
+use crate::ws_hub::memory_search::{search_auto_memory, search_cross, ScoredEntry};
 use crate::ws_hub::session::SessionStore;
 
 fn home() -> PathBuf {
@@ -81,7 +81,7 @@ fn days_to_date_key(days: i64) -> String {
 }
 
 fn record_hit(path: &PathBuf, role: &str) {
-    let hits_path = home().join(".crew-deck/memory-hits.json");
+    let hits_path = home().join(".koolo-deck/memory-hits.json");
     let mut root = fs::read_to_string(&hits_path)
         .ok()
         .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
@@ -140,6 +140,15 @@ pub async fn handle(
 
     let caller_role = resolve_caller_role(caller_session, store).await?;
     if caller_role.is_empty() {
+        // A blank terminal (no role) still sees the crew tools, and the
+        // tool description tells every agent to load its persona first.
+        // There is nothing to load, which is not a failure.
+        if type_ == "recall" {
+            return Ok(json!({
+                "role": Value::Null,
+                "content": "This terminal has no crew role, so there is no persona to load. Carry on as plain Claude Code. To get role memory, spawn a role from the sidebar instead of a blank terminal.",
+            }));
+        }
         return Err("caller has no role assigned — set a role first".into());
     }
 
@@ -236,6 +245,72 @@ async fn handle_remember(
     )
 }
 
+/// How much of one memory file a persona may carry, and how much in total.
+///
+/// One runaway file must not be able to blow up every session: this project's
+/// own notes grew to 185KB, and `load_my_persona` (recall with no query) takes
+/// the whole memory directory. Truncation names the file so the agent can ask
+/// for it by name instead of silently losing it.
+const MAX_SECTION_BYTES: usize = 32 * 1024;
+const MAX_TOTAL_BYTES: usize = 64 * 1024;
+
+/// Query hits in the caller's own project, measured 2026-10-15 on its ~84
+/// entries: the right answer scored 8.5–24 for 5 of 5 real questions, while
+/// unrelated files scored 2–7.5. Below the first a hit is dropped, between the
+/// two it is an index line, above the second the top hit is returned whole.
+const LOCAL_MIN_SCORE: f64 = 5.0;
+const LOCAL_BODY_MIN_SCORE: f64 = 8.0;
+
+/// A query's one full body. Every file in this project's memory fits except
+/// the one 365KB project log, which would otherwise take a 32KB slice of
+/// every query that touches it.
+const QUERY_BODY_MAX_BYTES: usize = 12 * 1024;
+
+fn clip_for_query(body: String, query: &str, path: &Path) -> String {
+    if query.is_empty() || body.len() <= QUERY_BODY_MAX_BYTES {
+        return body;
+    }
+    let mut cut = QUERY_BODY_MAX_BYTES;
+    while cut > 0 && !body.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    let mut out = body[..cut].to_string();
+    out.push_str(&format!(
+        "\n\n[cut at {}KB of {}KB for a query — open {} for the rest]",
+        QUERY_BODY_MAX_BYTES / 1024,
+        body.len() / 1024,
+        path.display()
+    ));
+    out
+}
+
+fn push_section(
+    sections: &mut Vec<String>,
+    used: &mut usize,
+    omitted: &mut Vec<String>,
+    header: String,
+    body: String,
+) {
+    if *used >= MAX_TOTAL_BYTES {
+        omitted.push(header);
+        return;
+    }
+    let mut body = body;
+    if body.len() > MAX_SECTION_BYTES {
+        let mut cut = MAX_SECTION_BYTES;
+        while cut > 0 && !body.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        body.truncate(cut);
+        body.push_str(&format!(
+            "\n\n[truncated at {}KB — read the rest with `crew recall --keyword=<term>`, or open the file]",
+            MAX_SECTION_BYTES / 1024
+        ));
+    }
+    *used += body.len();
+    sections.push(format!("{header}\n{body}"));
+}
+
 async fn handle_recall(
     params: &Value,
     caller_role: &str,
@@ -260,32 +335,46 @@ async fn handle_recall(
         .unwrap_or(5)
         .clamp(1, 20) as usize;
     let (private_cwd, shared_cwd) = resolve_cwds(caller_session, store).await;
+    // A query is a lookup mid-task. The handover, AGENTS.md and role/crew
+    // files were already loaded with the persona at boot; repeating them on
+    // every query cost ~40KB each time. Their lines are searched instead.
+    let boot = query.is_empty();
 
     let mut sections: Vec<String> = Vec::new();
+    let mut used = 0usize;
+    let mut omitted: Vec<String> = Vec::new();
 
     // Handover note
     let handover_path = home()
-        .join(".crew-deck/handover")
+        .join(".koolo-deck/handover")
         .join(format!("{caller_role}.md"));
     let handover = read_or_empty(&handover_path);
-    if !handover.is_empty() {
+    if boot && !handover.is_empty() {
         record_hit(&handover_path, caller_role);
-        sections.push(format!(
-            "=== HANDOVER from previous session (read then delete {} when absorbed) ===\n{}",
-            handover_path.display(),
-            filter_keyword(&handover, &keyword)
-        ));
+        push_section(
+            &mut sections,
+            &mut used,
+            &mut omitted,
+            format!(
+                "=== HANDOVER from previous session (read then delete {} when absorbed) ===",
+                handover_path.display()
+            ),
+            filter_keyword(&handover, &keyword),
+        );
     }
 
     // AGENTS.md (shared)
     let shared_path = PathBuf::from(&shared_cwd).join("AGENTS.md");
     let shared = read_or_empty(&shared_path);
-    if !shared.is_empty() {
+    if boot && !shared.is_empty() {
         record_hit(&shared_path, caller_role);
-        sections.push(format!(
-            "=== AGENTS.md (shared) ===\n{}",
-            filter_keyword(&shared, &keyword)
-        ));
+        push_section(
+            &mut sections,
+            &mut used,
+            &mut omitted,
+            "=== AGENTS.md (shared) ===".to_string(),
+            filter_keyword(&shared, &keyword),
+        );
     }
 
     // Private role memory
@@ -293,17 +382,20 @@ async fn handle_recall(
         .join(".claude/memory")
         .join(format!("{caller_role}.md"));
     let priv_mem = read_or_empty(&priv_path);
-    if !priv_mem.is_empty() {
+    if boot && !priv_mem.is_empty() {
         record_hit(&priv_path, caller_role);
-        sections.push(format!(
-            "=== .claude/memory/{caller_role}.md (private) ===\n{}",
-            filter_keyword(&priv_mem, &keyword)
-        ));
+        push_section(
+            &mut sections,
+            &mut used,
+            &mut omitted,
+            format!("=== .claude/memory/{caller_role}.md (private) ==="),
+            filter_keyword(&priv_mem, &keyword),
+        );
     }
 
     // Crew shared
     let crew_shared_dir = home().join(".claude/crew/shared");
-    if crew_shared_dir.is_dir() {
+    if boot && crew_shared_dir.is_dir() {
         if let Ok(entries) = fs::read_dir(&crew_shared_dir) {
             let mut names: Vec<_> = entries
                 .filter_map(|e| e.ok())
@@ -316,10 +408,13 @@ async fn handle_recall(
                 let body = read_or_empty(&fp);
                 if !body.is_empty() {
                     record_hit(&fp, caller_role);
-                    sections.push(format!(
-                        "=== ~/.claude/crew/shared/{name} (crew cross-project shared) ===\n{}",
-                        filter_keyword(&body, &keyword)
-                    ));
+                    push_section(
+                        &mut sections,
+                        &mut used,
+                        &mut omitted,
+                        format!("=== ~/.claude/crew/shared/{name} (crew cross-project shared) ==="),
+                        filter_keyword(&body, &keyword),
+                    );
                 }
             }
         }
@@ -330,18 +425,39 @@ async fn handle_recall(
         .join(".claude/crew/roles")
         .join(format!("{caller_role}.md"));
     let crew_role = read_or_empty(&crew_role_path);
-    if !crew_role.is_empty() {
+    if boot && !crew_role.is_empty() {
         record_hit(&crew_role_path, caller_role);
-        sections.push(format!(
-            "=== ~/.claude/crew/roles/{caller_role}.md (crew cross-project role) ===\n{}",
-            filter_keyword(&crew_role, &keyword)
-        ));
+        push_section(
+            &mut sections,
+            &mut used,
+            &mut omitted,
+            format!("=== ~/.claude/crew/roles/{caller_role}.md (crew cross-project role) ==="),
+            filter_keyword(&crew_role, &keyword),
+        );
     }
 
     // Auto-memory dir (Claude Code's own memory)
     let slug = auto_mem_slug(&private_cwd.display().to_string());
     let auto_mem_dir = home().join(".claude/projects").join(&slug).join("memory");
     let mut search_meta = Value::Null;
+
+    // Other roles and projects: index lines only, so a wider search does not
+    // mean a bigger context. Pushed before this project's file bodies so the
+    // budget cannot squeeze it out.
+    let mut cross_matched = 0usize;
+    if !query.is_empty() {
+        let hits = search_cross(&cross_auto_mem_dirs(&auto_mem_dir), &cross_line_files(), &query, top_k);
+        cross_matched = hits.len();
+        if !hits.is_empty() {
+            push_section(
+                &mut sections,
+                &mut used,
+                &mut omitted,
+                "=== Other roles & projects (index only — open the path if it looks useful) ===".to_string(),
+                hits.iter().map(format_cross_hit).collect::<Vec<_>>().join("\n"),
+            );
+        }
+    }
     if auto_mem_dir.is_dir() {
         let chosen_names = if query.is_empty() {
             let mut names = fs::read_dir(&auto_mem_dir)
@@ -355,15 +471,33 @@ async fn handle_recall(
             search_meta = json!({ "query": "", "topK": top_k, "matchedCount": names.len(), "matchedFiles": [], "fallback": "no-query" });
             names
         } else {
-            let hits = search_auto_memory(&auto_mem_dir, &query, top_k);
-            let mut names = hits
+            // Only a strong top hit earns its body; the other hits come back
+            // as index lines like the cross-project ones, and weak ones not
+            // at all. A body is up to 32KB, so returning every hit whole was
+            // where a query's context went.
+            let hits: Vec<ScoredEntry> = search_auto_memory(&auto_mem_dir, &query, top_k)
+                .into_iter()
+                .filter(|hit| hit.score >= LOCAL_MIN_SCORE)
+                .collect();
+            let full = hits
+                .first()
+                .filter(|hit| hit.score >= LOCAL_BODY_MIN_SCORE)
+                .map(|hit| hit.entry.file.clone());
+            let rest: Vec<String> = hits
                 .iter()
-                .map(|hit| hit.entry.file.clone())
-                .collect::<Vec<_>>();
-            let own = format!("{caller_role}.md");
-            if auto_mem_dir.join(&own).exists() && !names.iter().any(|name| name == &own) {
-                names.push(own);
+                .filter(|hit| Some(&hit.entry.file) != full.as_ref())
+                .map(format_cross_hit)
+                .collect();
+            if !rest.is_empty() {
+                push_section(
+                    &mut sections,
+                    &mut used,
+                    &mut omitted,
+                    format!("=== More in {slug} (index only — open the path if it looks useful) ==="),
+                    rest.join("\n"),
+                );
             }
+            let names: Vec<String> = full.into_iter().collect();
             search_meta = json!({
                 "query": query,
                 "topK": top_k,
@@ -386,14 +520,33 @@ async fn handle_recall(
             } else {
                 format!("auto-memory {name} (project-shared in {slug})")
             };
-            sections.push(format!(
-                "=== {label} ===\n{}",
-                filter_keyword(&body, &keyword)
-            ));
+            push_section(
+                &mut sections,
+                &mut used,
+                &mut omitted,
+                format!("=== {label} ==="),
+                clip_for_query(filter_keyword(&body, &keyword), &query, &fp),
+            );
         }
     }
 
-    let body = if sections.is_empty() {
+    if !query.is_empty() {
+        search_meta["crossMatched"] = json!(cross_matched);
+    }
+
+    // Say what did not fit rather than dropping it silently.
+    if !omitted.is_empty() {
+        sections.push(format!(
+            "=== OMITTED: {} section(s) did not fit the {}KB recall budget — fetch them by name (crew recall --query=… / --keyword=…) ===\n{}",
+            omitted.len(),
+            MAX_TOTAL_BYTES / 1024,
+            omitted.join("\n")
+        ));
+    }
+
+    let body = if sections.is_empty() && !query.is_empty() {
+        "(nothing matched this query — try other words, or recall() with no query for the full persona.)".into()
+    } else if sections.is_empty() {
         "(no memory yet for this role.\n\nFirst-run tip: document your OWN expertise so peers can discover it via get_peers(). Example:\n  remember({ content: \"Specialty: <what I'm good at, key facts, current focus>\", category: \"fact\" })\nThen save decisions / gotchas / patterns as you work.)".into()
     } else {
         sections.join("\n\n")
@@ -405,8 +558,82 @@ async fn handle_recall(
         "keyword": if keyword.is_empty() { Value::Null } else { json!(keyword) },
         "query": if query.is_empty() { Value::Null } else { json!(query) },
         "content": body,
+        "truncated": !omitted.is_empty(),
         "search": search_meta,
     }))
+}
+
+/// Every project's auto-memory except the caller's own, which is searched in
+/// full above.
+fn cross_auto_mem_dirs(own: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(home().join(".claude/projects")) else {
+        return vec![];
+    };
+    let mut dirs: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok())
+        .map(|e| e.path().join("memory"))
+        .filter(|d| d.is_dir() && d != own)
+        .collect();
+    dirs.sort();
+    dirs
+}
+
+/// Every role's remember() file: `.claude/memory/` under each configured
+/// role cwd (the caller's own included, now that a query no longer dumps it),
+/// plus the crew-wide role and shared dirs.
+fn cross_line_files() -> Vec<PathBuf> {
+    let mut dirs = vec![home().join(".claude/crew/roles"), home().join(".claude/crew/shared")];
+    let raw = fs::read_to_string(home().join(".koolo-deck/state.json")).unwrap_or_default();
+    if let Ok(state) = serde_json::from_str::<Value>(&raw) {
+        for role in state.get("agentRoles").and_then(Value::as_array).into_iter().flatten() {
+            let cwd = role.get("cwd").and_then(Value::as_str).unwrap_or("").trim();
+            let cwd = if cwd.is_empty() { home() } else { expand_tilde(cwd) };
+            dirs.push(cwd.join(".claude/memory"));
+        }
+    }
+    let mut files: Vec<PathBuf> = dirs
+        .iter()
+        .filter_map(|d| fs::read_dir(d).ok())
+        .flatten()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "md"))
+        .collect();
+    files.sort();
+    files.dedup();
+    files
+}
+
+/// `- [score] text → path[:line] (updated date)` — enough to judge whether
+/// to open it. Line entries carry their own date in the text.
+fn format_cross_hit(hit: &ScoredEntry) -> String {
+    let e = &hit.entry;
+    let text = match (e.title.is_empty(), e.description.is_empty()) {
+        (true, _) => e.description.clone(),
+        (false, true) => e.title.clone(),
+        (false, false) => format!("{} — {}", e.title, e.description),
+    };
+    let mut clipped: String = text.chars().take(200).collect();
+    if clipped.len() < text.len() {
+        clipped.push('…');
+    }
+    let mut path = e.full_path.display().to_string();
+    if let Some(h) = home().to_str() {
+        path = path.replacen(h, "~", 1);
+    }
+    let at = match e.file.rsplit_once("#L") {
+        Some((_, line)) => format!("{path}:{line}"),
+        None => {
+            let updated = fs::metadata(&e.full_path)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| format!(" (updated {})", days_to_date_key((d.as_secs() / 86400) as i64)))
+                .unwrap_or_default();
+            format!("{path}{updated}")
+        }
+    };
+    format!("- [{:.1}] {clipped} → {at}", hit.score)
 }
 
 async fn resolve_cwds(caller_session: &str, store: &SessionStore) -> (PathBuf, PathBuf) {
@@ -466,7 +693,7 @@ struct TopHitEntry {
 }
 
 fn load_hits() -> std::collections::HashMap<String, HitInfo> {
-    let path = home().join(".crew-deck/memory-hits.json");
+    let path = home().join(".koolo-deck/memory-hits.json");
     let raw = match fs::read_to_string(path) {
         Ok(s) => s,
         Err(_) => return std::collections::HashMap::new(),
@@ -696,4 +923,20 @@ async fn handle_memory_audit() -> Result<Value, String> {
         "duplicates": duplicates,
         "topHit": top_hit,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn query_bodies_are_cut_on_a_char_boundary_and_name_the_file() {
+        let path = Path::new("/m/big.md");
+        let body = "記".repeat(QUERY_BODY_MAX_BYTES); // 3 bytes each, far over the cap
+        let cut = clip_for_query(body.clone(), "q", path);
+        assert!(cut.starts_with(&"記".repeat(QUERY_BODY_MAX_BYTES / 3)));
+        assert!(cut.contains("open /m/big.md for the rest"));
+        // No query (persona load) keeps the body whole.
+        assert_eq!(clip_for_query(body.clone(), "", path), body);
+    }
 }

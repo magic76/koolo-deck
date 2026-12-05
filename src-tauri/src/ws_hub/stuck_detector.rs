@@ -98,8 +98,7 @@ pub async fn check_stuck(store: &SessionStore) {
 
         let dispatch_min = dispatch_age / 60000;
         let quiet_min = pty_quiet / 60000;
-        // Keep the stuck alert in the server log for debugging without
-        // sending a separate user notification.
+        // Server-side log records the alert for debugging.
         log::warn!(
             "[stuck-detector] alert: {} dispatched {}min ago, PTY quiet {}min",
             entry.worker_role,

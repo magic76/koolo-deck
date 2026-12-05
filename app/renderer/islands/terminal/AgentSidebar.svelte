@@ -94,9 +94,15 @@
     // Bug preserved from vanilla: ephemeral workers DO carry a synthetic
     // role, so key off inst.ephemeral directly. Previously we filtered
     // by !role and adhoc workers vanished from the sidebar.
-    const ephemeral = visible.filter((t) => t.ephemeral).sort(sortByOrder);
+    //
+    // Exception: an ephemeral terminal whose role was dragged into a team
+    // should render under that team, not the Ephemeral bucket — otherwise
+    // the drop updates team.roles but the card never visibly moves. Team
+    // membership wins over the ephemeral bucketing.
+    const inTeam = (t: TerminalInstance) => !!t.role && !!teamForRole(t.role);
+    const ephemeral = visible.filter((t) => t.ephemeral && !inTeam(t)).sort(sortByOrder);
     const shells = visible.filter((t) => !t.ephemeral && !t.role).sort(sortByOrder);
-    const roleTerms = visible.filter((t) => t.role && !t.ephemeral).sort(sortByOrder);
+    const roleTerms = visible.filter((t) => t.role && (!t.ephemeral || inTeam(t))).sort(sortByOrder);
 
     const tagBuckets = new Map<string, TerminalInstance[]>();
     const teamBuckets = new Map<string, TerminalInstance[]>();
@@ -143,11 +149,13 @@
       }
       seenTeamIds.add(team.id);
       const k = `team:${team.id}`;
-      const items = teamBuckets.get(k);
-      if (items && items.length) {
-        const label = team.leader ? `${team.name} 👑 ${team.leader}` : team.name;
-        teamList.push({ key: k, label, items, projectName: teamProject(team)?.name });
-      }
+      // Preserve every team — even ones with zero roles — so a newly
+      // created empty team shows up in the sidebar immediately with an
+      // actionable empty-state hint. `items ?? []` keeps the type as a
+      // concrete array (never undefined) for the template's each-block.
+      const items = teamBuckets.get(k) ?? [];
+      const label = team.leader ? `${team.name} 👑 ${team.leader}` : team.name;
+      teamList.push({ key: k, label, items, projectName: teamProject(team)?.name });
     }
 
     // Tag buckets, sorted so 'helper' → -1 (always pinned top, even
@@ -173,8 +181,14 @@
   });
 
   // Headers are rendered when there's >1 bucket OR when role terms
-  // coexist with ephemeral/shells. Single-bucket setups stay flat.
-  const showHeaders = $derived(view.hasGroups || view.totalBuckets > 1);
+  // coexist with ephemeral/shells. Empty teams need a header even when
+  // they're the only team so the name and edit actions remain available.
+  const showHeaders = $derived(
+    view.hasGroups ||
+    view.totalBuckets > 1 ||
+    view.teamList.length > 1 ||
+    view.teamList.some((team) => team.items.length === 0),
+  );
 
   function isCollapsed(key: string): boolean {
     return !!$collapsedGroups[key];
@@ -218,7 +232,12 @@
     e.preventDefault();
     dragOverTeamId = null;
     const raw = e.dataTransfer?.getData('text/plain') ?? '';
-    const roleMatch = raw.match(/^crew:\d+:(.*)$/);
+    // Reassigning a role to a team needs only the role NAME — the terminal
+    // id is irrelevant here. Accept any id segment (numeric, empty, or a
+    // still-initializing "undefined"/NaN for a freshly created role) so the
+    // drop never silently falls through to the team-reorder branch. A team
+    // drag carries a bare id with no "crew:" prefix, so it won't match.
+    const roleMatch = raw.match(/^crew:[^:]*:(.+)$/);
     const roleName = roleMatch ? roleMatch[1] : '';
     if (roleName) {
       const next = teamGroups.map((t) => ({
@@ -227,7 +246,8 @@
         leader: t.leader === roleName && t.id !== targetTeamId ? undefined : t.leader,
       }));
       const target = next.find((t) => t.id === targetTeamId);
-      if (target && !target.roles.includes(roleName)) target.roles.push(roleName);
+      if (!target) { dragTeamId = null; return; }
+      if (!target.roles.includes(roleName)) target.roles.push(roleName);
       await saveTeams(next);
       dragTeamId = null;
       return;
@@ -260,7 +280,7 @@
     editingTeamId = teamId;
     editName = team.name;
     editIsolated = team.isolated === true;
-    editProjectId = team.activeProjectId || team.projects?.[0]?.id || '';
+    editProjectId = team.activeProjectId || '';
   }
   function closeTeamEditor() { editingTeamId = null; }
   async function saveTeamEdit() {
@@ -383,7 +403,15 @@
     ondrop={tid ? (e) => onTeamDrop(e, tid) : undefined}
   >
     {#if showHeaders}{@render groupHeader(group.key, group.label, group.items.length, group.projectName)}{/if}
-    {#if !isCollapsed(group.key)}{@render agentList(group.items)}{/if}
+    {#if !isCollapsed(group.key)}
+      {#if group.items.length === 0}
+        <div class="team-empty" role="note" title={$strings.tooltip.teamEmptyHint}>
+          {$strings.tooltip.teamEmptyHint}
+        </div>
+      {:else}
+        {@render agentList(group.items)}
+      {/if}
+    {/if}
   </div>
 {/each}
 
@@ -415,4 +443,3 @@
      position:fixed). Singletons — only one instance ever opens at a
      time, coordinated by menuState. -->
 <CardMenu />
-

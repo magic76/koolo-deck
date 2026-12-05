@@ -1,6 +1,6 @@
 // Annotation + trace handlers. 1:1 port of pty-server/annotation-handlers.ts.
 // Companion extension sends annotation/trace via WS; ws_hub writes
-// screenshots + page content to ~/.crew-deck/annotations/, injects a
+// screenshots + page content to ~/.koolo-deck/annotations/, injects a
 // short prompt into the target role's PTY, and acks back to the caller.
 
 use std::collections::HashSet;
@@ -24,7 +24,7 @@ static FIRST_ANNOTATION_SEEN: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 fn annotation_dir() -> std::path::PathBuf {
     dirs::home_dir()
         .unwrap_or_default()
-        .join(".crew-deck/annotations")
+        .join(".koolo-deck/annotations")
 }
 
 fn ensure_annotation_dir() {

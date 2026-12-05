@@ -39,10 +39,10 @@ function isAutoLaunchCommand(cmd: string): boolean {
 }
 
 // Widens the auto-mode door: if the command looks like a claude launcher
-// (claude, a custom wrapper → claude, etc.) and doesn't
+// (claude, custom wrapper → claude, etc.) and doesn't
 // already carry MCP flags, we treat it as "picker-adoptable" on next save
-// so users don't have to hand-craft --mcp-config just because they run
-// a wrapped `claude` command. A completely custom command
+// so users don't have to hand-craft --mcp-config just because they wrap
+// `claude`. A completely custom command
 // (no `claude` anywhere) still stays manual — we only take over things
 // that plausibly feed Claude CLI.
 function looksLikeClaudeLauncher(cmd: string): boolean {
@@ -135,8 +135,7 @@ export function createMcpPickerSection(args: CreateArgs): HTMLElement {
   // Quick actions row — check all / check only crew. Keep minimal: hard-
   // coded role templates (Frontend / Backend / Manager) were dropped
   // because the MCP names used by different users vary too much to bake
-  // in, leaving those buttons a no-op for anyone not on the original
-  // Binance setup.
+  // in.
   const actions = document.createElement('div');
   actions.className = 'roles-mcp-templates';
   actions.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px 0';
@@ -314,7 +313,8 @@ export function createMcpPickerSection(args: CreateArgs): HTMLElement {
     // Maybe update Launch Command. Three entry points to auto mode:
     //   1. already auto-managed (both flags present + canonical path)
     //   2. empty command → use the default claude --continue template
-    //   3. claude-launcher-shaped command missing the flags — append the
+    //   3. claude-launcher-shaped command missing the flags (e.g.
+    //      `claude --model ... --resume reviewer`) — append the
     //      flags while preserving whatever else the user wrote
     const current = getLaunchCommand();
     if (isAutoLaunchCommand(current) || !current.trim() || looksLikeClaudeLauncher(current)) {

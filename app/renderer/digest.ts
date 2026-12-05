@@ -6,7 +6,7 @@
 //   2. Per-role table:  sent/received/tokens/USD/first→last
 //   3. Flow list:       top from→to pairs by count
 //   4. Urgent list:     🚨 msgs, chronological
-//   5. Keywords:        PR#s + JIRA keys w/ mention counts
+//   5. Keywords:        PR#s w/ mention counts
 //   6. Memories:        today-appended lines from ~/.claude/crew/* + local
 
 interface PerRole {
@@ -37,7 +37,7 @@ interface DigestPayload {
   perRole: PerRole[];
   flow: Flow[];
   urgent: Urgent[];
-  keywords: { prs: KeywordHit[]; jiras: KeywordHit[] };
+  keywords: { prs: KeywordHit[] };
   memories: Memory[];
 }
 
@@ -156,13 +156,12 @@ function renderBody(d: DigestPayload): string {
   }
 
   // 5. Keywords -----------------------------------------------------------
-  if (d.keywords.prs.length || d.keywords.jiras.length) {
+  if (d.keywords.prs.length) {
     const chip = (k: KeywordHit) => `<span class="digest-chip">${esc(k.key)} <span class="digest-chip-count">×${k.count}</span></span>`;
     parts.push(`
       <div class="digest-section">
         <h4>Mentioned</h4>
-        ${d.keywords.prs.length ? `<div class="digest-chip-row"><span class="digest-chip-label">PRs:</span>${d.keywords.prs.map(chip).join('')}</div>` : ''}
-        ${d.keywords.jiras.length ? `<div class="digest-chip-row"><span class="digest-chip-label">JIRA:</span>${d.keywords.jiras.map(chip).join('')}</div>` : ''}
+        <div class="digest-chip-row"><span class="digest-chip-label">PRs:</span>${d.keywords.prs.map(chip).join('')}</div>
       </div>
     `);
   }

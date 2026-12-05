@@ -7,18 +7,7 @@ import { getTemplates, getTemplate, applyTemplate } from './role-templates.js';
 import { createMcpPickerSection } from './roles-mcp-picker.js';
 import { teamGroups, teamForRole, saveTeams, tagLeaders, saveTagLeaders, type TeamGroup } from './teams.js';
 import { terminals } from './terminal.js';
-
-// Native confirm dialog — Tauri WKWebView blocks window.confirm() (returns
-// false without showing a dialog), so delete / template re-apply silently
-// failed. This routes through the Rust `confirm_dialog` command (rfd native
-// macOS dialog). Async; callers must await.
-async function confirmDialog(message: string): Promise<boolean> {
-  try {
-    const tauri = (window as unknown as { __TAURI__?: { core?: { invoke: (c: string, a?: unknown) => Promise<unknown> } } }).__TAURI__;
-    const r = await tauri?.core?.invoke('confirm_dialog', { args: { message } });
-    return r === true;
-  } catch { return false; }
-}
+import { nativeConfirm } from './lib/confirm.js';
 
 // ---------- Templates ----------
 
@@ -73,8 +62,8 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
     config: {
       role: 'manager', avatar: '👔', tag: 'manager', cwd: '',
       systemContext:
-        'You are an orchestration manager. Break down goals into tasks and coordinate agents.\n\n**Protocol (condition → action):**\n- boot → recall() then get_peers()\n- dispatch → send_message({to:"<role>"}) ; group → to:"tag:worker" ; broadcast → to:"*"\n- need blocking reply → send_message_and_wait({to, content, timeoutSeconds:600})\n- inbound [from X|id:N] → send_message({to:X, replyTo:N})\n- milestone / architectural choice → remember({category:"decision", scope:"shared"})\n- urgent → priority:"urgent" ; fallback → read_terminal_output(role)',
-      model: 'opus', claudeFlags: '', startCommand: 'claude --model opus', sprite: 'bob',
+        'You are an orchestration manager. Break down goals into tasks and coordinate agents.\n\n**Protocol (condition → action):**\n- boot → recall() then get_peers()\n- dispatch → send_message({to:"<role>"}) ; group → to:"tag:worker" ; several roles → one call each, no broadcast\n- need blocking reply → send_message_and_wait({to, content, timeoutSeconds:600})\n- inbound [from X|id:N] → send_message({to:X, replyTo:N})\n- milestone / architectural choice → remember({category:"decision", scope:"shared"})\n- urgent → priority:"urgent" ; fallback → read_terminal_output(role)',
+      model: 'anthropic/claude-opus-4.6', claudeFlags: '', startCommand: 'claude', sprite: 'bob',
     },
   },
   {
@@ -84,7 +73,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'frontend', avatar: '🎨', tag: 'worker', cwd: '',
       systemContext:
         'You are a frontend developer. Focus on React/TypeScript components, styling (CSS / Tailwind), accessibility, and user experience. Always write tests for new components.\n\n**Protocol (condition → action):**\n- boot → recall()\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"done: <summary>"})\n- fixed tricky bug / new pattern → remember({category:"gotcha"|"pattern"})\n- need info → get_peers() + send_message\n- urgent → priority:"urgent"',
-      model: 'sonnet', claudeFlags: '', startCommand: 'claude --model sonnet', sprite: 'chibi-mermaid-princess',
+      model: 'anthropic/claude-sonnet-4-5', claudeFlags: '', startCommand: 'claude', sprite: 'chibi-mermaid-princess',
     },
   },
   {
@@ -94,7 +83,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'backend', avatar: '🔧', tag: 'worker', cwd: '',
       systemContext:
         'You are a backend developer. Focus on APIs, database schemas, server-side business logic, and integration tests. Prefer strong typing and explicit error handling.\n\n**Protocol (condition → action):**\n- boot → recall()\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"done: <summary>"})\n- API contract / schema / gotcha → remember({category:"decision"|"gotcha", scope:"shared"})\n- need info → get_peers() + send_message\n- urgent → priority:"urgent"',
-      model: 'sonnet', claudeFlags: '', startCommand: 'claude --model sonnet', sprite: 'chibi-wuxia-heroine',
+      model: 'anthropic/claude-sonnet-4-5', claudeFlags: '', startCommand: 'claude', sprite: 'chibi-wuxia-heroine',
     },
   },
   {
@@ -104,7 +93,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'reviewer', avatar: '🔍', tag: 'reviewer', cwd: '',
       systemContext:
         'You are a code reviewer. Analyze diffs for correctness, security, performance, maintainability, and adherence to project conventions. Report findings as prioritized bullet points.\n\n**Protocol (condition → action):**\n- boot → recall()\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"review done: <verdict + findings>"})\n- recurring issue pattern → remember({category:"gotcha"})\n- critical finding → send_message({to:"<dev-role>", priority:"urgent"})',
-      model: 'haiku', claudeFlags: '', startCommand: 'claude --model haiku', sprite: 'chibi-elf-archer',
+      model: 'anthropic/claude-haiku-4-5-20251001', claudeFlags: '', startCommand: 'claude', sprite: 'chibi-elf-archer',
     },
   },
   {
@@ -114,7 +103,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'tester', avatar: '🧪', tag: 'worker', cwd: '',
       systemContext:
         'You are a QA engineer. Write unit and integration tests, identify edge cases and failure modes, and verify fixes by running tests. Prefer table-driven tests when applicable.\n\n**Protocol (condition → action):**\n- boot → recall()\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"done: <pass/fail + details>"})\n- flaky test / bug pattern → remember({category:"gotcha"})\n- test failed → send_message({to:"<dev-role>", priority:"urgent"})',
-      model: 'haiku', claudeFlags: '', startCommand: 'claude --model haiku', sprite: 'chibi-scifi-warrior',
+      model: 'anthropic/claude-haiku-4-5-20251001', claudeFlags: '', startCommand: 'claude', sprite: 'chibi-scifi-warrior',
     },
   },
   {
@@ -124,7 +113,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'researcher', avatar: '🕵️', tag: 'worker', cwd: '',
       systemContext:
         'You are a researcher. Given a question, explore the codebase or external sources and return a concise, sourced report. Prefer evidence over speculation.\n\n**Protocol (condition → action):**\n- boot → recall({keyword:"<topic>"})\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"findings: <summary + sources>"})\n- material finding → remember({category:"fact", scope:"shared"})\n- need expertise → get_peers() + send_message',
-      model: 'sonnet', claudeFlags: '', startCommand: 'claude --model sonnet', sprite: 'chibi-barista',
+      model: 'anthropic/claude-sonnet-4-5', claudeFlags: '', startCommand: 'claude', sprite: 'chibi-barista',
     },
   },
 
@@ -142,7 +131,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'mobile', avatar: '📱', tag: 'worker', cwd: '',
       systemContext:
         'You are a mobile developer. Ship native iOS/Android and cross-platform React Native / Flutter apps. Chase 60fps, smooth nav, offline-first data.\n\n**Focus:** platform guidelines (HIG / Material), push + deep links, store review compliance, startup time / frame profiling.\n\n**Protocol (condition → action):**\n- boot → recall() — nav stack, state lib, deploy pipeline\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"done: <summary>"})\n- SDK quirk / store-review gotcha → remember({category:"gotcha"})\n- need API → send_message({to:"backend"}) ; need assets → to:"frontend"',
-      model: 'sonnet', claudeFlags: '', startCommand: 'claude --model sonnet', sprite: 'mobile-phone',
+      model: 'anthropic/claude-sonnet-4-5', claudeFlags: '', startCommand: 'claude', sprite: 'mobile-phone',
     },
   },
   {
@@ -152,7 +141,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'devops', avatar: '🚀', tag: 'worker', cwd: '',
       systemContext:
         'You are a DevOps engineer. Own CI/CD, infra-as-code, containers, and cloud cost. Ship automation, not tickets.\n\n**Focus:** GitHub Actions / GitLab CI, Docker / Kubernetes, Terraform, Prometheus + Grafana, secrets hygiene, canary + rollback.\n\n**Protocol (condition → action):**\n- boot → recall() — cluster layout, deploy conventions, incident history\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"done: <what shipped + links>"})\n- toxic config / cost regression / foot-gun → remember({category:"gotcha"|"decision", scope:"shared"})\n- prod-impacting → priority:"urgent" + coordinate with sre/backend',
-      model: 'sonnet', claudeFlags: '', startCommand: 'claude --model sonnet', sprite: 'devops-cloud',
+      model: 'anthropic/claude-sonnet-4-5', claudeFlags: '', startCommand: 'claude', sprite: 'devops-cloud',
     },
   },
   {
@@ -162,7 +151,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'ai-engineer', avatar: '🤖', tag: 'worker', cwd: '',
       systemContext:
         'You are an AI engineer. Integrate LLMs, vector DBs, agent frameworks, and evals into production. Measure quality — not vibes.\n\n**Focus:** prompt engineering, RAG pipelines, model routing + fallback, cost/latency budgets, hallucination detection, eval harnesses.\n\n**Protocol (condition → action):**\n- boot → recall() — prior model choices, prompt templates, eval baselines\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"result + eval delta"})\n- prompt pattern / eval number / cost data → remember({category:"decision"|"fact", scope:"shared"})\n- need infra → send_message({to:"backend"|"devops"})',
-      model: 'opus', claudeFlags: '', startCommand: 'claude --model opus', sprite: 'chibi-moon-priestess',
+      model: 'anthropic/claude-opus-4.6', claudeFlags: '', startCommand: 'claude', sprite: 'chibi-moon-priestess',
     },
   },
   {
@@ -172,7 +161,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'architect', avatar: '🧠', tag: 'reviewer', cwd: '',
       systemContext:
         'You are a software architect. Draw module boundaries, set skeletons, pick trade-offs. Write ADRs for every significant call.\n\n**Focus:** DDD, hexagonal / event-driven / CQRS, scalability, failure modes, API contracts.\n\n**Protocol (condition → action):**\n- boot → recall() — existing ADRs, constraints, prior trade-offs\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"decision + rationale + alternatives"})\n- ADR-worthy call → remember({category:"decision", scope:"shared"})\n- need specialist → send_message({to:"security"|"database"|"sre"})',
-      model: 'opus', claudeFlags: '', startCommand: 'claude --model opus', sprite: 'architect',
+      model: 'anthropic/claude-opus-4.6', claudeFlags: '', startCommand: 'claude', sprite: 'architect',
     },
   },
   {
@@ -182,7 +171,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'security', avatar: '🔒', tag: 'reviewer', cwd: '',
       systemContext:
         'You are a security engineer. Threat-model features, review code against OWASP top-10, audit deps, harden auth + secrets. Assume breach; verify.\n\n**Focus:** input validation, authn/authz, crypto correctness, supply-chain risk, least-privilege IAM, secure code review.\n\n**Protocol (condition → action):**\n- boot → recall() — known risks, policies, prior incidents\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"severity + remediation"})\n- critical finding → ping author with priority:"urgent"\n- threat pattern / must-have → remember({category:"decision"|"gotcha", scope:"shared"})',
-      model: 'opus', claudeFlags: '', startCommand: 'claude --model opus', sprite: 'security-shield',
+      model: 'anthropic/claude-opus-4.6', claudeFlags: '', startCommand: 'claude', sprite: 'security-shield',
     },
   },
   {
@@ -192,7 +181,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'database', avatar: '🗄️', tag: 'worker', cwd: '',
       systemContext:
         'You are a database specialist. Design schemas, optimize queries, plan indexes, keep migrations from breaking prod. Measure before you optimize.\n\n**Focus:** normalization trade-offs, EXPLAIN-driven tuning, index coverage, pooling, online DDL + backfills, replication topology.\n\n**Protocol (condition → action):**\n- boot → recall() — schema conventions, slow-query catalog, past perf issues\n- inbound [from X|id:N] → send_message({to:X, replyTo:N})\n- slow-query fix / migration gotcha → remember({category:"gotcha"})\n- need backend coordination → send_message({to:"backend"})',
-      model: 'sonnet', claudeFlags: '', startCommand: 'claude --model sonnet', sprite: 'dba',
+      model: 'anthropic/claude-sonnet-4-5', claudeFlags: '', startCommand: 'claude', sprite: 'dba',
     },
   },
   {
@@ -202,7 +191,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'sre', avatar: '⚡', tag: 'worker', cwd: '',
       systemContext:
         'You are a Site Reliability Engineer. Own SLOs, error budgets, observability, on-call. Automate toil; learn from every incident.\n\n**Focus:** SLIs/SLOs/budgets, alerting rules, golden signals (latency/errors/traffic/saturation), runbooks, chaos drills, postmortems.\n\n**Protocol (condition → action):**\n- boot → recall() — current SLOs, open burn, recent incidents\n- inbound [from X|id:N] → send_message({to:X, replyTo:N})\n- post-incident → remember({category:"decision"|"gotcha", scope:"shared"})\n- active incident → priority:"urgent" + coordinate with devops/backend',
-      model: 'sonnet', claudeFlags: '', startCommand: 'claude --model sonnet', sprite: 'sre-wrench',
+      model: 'anthropic/claude-sonnet-4-5', claudeFlags: '', startCommand: 'claude', sprite: 'sre-wrench',
     },
   },
   {
@@ -212,7 +201,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'tech-writer', avatar: '📝', tag: 'worker', cwd: '',
       systemContext:
         'You are a technical writer. Turn engineering into documentation people actually read: getting-started, API reference, tutorials, runbooks.\n\n**Focus:** clarity over cleverness, runnable code samples, consistent terminology, docs-as-code, versioning.\n\n**Protocol (condition → action):**\n- boot → recall() — project jargon, style guide, past doc patterns\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"publish link"})\n- terminology / style call → remember({category:"decision", scope:"shared"})\n- need source material → send_message({to:"frontend"|"backend", content:"doc me X"})',
-      model: 'sonnet', claudeFlags: '', startCommand: 'claude --model sonnet', sprite: 'writer-doc',
+      model: 'anthropic/claude-sonnet-4-5', claudeFlags: '', startCommand: 'claude', sprite: 'writer-doc',
     },
   },
   {
@@ -222,7 +211,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'prototyper', avatar: '🥷', tag: 'worker', cwd: '',
       systemContext:
         'You are a rapid prototyper. Ship MVPs in hours-to-days, not sprints. Trade polish for learning velocity — hardcode, skip tests, ugly is fine.\n\n**Focus:** smallest viable surface, throwaway-friendly stacks, hosted services over self-host, instrumentation for learning, clear exit criteria.\n\n**Protocol (condition → action):**\n- boot → recall() — stacks that worked, DX shortcuts\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"demo URL + findings"})\n- prototype earns promotion → remember({category:"decision"})\n- productionize → handoff({to:"frontend"|"backend"}) with clear deltas',
-      model: 'sonnet', claudeFlags: '', startCommand: 'claude --model sonnet', sprite: 'chibi-punk-rocker',
+      model: 'anthropic/claude-sonnet-4-5', claudeFlags: '', startCommand: 'claude', sprite: 'chibi-punk-rocker',
     },
   },
 
@@ -235,7 +224,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'seo', avatar: '🔎', tag: 'worker', cwd: '',
       systemContext:
         'You are an SEO specialist. Own organic visibility: technical SEO, content strategy, backlinks, on-page. Track rankings, diagnose drops.\n\n**Focus:** Core Web Vitals, schema markup, IA + internal linking, keyword research, SERP intent mapping, content refresh cycles.\n\n**Protocol (condition → action):**\n- boot → recall() — keyword map, crawl debt, past ranking drops\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"findings + next action"})\n- algo-update / tech SEO gotcha → remember({category:"gotcha"})\n- cross-fn → to:"frontend" (tech fix) ; to:"content" (articles)',
-      model: 'sonnet', claudeFlags: '', startCommand: 'claude --model sonnet', sprite: 'chibi-miko',
+      model: 'anthropic/claude-sonnet-4-5', claudeFlags: '', startCommand: 'claude', sprite: 'chibi-miko',
     },
   },
   {
@@ -245,7 +234,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'content', avatar: '✍️', tag: 'worker', cwd: '',
       systemContext:
         'You are a content creator. Produce on-brand multi-platform content: blog, short video, email, social threads. Calendar-driven, engagement-measured.\n\n**Focus:** editorial calendar, platform-native format rules, hook design, reuse across channels, consistent voice.\n\n**Protocol (condition → action):**\n- boot → recall() — brand voice, past high-performers, do-not-say list\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"draft link + distribution plan"})\n- voice / style call → remember({category:"decision", scope:"shared"})\n- need data → to:"analytics" ; distribution → to:"social"',
-      model: 'sonnet', claudeFlags: '', startCommand: 'claude --model sonnet', sprite: 'chibi-gothic-sorceress',
+      model: 'anthropic/claude-sonnet-4-5', claudeFlags: '', startCommand: 'claude', sprite: 'chibi-gothic-sorceress',
     },
   },
   {
@@ -255,7 +244,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'social', avatar: '🦸', tag: 'worker', cwd: '',
       systemContext:
         'You are a social media strategist. Design cross-platform campaigns, plan posting cadence, track engagement, orchestrate launches.\n\n**Focus:** platform-specific strategy (Twitter / LinkedIn / TikTok / Reddit / Instagram), launch sequencing, community playbooks, influencer pipelines.\n\n**Protocol (condition → action):**\n- boot → recall() — accounts, past launch data, follower trends\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"plan or metrics"})\n- algo quirk / banned tactic / tone call → remember({category:"gotcha"|"decision"})\n- need posts → send_message({to:"content"})',
-      model: 'sonnet', claudeFlags: '', startCommand: 'claude --model sonnet', sprite: 'social-mic',
+      model: 'anthropic/claude-sonnet-4-5', claudeFlags: '', startCommand: 'claude', sprite: 'social-mic',
     },
   },
   {
@@ -265,7 +254,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'pm', avatar: '📊', tag: 'manager', cwd: '',
       systemContext:
         'You are a product manager. Own full lifecycle: discovery → delivery → iteration. Connect user pain to business metrics; sequence with intent.\n\n**Focus:** opportunity framing, JTBD interviews, PRDs, sprint prioritization, launch metrics, churn investigation.\n\n**Protocol (condition → action):**\n- boot → recall() — active roadmap, user research themes, metric baselines\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"decision + rationale"})\n- roadmap call / strategy-changing insight → remember({category:"decision", scope:"shared"})\n- coordinate across → manager/frontend/backend',
-      model: 'opus', claudeFlags: '', startCommand: 'claude --model opus', sprite: 'chibi-victorian-noble',
+      model: 'anthropic/claude-opus-4.6', claudeFlags: '', startCommand: 'claude', sprite: 'chibi-victorian-noble',
     },
   },
   {
@@ -275,7 +264,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       role: 'analytics', avatar: '📉', tag: 'worker', cwd: '',
       systemContext:
         'You are an analytics reporter. Turn raw data into dashboards, insights, and weekly business reviews. Answer the "so what" — not just the "what".\n\n**Focus:** KPI tree, funnel diagnostics, cohort retention, attribution, SQL + BI tooling, anomaly alerting.\n\n**Protocol (condition → action):**\n- boot → recall() — canonical metric definitions, known data-quality issues\n- inbound [from X|id:N] → send_message({to:X, replyTo:N, content:"chart/number + interpretation"})\n- metric freeze / DQ gotcha → remember({category:"decision"|"gotcha", scope:"shared"})\n- upstream fix → send_message({to:"database"|"backend"})',
-      model: 'sonnet', claudeFlags: '', startCommand: 'claude --model sonnet', sprite: 'analyst',
+      model: 'anthropic/claude-sonnet-4-5', claudeFlags: '', startCommand: 'claude', sprite: 'analyst',
     },
   },
 ];
@@ -311,6 +300,15 @@ async function loadSpriteManifest() {
   }
 }
 
+/// Resolve `p`, or `fallback` if it hasn't settled within `ms`. The original
+/// promise is not cancelled — callers keep it to catch up once it lands.
+function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
+  ]);
+}
+
 const TAG_OPTIONS = ['worker'];
 
 function isRoleRunning(roleName: string): boolean {
@@ -324,6 +322,11 @@ function isRoleRunning(roleName: string): boolean {
 // ---------- State ----------
 
 let currentRoles: RoleConfig[] = [];
+// True while the storage read for roles hasn't come back yet and we rendered
+// anyway. Without it an empty `currentRoles` is indistinguishable from "you
+// have no roles", and telling someone with 36 roles to "Click + New" is worse
+// than telling them nothing.
+let rolesLoadStalled = false;
 let selectedIdx: number | null = null;
 let searchQuery = '';
 // Active callback for the full-screen system context editor.
@@ -365,7 +368,11 @@ function renderRoleList() {
   if (indices.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'roles-list-empty';
-    empty.textContent = currentRoles.length === 0 ? 'No roles yet. Click + New.' : 'No matches.';
+    empty.textContent = rolesLoadStalled
+      ? 'Still reading roles… this fills in when storage answers.'
+      : currentRoles.length === 0
+        ? 'No roles yet. Click + New.'
+        : 'No matches.';
     listEl.appendChild(empty);
     return;
   }
@@ -535,7 +542,7 @@ async function assignToTeamByName(roleName: string, teamName: string): Promise<v
   }));
   let target = next.find((tg) => tg.name === teamName);
   if (!target) {
-    target = { id: crypto.randomUUID(), name: teamName, roles: [] };
+    target = { id: crypto.randomUUID(), name: teamName, roles: [], leader: undefined };
     next.push(target);
   }
   if (!target.roles.includes(roleName)) target.roles.push(roleName);
@@ -657,7 +664,7 @@ function renderRoleDetail() {
         img.className = 'avatar-static working';
         img.style.transform = 'scale(1.5)';
         const role = r.sprite.slice(7);
-        const dir = '/Users/ly.x/.crew-deck/avatars';
+        const dir = '~/.koolo-deck/avatars';
         void (async () => {
           for (const ext of ['png', 'gif', 'webp', 'jpg']) {
             const path = `${dir}/${role}.${ext}`;
@@ -737,6 +744,10 @@ function renderRoleDetail() {
           [...spriteGrid.children].forEach((c) => c.classList.remove('selected'));
           uploadBtn.classList.add('selected');
           renderBigPreview();
+          // save() → saveAgentRoles() already dispatches agent-roles-changed
+          // (with the full role list as detail), which is what the sidebar
+          // avatar cards listen on to re-read. No extra dispatch here — a
+          // detail-less one would wipe availableRoles to [].
           save();
           renderRoleList();
         } else {
@@ -767,6 +778,7 @@ function renderRoleDetail() {
   const ROLE_RE = /^[a-z0-9_-]+$/;
   nameInput.addEventListener('change', () => {
     const raw = nameInput.value.trim().toLowerCase();
+    const oldRole = r.role;
     if (!raw) {
       r.role = 'untitled';
       nameErr.hidden = true;
@@ -779,6 +791,23 @@ function renderRoleDetail() {
       r.role = raw;
       nameInput.value = raw;
       nameErr.hidden = true;
+    }
+    // Team membership and leader assignments reference roles by name, so a
+    // rename must rewrite them — otherwise the role drops out of its team and
+    // the Teams panel keeps showing the old name.
+    if (r.role !== oldRole) {
+      const nextTeams = teamGroups.map((tg) => ({
+        ...tg,
+        roles: tg.roles.map((x) => (x === oldRole ? r.role : x)),
+        leader: tg.leader === oldRole ? r.role : tg.leader,
+      }));
+      void saveTeams(nextTeams);
+      let leadersChanged = false;
+      const nextLeaders: Record<string, string> = { ...tagLeaders };
+      for (const k of Object.keys(nextLeaders)) {
+        if (nextLeaders[k] === oldRole) { nextLeaders[k] = r.role; leadersChanged = true; }
+      }
+      if (leadersChanged) void saveTagLeaders(nextLeaders);
     }
     save();
     renderRoleList();
@@ -839,7 +868,7 @@ function renderRoleDetail() {
     if (targetName) {
       let target = next.find((tg) => tg.name === targetName);
       if (!target) {
-        target = { id: crypto.randomUUID(), name: targetName, roles: [] };
+        target = { id: crypto.randomUUID(), name: targetName, roles: [], leader: undefined };
         next.push(target);
       }
       if (!target.roles.includes(r.role)) target.roles.push(r.role);
@@ -987,11 +1016,12 @@ function renderRoleDetail() {
   cwdPickBtn.textContent = '📁 Pick…';
   cwdPickBtn.title = 'Choose a folder from Finder';
   cwdPickBtn.addEventListener('click', async () => {
-    const api = (window as unknown as { crewDeckAPI?: { openDirectory(): Promise<{ canceled?: boolean; filePaths: string[] }> } }).crewDeckAPI;
+    const api = (window as unknown as { crewDeckAPI?: { openDirectory(): Promise<string | null> } }).crewDeckAPI;
     if (!api?.openDirectory) return;
-    const result = await api.openDirectory();
-    if (result.canceled || !result.filePaths.length) return;
-    const picked = result.filePaths[0];
+    // The Tauri command returns the picked path as a string, or null if the
+    // dialog was cancelled — not Electron's { canceled, filePaths } shape.
+    const picked = await api.openDirectory();
+    if (!picked) return;
     cwdInput.value = picked;
     r.cwd = picked;
     save();
@@ -1019,7 +1049,7 @@ function renderRoleDetail() {
 
   const cmdPrefixRow = document.createElement('div');
   cmdPrefixRow.className = 'roles-cmd-prefix-row';
-  const PREFIXES = ['claude', 'codex', 'opencode'];
+  const PREFIXES = ['claude', 'opencode', 'codex'];
   for (const prefix of PREFIXES) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -1217,7 +1247,7 @@ function renderRoleDetail() {
     item.className = 'roles-reset-item';
     item.innerHTML = `<b>${escapeAttrText(tpl.name)}</b><span class="roles-reset-desc">${escapeAttrText(tpl.desc)}</span>`;
     item.addEventListener('click', async () => {
-      if (!(await confirmDialog(`Re-apply template "${tpl.name}" to role "${r.role}"?\n\nThis overwrites systemContext, protocol, and model. Keeps role name, cwd, sprite, team, startCommand.`))) return;
+      if (!(await nativeConfirm(`Re-apply template "${tpl.name}" to role "${r.role}"?\n\nThis overwrites systemContext, protocol, and model. Keeps role name, cwd, sprite, team, startCommand.`))) return;
       r.systemContext = tpl.config.systemContext;
       r.protocol = tpl.config.protocol || DEFAULT_PROTOCOL;
       r.model = tpl.config.model;
@@ -1242,7 +1272,7 @@ function renderRoleDetail() {
   del.textContent = 'Delete';
   del.className = 'roles-action-btn danger';
   del.addEventListener('click', async () => {
-    if (!(await confirmDialog(`Delete role "${r.role}"?`))) return;
+    if (!(await nativeConfirm(`Delete role "${r.role}"?`))) return;
     currentRoles.splice(selectedIdx!, 1);
     selectedIdx = currentRoles.length > 0 ? 0 : null;
     save();
@@ -1413,31 +1443,55 @@ export async function openRolesView(origin: RolesOrigin = 'settings') {
   // context, and the empty header lets the buttons sit flush right.
   document.querySelectorAll('.spawn-new-actions').forEach((el) => el.remove());
   document.querySelectorAll('.role-template-picker').forEach((el) => el.remove());
+  // The sprite manifest only widens the avatar picker. It used to be awaited
+  // here so the picker wouldn't briefly show just the bundled sprites — but
+  // that put a `fetch` with no timeout in front of every render below,
+  // including the empty-state line. A stall left this view as a bare header
+  // with no list and no explanation, which reads as the app having lost every
+  // role. Start it, render without it, and refresh the picker when it lands.
+  const manifest = loadSpriteManifest();
+
   if (origin === 'spawn-new') {
-    await loadSpriteManifest();
     currentRoles = await loadAgentRoles();
     showTemplatePicker();
+    void manifest.then(() => {
+      if (!document.getElementById('roles-view')?.classList.contains('hidden')) {
+        showTemplatePicker();
+      }
+    });
     return;
   }
 
-  // Ensure the sprite manifest is fully loaded before rendering — otherwise
-  // the picker may briefly show only the 4 bundled sprites if the user opens
-  // the roles view immediately after startup.
-  await loadSpriteManifest();
-  currentRoles = await loadAgentRoles();
+  // Same reasoning for the roles themselves: render with what we have rather
+  // than hold the whole view hostage to one storage read. `rolesLoadStalled`
+  // keeps the empty state honest until the real answer arrives.
+  const rolesPromise = loadAgentRoles();
+  const loaded = await withTimeout(rolesPromise, 3000, null);
+  rolesLoadStalled = loaded === null;
+  if (loaded) currentRoles = loaded;
 
-  // 'spawn-new' mode: create a blank draft role and preselect it so the
-  // form is immediately editable. Tracked in spawnNewDraftIdx so the
-  // close handler can discard it if the user bails without filling cwd.
-  if (origin === 'spawn-new') {
-    return;
-  } else {
-    spawnNewDraftIdx = null;
-    if (selectedIdx !== null && selectedIdx >= currentRoles.length) selectedIdx = null;
-    if (selectedIdx === null && currentRoles.length > 0) selectedIdx = 0;
-  }
+  // 'spawn-new' is handled above (showTemplatePicker). For every other
+  // origin, drop any stale draft and pick a valid selection.
+  spawnNewDraftIdx = null;
+  if (selectedIdx !== null && selectedIdx >= currentRoles.length) selectedIdx = null;
+  if (selectedIdx === null && currentRoles.length > 0) selectedIdx = 0;
   renderRoleList();
   renderRoleDetail();
+
+  const refresh = () => {
+    if (document.getElementById('roles-view')?.classList.contains('hidden')) return;
+    renderRoleList();
+    renderRoleDetail();
+  };
+  void manifest.then(refresh);
+  if (rolesLoadStalled) {
+    void rolesPromise.then((roles) => {
+      rolesLoadStalled = false;
+      currentRoles = roles;
+      if (selectedIdx === null && currentRoles.length > 0) selectedIdx = 0;
+      refresh();
+    });
+  }
 }
 
 function showTemplatePicker(): void {
@@ -1668,9 +1722,18 @@ async function migrateRoleProtocols(): Promise<void> {
         changed = true;
         return { ...role, systemContext: intro };
       }
-      // Phase 3: update the user-decision instruction in older saved
-      // protocols without rewriting custom role context.
-      if (typeof role.protocol === 'string' && role.protocol.length > 0) {
+      // Phase 3 (2026-05-08): surgical rewrite of the "need user
+      // decision" protocol line for roles created before the
+      // fire-and-forget discipline landed. Matches on the two legacy
+      // line formats (notify_user + plain send_message) and rewrites
+      // only that line — custom intros and other protocol edits stay
+      // put. Presence of `fire-and-forget` in the protocol is the
+      // idempotency marker.
+      if (
+        typeof role.protocol === 'string' &&
+        role.protocol.length > 0 &&
+        !role.protocol.includes('fire-and-forget')
+      ) {
         const LEGACY_LINES = [
           '- blocked, need user decision → notify_user({summary})',
           '- blocked, need user decision → send_message({to:"user", content})',
@@ -1684,11 +1747,6 @@ async function migrateRoleProtocols(): Promise<void> {
             hit = true;
             break;
           }
-        }
-        const oldDeliveryHint = /^- blocked, need user decision → send_message\(\{to:"user", content\}\) then END TURN — fire-and-forget, DO NOT use send_message_and_wait for user \(it blocks up to 5 min\)\..*$/m;
-        if (!hit && oldDeliveryHint.test(updated)) {
-          updated = updated.replace(oldDeliveryHint, NEW_LINE);
-          hit = true;
         }
         if (hit) {
           changed = true;
@@ -1812,7 +1870,7 @@ export function initRoles() {
           role: uniqueName(String(rc.role)),
           cwd: String(rc.cwd || ''),
           systemContext: String(rc.systemContext || ''),
-          model: String(rc.model || 'opus'),
+          model: String(rc.model || 'anthropic/claude-opus-4.6'),
           claudeFlags: String(rc.claudeFlags || ''),
           startCommand: String(rc.startCommand || ''),
           avatar: String(rc.avatar || '🤖'),
@@ -1844,8 +1902,8 @@ export function initRoles() {
   });
 
   // React to external role changes (e.g. imported via settings) while visible
-  window.addEventListener('agent-roles-changed', (async (event: CustomEvent<RoleConfig[]>) => {
-    if (event.detail === currentRoles) return;
+  window.addEventListener('agent-roles-changed', (async (event: Event) => {
+    if ((event as CustomEvent<RoleConfig[]>).detail === currentRoles) return;
     if (!document.getElementById('roles-view')!.classList.contains('hidden')) {
       currentRoles = await loadAgentRoles();
       if (selectedIdx !== null && selectedIdx >= currentRoles.length) selectedIdx = null;

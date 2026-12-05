@@ -382,7 +382,49 @@ pub fn capture_screen_region() -> Option<String> {
     Some(base64_encode(&png_data))
 }
 
-fn base64_encode(data: &[u8]) -> String {
+/// Capture the currently-framed monitor region as a COMPRESSED JPEG (downscaled
+/// to max 1024px, quality ~50) and return base64. Used by the voice-call region
+/// screenshot so the image doesn't blow the LLM's context window. Errors if no
+/// region is framed or it's too small.
+#[tauri::command]
+pub async fn annotate_capture() -> Result<Value, String> {
+    let region = get_monitored_region().ok_or_else(|| "no region framed".to_string())?;
+    if region.w < 5 || region.h < 5 {
+        return Err("framed region too small".into());
+    }
+    let raw = std::env::temp_dir().join("crew-region-shot-raw.jpg");
+    let out = std::env::temp_dir().join("crew-region-shot.jpg");
+    let rect = format!("{},{},{},{}", region.x, region.y, region.w, region.h);
+    let cap = std::process::Command::new("screencapture")
+        .args(["-R", &rect, "-x", "-t", "jpg"])
+        .arg(&raw)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !cap.status.success() {
+        return Err("screencapture failed".into());
+    }
+    // Downscale + recompress to keep the base64 small (LLM context). Fall back
+    // to the raw capture if `sips` isn't available for some reason.
+    let sips = std::process::Command::new("sips")
+        .args(["-Z", "1024", "-s", "format", "jpeg", "-s", "formatOptions", "50"])
+        .arg(&raw)
+        .arg("--out")
+        .arg(&out)
+        .output();
+    let final_path = match &sips {
+        Ok(o) if o.status.success() => &out,
+        _ => &raw,
+    };
+    let bytes = std::fs::read(final_path).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&raw);
+    let _ = std::fs::remove_file(&out);
+    // Raw base64 (no data-URL prefix) — Gemini's realtimeInput.video.data wants
+    // TYPE_BYTES, and a `data:image/...;base64,` prefix fails its decoder.
+    Ok(json!({ "ok": true, "mime": "image/jpeg", "data": base64_raw(&bytes) }))
+}
+
+/// Pure base64, no data-URL prefix.
+fn base64_raw(data: &[u8]) -> String {
     const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut result = String::with_capacity((data.len() + 2) / 3 * 4);
     for chunk in data.chunks(3) {
@@ -402,5 +444,10 @@ fn base64_encode(data: &[u8]) -> String {
             result.push('=');
         }
     }
-    format!("data:image/png;base64,{}", result)
+    result
+}
+
+/// PNG data-URL form used by capture_screen_region's monitoring path.
+fn base64_encode(data: &[u8]) -> String {
+    format!("data:image/png;base64,{}", base64_raw(data))
 }

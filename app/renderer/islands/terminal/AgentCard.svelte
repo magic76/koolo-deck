@@ -13,6 +13,7 @@
   — no callback props needed.
 -->
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import type { TerminalInstance } from '../../terminal';
   import { activeTermId, availableRoles, terminals, termOrder, removeTerminal, switchTerminal, isCodexCommand, isOpenCodeCommand } from '../../terminal';
   import { computeAgentState } from '../../terminal-agent-state';
@@ -22,15 +23,26 @@
   import { openCardMenu, titleEditorTermId } from './stores/context-menu';
   import { effectiveLocale } from '../../i18n/locale';
   import { t, strings } from '../../i18n/strings';
+  import { cardCounts, openCards } from '../cards/store';
 
   let customAvatarLoaded = $state(false);
   let customAvatarSrc = $state('');
+  // Bumped when a role's avatar is (re)saved. The sprite string stays
+  // `custom:<role>` across updates, so without this the avatar $effect below
+  // never re-runs and the sidebar keeps showing the old image.
+  let avatarNonce = $state(0);
   $effect(() => {
+    const h = () => { avatarNonce++; };
+    window.addEventListener('agent-roles-changed', h);
+    return () => window.removeEventListener('agent-roles-changed', h);
+  });
+  $effect(() => {
+    void avatarNonce; // re-read when the avatar is updated in place
     const sprite = config?.sprite;
     if (!sprite?.startsWith('custom:')) { customAvatarLoaded = false; return; }
     customAvatarLoaded = false;
     const role = sprite.slice(7);
-    const dir = '/Users/ly.x/.crew-deck/avatars';
+    const dir = '~/.koolo-deck/avatars';
     const exts = ['png', 'gif', 'webp', 'jpg'];
     void (async () => {
       const w = window as any;
@@ -61,11 +73,17 @@
   const GOSSIP_DISPLAY_TTL = 10_000;
 
   // Save & Compact flow state
-  // Compact nudge — appears at ≥45% context. One click sends
+  // Compact nudge — appears at ≥COMPACT_NUDGE_PCT context. One click sends
   // /compact <note instruction>; Claude Code summarizes (preserving
   // continuation context) and continues the turn, so no separate
   // save-note / recall two-step flow is needed.
+  // Clicking hides it, but only for a cooldown: if the context is still
+  // above the threshold 10 min later (e.g. the compact didn't land), the
+  // nudge returns rather than staying hidden for the session.
+  const COMPACT_NUDGE_SNOOZE_MS = 10 * 60 * 1000;
   let compactNudgeDismissed = $state(false);
+  let compactNudgeTimer: ReturnType<typeof setTimeout> | null = null;
+  onDestroy(() => { if (compactNudgeTimer) clearTimeout(compactNudgeTimer); });
 
 
   // Reactivity anchor: the terminals Map and its TerminalInstance fields
@@ -107,6 +125,13 @@
   const activeSubagents = $derived((void _tick, inst.activeSubagents || []));
   const wsConnected = $derived((void _tick, inst.wsConnected));
   const role = $derived((void _tick, inst.role));
+  // Report cards this role left (src-tauri/src/cards.rs). Opens in a window of
+  // its own, so nothing has to be parked to show it.
+  const cardInfo = $derived(role ? $cardCounts.get(role) : undefined);
+  function onCardsClick(e: MouseEvent): void {
+    e.stopPropagation();
+    if (role) void openCards(role, cardInfo?.unseen ? undefined : cardInfo?.latest.id);
+  }
 
   const config = $derived((void _tick, availableRoles.find((r) => r.role === inst.role)));
   const avatar = $derived((void _tick, config?.avatar || (inst.role === 'manager' ? '👔' : inst.role ? '🤖' : '🖥️')));
@@ -204,7 +229,15 @@ const cliLabel = $derived.by(() => {
     if (!m) return '';
     return (m[1] || m[2] || m[3] || '');
   });
-  const shortModel = $derived(currentModel);
+  // Display the model name compactly. Just strip the `bedrock-claude-`
+  // / `bedrock-` prefix (long, redundant — every Claude card would
+  // start with the same letters) and keep the rest verbatim. The old
+  // regex `/-\d.*$/` truncated short names like `gpt-5.5` to `gpt`.
+  const shortModel = $derived(
+    currentModel
+      ? currentModel.replace(/^bedrock-claude-/, '').replace(/^bedrock-/, '')
+      : ''
+  );
   // Badge stays clickable even when we can't extract a current model
   // from the user's startCommand (custom wrappers without --model). The
   // pty-side replaceModelInCmd will auto-append --model X on switch, so
@@ -214,14 +247,17 @@ const cliLabel = $derived.by(() => {
   const modelBadgeLabel = $derived(shortModel || 'model');
   let modelPickerOpen = $state(false);
   let modelOptions: string[] = $state([]);
+  let modelTiers: Record<string, string> = $state({});
 
   function openModelPicker(e: MouseEvent): void {
     e.stopPropagation();
     const cmd = config?.startCommand || '';
     const isOpencode = /(?:^|[\s"'(=])(?:[\w./-]*\/)?opencode(?:\s|$)/.test(cmd);
     const listKey = isOpencode ? 'opencodeModelList' : 'modelList';
-    chrome.storage.local.get(listKey, (r) => {
+    const tierKey = isOpencode ? 'opencodeModelTiers' : 'modelTiers';
+    chrome.storage.local.get([listKey, tierKey], (r) => {
       modelOptions = Array.isArray(r[listKey]) ? r[listKey] : [];
+      modelTiers = (r[tierKey] && typeof r[tierKey] === 'object') ? r[tierKey] : {};
       modelPickerOpen = true;
     });
   }
@@ -258,6 +294,14 @@ const cliLabel = $derived.by(() => {
     e.stopPropagation();
     if (compactNudgeDismissed) return;
     compactNudgeDismissed = true;
+    // Snooze, not a permanent hide: re-arm after 10 min. The template still
+    // requires contextPercent >= COMPACT_NUDGE_PCT, so a successful compact
+    // (context dropped) keeps it hidden; a stuck one brings it back.
+    if (compactNudgeTimer) clearTimeout(compactNudgeTimer);
+    compactNudgeTimer = setTimeout(() => {
+      compactNudgeTimer = null;
+      compactNudgeDismissed = false;
+    }, COMPACT_NUDGE_SNOOZE_MS);
     if (!inst.ws || inst.ws.readyState !== WebSocket.OPEN) return;
     const cmd = config?.startCommand || '';
     if (isOpenCodeCommand(cmd)) {
@@ -374,6 +418,16 @@ const cliLabel = $derived.by(() => {
     >📨 {unreadMessages}</span>
   {/if}
 
+  {#if cardInfo}
+    <button
+      type="button"
+      class="agent-card-cards"
+      class:has-unseen={cardInfo.unseen > 0}
+      title={cardInfo.unseen > 0 ? `${cardInfo.unseen} new card${cardInfo.unseen === 1 ? '' : 's'} — ${cardInfo.latest.title}` : `Cards (${cardInfo.total}) — ${cardInfo.latest.title}`}
+      onclick={onCardsClick}
+    >📄{cardInfo.unseen > 0 ? ` ${cardInfo.unseen}` : ''}</button>
+  {/if}
+
   <!-- Compact nudge — appears at ≥45% context. One click fires /compact with
        a continuation-note instruction; dismissed after press. -->
   {#if !compactNudgeDismissed && role && contextPercent !== null && contextPercent >= COMPACT_NUDGE_PCT}
@@ -408,7 +462,7 @@ const cliLabel = $derived.by(() => {
             alt=""
           />
          {:else}
-           <div class="avatar-static {spriteState}" style="width:32px;height:48px;"></div>
+           <div class="avatar-static {spriteState}" style="width:44px;height:44px;"></div>
          {/if}
        {:else}
          <div
@@ -488,6 +542,7 @@ const cliLabel = $derived.by(() => {
             onclick={() => selectModel(m)}
           >
             <span class="model-picker-name">{m}</span>
+            {#if modelTiers[m]}<span class="model-tier-badge tier-{modelTiers[m]}">{modelTiers[m]}</span>{/if}
           </button>
         {/each}
       </div>
@@ -496,3 +551,27 @@ const cliLabel = $derived.by(() => {
     {/if}
   {/snippet}
 </Modal>
+
+<style>
+  /* Under the 📨 unread pill, same size. Dimmed until a card is unseen. */
+  .agent-card-cards {
+    position: absolute;
+    top: 34px;
+    right: 3px;
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 1.2;
+    padding: 1px 5px;
+    border: 0;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--fg, #ccc) 10%, transparent);
+    color: inherit;
+    opacity: 0.55;
+    cursor: pointer;
+  }
+  .agent-card-cards:hover { opacity: 1; }
+  .agent-card-cards.has-unseen {
+    opacity: 1;
+    background: color-mix(in srgb, var(--accent, #4a9eff) 28%, transparent);
+  }
+</style>

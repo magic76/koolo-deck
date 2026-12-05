@@ -1,15 +1,15 @@
-CREW DECK — FIRST-RUN INSTRUCTIONS
-===================================
+KOOLO DECK — FIRST-RUN INSTRUCTIONS
+====================================
 
-If you just unzipped this and tried to open "Crew Deck.app" by
+If you just unzipped this and tried to open "Koolo Deck.app" by
 double-clicking, you probably saw:
 
-  "Crew Deck" is damaged and can't be opened. You should move it to
+  "Koolo Deck" is damaged and can't be opened. You should move it to
   the Trash.
 
 This is NOT actually damage. It's macOS Gatekeeper blocking any app
 that (a) was downloaded via a browser and (b) isn't signed with an
-Apple Developer certificate. Crew Deck is shipped unsigned because
+Apple Developer certificate. Koolo Deck is shipped unsigned because
 we haven't purchased a developer ID yet.
 
 There's nothing wrong with the app — you just need to clear the
@@ -23,11 +23,11 @@ In the same folder as this README, there's a file called
 "first-run.command". Double-click it. A Terminal window will open
 and it will:
 
-  1. Remove the quarantine flag from Crew Deck.app
+  1. Remove the quarantine flag from Koolo Deck.app
   2. Move it into /Applications (if it isn't already there)
   3. Launch the app
 
-You only need to do this once per download. After that, Crew Deck
+You only need to do this once per download. After that, Koolo Deck
 opens normally like any other Mac app.
 
 If double-click does nothing, right-click on first-run.command →
@@ -39,10 +39,10 @@ MANUAL FIX — if you prefer the command line
 
 Open Terminal.app and run:
 
-    xattr -d com.apple.quarantine "/Applications/Crew Deck.app"
-    open "/Applications/Crew Deck.app"
+    xattr -d com.apple.quarantine "/Applications/Koolo Deck.app"
+    open "/Applications/Koolo Deck.app"
 
-(Make sure Crew Deck.app is already in /Applications first — drag
+(Make sure Koolo Deck.app is already in /Applications first — drag
 it there from the zip.)
 
 
@@ -58,7 +58,7 @@ we'll prioritize signing.
 UPGRADING FROM A PREVIOUS VERSION
 ---------------------------------
 
-Your existing role configs, memory, tasks, and Telegram settings live in
-~/.crew-deck/ and ~/.claude/crew/ — these are NOT inside the .app
+Your existing role configs, memory, tasks, and notification settings live in
+~/.koolo-deck/ and ~/.claude/crew/ — these are NOT inside the .app
 bundle, so upgrading is a drop-in replace. Just run first-run.command
 on the new version.

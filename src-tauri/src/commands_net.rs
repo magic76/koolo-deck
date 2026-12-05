@@ -91,11 +91,11 @@ fn home_dir() -> Result<PathBuf, String> {
 }
 
 fn state_path() -> Result<PathBuf, String> {
-    Ok(home_dir()?.join(".crew-deck/state.json"))
+    Ok(home_dir()?.join(".koolo-deck/state.json"))
 }
 
 fn crew_deck_dir() -> Result<PathBuf, String> {
-    Ok(home_dir()?.join(".crew-deck"))
+    Ok(home_dir()?.join(".koolo-deck"))
 }
 
 fn read_json_file(path: &Path) -> Result<Value, String> {
@@ -153,6 +153,38 @@ fn bool_field(obj: &Map<String, Value>, key: &str) -> bool {
     obj.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
+fn positive_i64_field(obj: &Map<String, Value>, key: &str, fallback: i64) -> i64 {
+    match obj.get(key).and_then(Value::as_i64) {
+        Some(value) if value > 0 => value,
+        Some(_) | None => fallback,
+    }
+}
+
+fn string_array_field(obj: &Map<String, Value>, key: &str) -> Vec<Value> {
+    obj.get(key)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|s| json!(s))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default()
+}
+
+fn string_map_field(obj: &Map<String, Value>, key: &str) -> Value {
+    let mut out = Map::new();
+    if let Some(raw) = obj.get(key).and_then(Value::as_object) {
+        for (route, role) in raw {
+            if let Some(trimmed) = role.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                out.insert(route.clone(), json!(trimmed));
+            }
+        }
+    }
+    Value::Object(out)
+}
+
 fn looks_masked(value: &str) -> bool {
     if value.contains('…') {
         return true;
@@ -182,12 +214,17 @@ fn mask_secret(value: &str, head: usize, tail: usize) -> String {
 fn normalize_telegram(raw: Option<&Value>) -> Value {
     let empty = Map::new();
     let obj = raw.and_then(value_object).unwrap_or(&empty);
-    json!({
+    let mut normalized = json!({
         "enabled": bool_field(obj, "enabled"),
         "receiveCommands": bool_field(obj, "receiveCommands"),
         "botToken": string_field(obj, "botToken"),
         "chatId": string_field(obj, "chatId"),
-    })
+    });
+    let sticky = string_field(obj, "stickyRole");
+    if !sticky.is_empty() {
+        normalized["stickyRole"] = json!(sticky);
+    }
+    normalized
 }
 
 #[tauri::command]
@@ -214,7 +251,11 @@ pub fn telegram_get_full() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn telegram_set(next: Value) -> Result<Value, String> {
+pub fn telegram_set(args: Value) -> Result<Value, String> {
+    // Param MUST be named `args`: the crewDeckAPI bridge wraps payloads as
+    // `{ args: … }`, so a differently-named param makes Tauri reject the invoke
+    // ("missing required key next") before the body runs and Save silently fails.
+    let next = command_payload(&args);
     let mut state = read_state().unwrap_or_else(|_| json!({}));
     if !state.is_object() {
         state = json!({});
@@ -234,132 +275,32 @@ pub fn telegram_set(next: Value) -> Result<Value, String> {
         Some(value) => value.trim().to_string(),
         None => string_field(cur_obj, "chatId"),
     };
-    let receive_commands = bool_field(&next_obj, "enabled") && next_obj.get("receiveCommands").and_then(Value::as_bool)
-        .unwrap_or_else(|| bool_field(cur_obj, "receiveCommands"));
-    if receive_commands && (chat_id.parse::<i64>().ok().filter(|id| *id > 0).is_none() || token.is_empty()) {
+    let receive_commands = bool_field(&next_obj, "enabled")
+        && next_obj
+            .get("receiveCommands")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| bool_field(cur_obj, "receiveCommands"));
+    if receive_commands
+        && (chat_id.parse::<i64>().ok().filter(|id| *id > 0).is_none() || token.is_empty())
+    {
         return Ok(json!({"ok":false,"error":"Remote commands require a private chat ID and bot token"}));
+    }
+    let sticky_role = string_field(cur_obj, "stickyRole");
+    let mut next_telegram = json!({
+        "enabled": bool_field(&next_obj, "enabled"),
+        "receiveCommands": receive_commands,
+        "botToken": token,
+        "chatId": chat_id,
+    });
+    if !sticky_role.is_empty() {
+        next_telegram["stickyRole"] = json!(sticky_role);
     }
     state
         .as_object_mut()
         .ok_or_else(|| "state.json not an object".to_string())?
-        .insert(
-            "telegram".to_string(),
-            json!({
-                "enabled": bool_field(&next_obj, "enabled"),
-                "receiveCommands": receive_commands,
-                "botToken": token,
-                "chatId": chat_id,
-            }),
-        );
+        .insert("telegram".to_string(), next_telegram);
     write_state(&state)?;
     Ok(json!({ "ok": true }))
-}
-
-fn telegram_credentials() -> Result<Option<(String, String)>, String> {
-    let config = telegram_get_full()?;
-    let obj = config
-        .as_object()
-        .ok_or_else(|| "Telegram config not an object".to_string())?;
-    if !bool_field(obj, "enabled") {
-        return Ok(None);
-    }
-    let token = string_field(obj, "botToken");
-    let chat_id = string_field(obj, "chatId");
-    if token.is_empty() || chat_id.is_empty() {
-        return Err("Telegram is enabled but the bot token or chat ID is missing".to_string());
-    }
-    Ok(Some((token, chat_id)))
-}
-
-fn ensure_telegram_ok(response: Value) -> Result<(), String> {
-    if response.get("ok").and_then(Value::as_bool) == Some(true) {
-        Ok(())
-    } else {
-        Err(response
-            .get("error")
-            .and_then(Value::as_str)
-            .unwrap_or("Telegram request failed")
-            .to_string())
-    }
-}
-
-fn telegram_text_chunks(text: &str) -> Vec<String> {
-    const MAX_CHARS: usize = 4000;
-    let mut chunks = Vec::new();
-    let mut start = 0;
-    let mut char_count = 0;
-    for (index, _) in text.char_indices() {
-        if char_count == MAX_CHARS {
-            chunks.push(text[start..index].to_string());
-            start = index;
-            char_count = 0;
-        }
-        char_count += 1;
-    }
-    if start < text.len() {
-        chunks.push(text[start..].to_string());
-    }
-    chunks
-}
-
-fn telegram_send_text_with(token: &str, chat_id: &str, text: &str) -> Result<(), String> {
-    for chunk in telegram_text_chunks(text) {
-        let response = telegram_request(
-            token,
-            "sendMessage",
-            &[("chat_id".to_string(), chat_id.to_string()), ("text".to_string(), chunk)],
-        )?;
-        ensure_telegram_ok(response)?;
-    }
-    Ok(())
-}
-
-/// Send a user message through the configured Telegram bot. Returns false
-/// when Telegram delivery is disabled, and an error for configured failures.
-pub fn telegram_send_message(text: &str) -> Result<bool, String> {
-    let Some((token, chat_id)) = telegram_credentials()? else {
-        return Ok(false);
-    };
-    telegram_send_text_with(&token, &chat_id, text)?;
-    Ok(true)
-}
-
-/// Send an image with a Telegram caption. Long captions are sent as a
-/// follow-up text message so Telegram's 1024-character caption limit is met.
-pub fn telegram_send_photo(path: &Path, caption: &str) -> Result<bool, String> {
-    let Some((token, chat_id)) = telegram_credentials()? else {
-        return Ok(false);
-    };
-    if !path.is_file() {
-        return Err(format!("Telegram image does not exist: {}", path.display()));
-    }
-
-    let (photo_caption, send_caption_after) = if caption.chars().count() > 1024 {
-        (String::new(), true)
-    } else {
-        (caption.to_string(), false)
-    };
-    let url = format!("https://api.telegram.org/bot{token}/sendPhoto");
-    let output = Command::new("curl")
-        .arg("-sS")
-        .arg("--max-time")
-        .arg("15")
-        .arg("-X")
-        .arg("POST")
-        .arg("--form-string")
-        .arg(format!("chat_id={chat_id}"))
-        .arg("--form-string")
-        .arg(format!("caption={photo_caption}"))
-        .arg("--form")
-        .arg(format!("photo=@{}", path.display()))
-        .arg(url)
-        .output()
-        .map_err(|error| error.to_string())?;
-    ensure_telegram_ok(parse_telegram_output(output)?)?;
-    if send_caption_after {
-        telegram_send_text_with(&token, &chat_id, caption)?;
-    }
-    Ok(true)
 }
 
 #[tauri::command]
@@ -397,7 +338,7 @@ pub fn telegram_test(args: Value) -> Result<Value, String> {
             ("chat_id".to_string(), chat),
             (
                 "text".to_string(),
-                "Crew Deck — Telegram channel test".to_string(),
+                "Koolo Deck — Telegram channel test".to_string(),
             ),
         ],
     )
@@ -406,7 +347,9 @@ pub fn telegram_test(args: Value) -> Result<Value, String> {
 #[tauri::command]
 pub fn telegram_discover_chat_id(args: Value) -> Result<Value, String> {
     let cur = telegram_get_full()?;
-    if cur.get("enabled").and_then(Value::as_bool) == Some(true) && cur.get("receiveCommands").and_then(Value::as_bool) == Some(true) {
+    if cur.get("enabled").and_then(Value::as_bool) == Some(true)
+        && cur.get("receiveCommands").and_then(Value::as_bool) == Some(true)
+    {
         return Ok(json!({"ok":false,"error":"Disable remote commands and save before auto-detecting the chat ID"}));
     }
     let cur_obj = cur
@@ -474,10 +417,6 @@ fn telegram_request(
     }
     command.arg(url);
     let output = command.output().map_err(|e| e.to_string())?;
-    parse_telegram_output(output)
-}
-
-fn parse_telegram_output(output: std::process::Output) -> Result<Value, String> {
     if !output.status.success() {
         return Ok(
             json!({ "ok": false, "error": String::from_utf8_lossy(&output.stderr).trim().to_string() }),
@@ -886,7 +825,6 @@ pub fn digest_generate(args: Value) -> Result<Value, String> {
     let mut flow: HashMap<String, Value> = HashMap::new();
     let mut urgent = Vec::new();
     let mut prs: HashMap<String, i64> = HashMap::new();
-    let mut jiras: HashMap<String, i64> = HashMap::new();
     for message in &messages {
         let from = message
             .get("from")
@@ -918,7 +856,6 @@ pub fn digest_generate(args: Value) -> Result<Value, String> {
         collect_keywords(
             message.get("content").and_then(Value::as_str).unwrap_or(""),
             &mut prs,
-            &mut jiras,
         );
     }
     let mut per_role_values: Vec<Value> = per_role.into_values().collect();
@@ -957,7 +894,7 @@ pub fn digest_generate(args: Value) -> Result<Value, String> {
         "perRole": per_role_values,
         "flow": flow_values,
         "urgent": urgent,
-        "keywords": { "prs": keyword_values(prs), "jiras": keyword_values(jiras) },
+        "keywords": { "prs": keyword_values(prs) },
         "memories": scan_memories_for_date(&date),
     }))
 }
@@ -983,13 +920,13 @@ fn touch_digest_role(per_role: &mut HashMap<String, Value>, role: &str, field: &
 }
 
 fn read_message_log(day_start: i64, day_end: i64) -> Vec<Value> {
-    // Daily shards live at ~/.crew-deck/messages/<YYYY-MM-DD>.jsonl, written
+    // Daily shards live at ~/.koolo-deck/messages/<YYYY-MM-DD>.jsonl, written
     // by ws_hub/handlers/messaging.rs::append_message_log. The old Electron
     // monolith /tmp/crew-deck/messages.jsonl is no longer written — reading
     // it returns an empty vec and Digest silently shows nothing. Walk the
     // days inside [day_start, day_end) and read each shard if present.
     let Some(home) = dirs::home_dir() else { return Vec::new() };
-    let dir = home.join(".crew-deck/messages");
+    let dir = home.join(".koolo-deck/messages");
     let mut out = Vec::new();
     let mut t = day_start;
     while t < day_end {
@@ -1028,7 +965,7 @@ fn day_key_from_unix_days(days: i64) -> String {
     format!("{year:04}-{m:02}-{d:02}")
 }
 
-fn collect_keywords(text: &str, prs: &mut HashMap<String, i64>, jiras: &mut HashMap<String, i64>) {
+fn collect_keywords(text: &str, prs: &mut HashMap<String, i64>) {
     for token in text.split(|ch: char| ch.is_whitespace() || ",;()[]{}<>".contains(ch)) {
         let clean = token.trim_matches(|ch: char| ch == '#' || ch == ':' || ch == '.' || ch == '!');
         if let Some(number) = clean
@@ -1042,20 +979,8 @@ fn collect_keywords(text: &str, prs: &mut HashMap<String, i64>, jiras: &mut Hash
             if number.chars().all(|ch| ch.is_ascii_digit()) && (3..=6).contains(&number.len()) {
                 *prs.entry(format!("PR#{}", number)).or_insert(0) += 1;
             }
-        } else if is_jira_key(clean) {
-            *jiras.entry(clean.to_string()).or_insert(0) += 1;
         }
     }
-}
-
-fn is_jira_key(token: &str) -> bool {
-    let Some((project, number)) = token.split_once('-') else {
-        return false;
-    };
-    (2..=6).contains(&project.len())
-        && project.chars().all(|ch| ch.is_ascii_uppercase())
-        && (1..=6).contains(&number.len())
-        && number.chars().all(|ch| ch.is_ascii_digit())
 }
 
 fn keyword_values(map: HashMap<String, i64>) -> Vec<Value> {
@@ -1116,7 +1041,18 @@ fn collect_md_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 #[tauri::command]
-pub fn token_stats(args: Value) -> Result<Value, String> {
+pub async fn token_stats(args: Value) -> Result<Value, String> {
+    // Reading the transcript corpus is hundreds of MB of JSONL on a busy
+    // machine. A *sync* Tauri command runs on the main thread, which blocks the
+    // event loop for the whole scan: the window stops repainting and no click is
+    // delivered — including this page's own Close. Opening it was a dead end
+    // until the scan finished. Do the work on a blocking thread instead.
+    tauri::async_runtime::spawn_blocking(move || token_stats_blocking(args))
+        .await
+        .map_err(|e| format!("token_stats: {e}"))?
+}
+
+fn token_stats_blocking(args: Value) -> Result<Value, String> {
     let args_obj = args.as_object().cloned().unwrap_or_default();
     let since = string_field(&args_obj, "since");
     let since_label = if since.is_empty() {
@@ -1138,7 +1074,15 @@ pub fn token_stats(args: Value) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn token_daily_stats(args: Value) -> Result<Value, String> {
+pub async fn token_daily_stats(args: Value) -> Result<Value, String> {
+    // Same reason as token_stats: seconds of file scanning, and a sync command
+    // would hold the main thread (and the UI) for all of it.
+    tauri::async_runtime::spawn_blocking(move || token_daily_stats_blocking(args))
+        .await
+        .map_err(|e| format!("token_daily_stats: {e}"))?
+}
+
+fn token_daily_stats_blocking(args: Value) -> Result<Value, String> {
     let args_obj = args.as_object().cloned().unwrap_or_default();
     let days = args_obj
         .get("days")

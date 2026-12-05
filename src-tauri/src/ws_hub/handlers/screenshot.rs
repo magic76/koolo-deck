@@ -17,7 +17,6 @@ use serde_json::{json, Value};
 use tokio::process::Command;
 use tokio::sync::{oneshot, Mutex};
 use tokio_tungstenite::tungstenite::Message;
-use uuid::Uuid;
 
 use crate::ws_hub::session::SessionStore;
 
@@ -114,20 +113,31 @@ pub async fn capture_terminal_viewport(role: &str, store: &SessionStore) -> Resu
     capture_viewport(role, store, false).await
 }
 
+/// Our own window, matched by pid.
+///
+/// It used to match on the process name being `app` and the title being
+/// `Crew Deck` — two different builds' worth of assumptions in one predicate.
+/// `app` is what the dev binary is called, so a packaged build (owner
+/// `Crew Deck`) never matched and this returned -1. The pid is the same
+/// question without the guess.
 fn get_app_window_id() -> i32 {
+    let pid = std::process::id();
     let out = std::process::Command::new("python3")
         .arg("-c")
-        .arg(r#"
+        .arg(format!(r#"
 import Quartz
 windows = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID)
+best = 0
 for w in windows:
-    owner = w.get('kCGWindowOwnerName', '')
-    name = w.get('kCGWindowName', '')
-    wid = w.get('kCGWindowNumber', 0)
-    if owner == 'app' and name == 'Crew Deck':
-        print(wid)
-        break
-"#)
+    if w.get('kCGWindowOwnerPID', 0) != {pid}:
+        continue
+    b = w.get('kCGWindowBounds', {{}})
+    if b.get('Width', 0) < 200 or b.get('Height', 0) < 200:
+        continue
+    best = w.get('kCGWindowNumber', 0)
+    break
+print(best)
+"#))
         .output();
     match out {
         Ok(o) if o.status.success() => {
@@ -142,14 +152,13 @@ pub async fn capture_full_window_viewport(role: &str, store: &SessionStore) -> R
     let t0 = std::time::Instant::now();
     log::info!("[screenshot] capture_full_window direct screencapture (no renderer)");
 
-    #[cfg(target_os = "macos")]
-    {
-        let _ = std::process::Command::new("open")
-            .arg("-a")
-            .arg("Crew Deck")
-            .output();
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
+    // No `open -a "Crew Deck"` here any more. That asked Launch Services for
+    // whatever app carries the name, which is the installed bundle — so running
+    // a dev build, a phone `/screenshot` would launch the *packaged* app and
+    // leave the build that took the request untouched. `screencapture -l`
+    // reads a window's contents without it being frontmost, and the repaint
+    // nudge below is what actually deals with a stale frame, so raising
+    // anything was never what made this work.
 
     if !role.is_empty() {
         crate::ws_hub::emit_to_renderers(store, "focus_role", json!({ "role": role })).await;
@@ -190,8 +199,10 @@ pub async fn capture_full_window_viewport(role: &str, store: &SessionStore) -> R
 
     let _ = tokio::process::Command::new("sips")
         .arg("-s").arg("format").arg("jpeg")
-        .arg("-s").arg("formatOptions").arg("60")
-        .arg("-Z").arg("1280")
+        // Uses standard JPEG compression for screenshot transport.
+        // send path no longer re-encodes what arrives already JPEG.
+        .arg("-s").arg("formatOptions").arg("85")
+        .arg("-Z").arg("1600")
         .arg(&png_path)
         .arg("--out").arg(&jpg_path)
         .output()
@@ -205,204 +216,6 @@ pub async fn capture_full_window_viewport(role: &str, store: &SessionStore) -> R
     let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
     log::info!("[screenshot] done {} bytes t={}ms", bytes.len(), t0.elapsed().as_millis());
     Ok(b64)
-}
-
-/// Request terminal text via xterm SerializeAddon, render to HTML,
-/// screenshot via headless Chrome, return base64 JPEG.
-pub async fn capture_terminal_html(role: &str, store: &SessionStore) -> Result<String, String> {
-    let t0 = std::time::Instant::now();
-    let rec = store
-        .find_by_role(role)
-        .await
-        .ok_or_else(|| format!("no terminal for role '{role}'"))?;
-
-    let id = format!("serialize-{role}-{}", uuid::Uuid::new_v4().simple());
-    let (tx, rx) = oneshot::channel::<Result<String, String>>();
-    pending_captures().lock().await.insert(id.clone(), tx);
-
-    let payload = json!({ "type": "serialize_terminal", "role": role, "id": &id });
-    let text = serde_json::to_string(&payload).map_err(|e| format!("serialize: {e}"))?;
-    {
-        let mut guard = rec.ws_sink.lock().await;
-        match guard.as_mut() {
-            Some(sink) => sink.send(Message::Text(text)).await.map_err(|e| format!("send: {e}"))?,
-            None => {
-                remove_pending_capture(&id).await;
-                return Err(format!("terminal '{role}' ws not connected"));
-            }
-        }
-    }
-    log::info!("[screenshot] capture_terminal_html role={role} id={id} t={}ms ws sent, waiting", t0.elapsed().as_millis());
-
-    let text_result = tokio::time::timeout(Duration::from_secs(10), rx).await;
-    match text_result {
-        Ok(Ok(Ok(term_text))) => {
-            log::info!("[screenshot] capture_terminal_html role={role} t={}ms got {} chars", t0.elapsed().as_millis(), term_text.len());
-            render_text_to_screenshot(&term_text, &t0).await
-        }
-        Ok(Ok(Err(e))) => Err(e),
-        Ok(Err(_)) => {
-            remove_pending_capture(&id).await;
-            Err("serialize_terminal: channel closed".to_string())
-        }
-        Err(_) => {
-            remove_pending_capture(&id).await;
-            Err("serialize_terminal: timed out (10s)".to_string())
-        }
-    }
-}
-
-async fn render_text_to_screenshot(text: &str, t0: &std::time::Instant) -> Result<String, String> {
-    let html = ansi_to_html(text);
-    let ts = now_ms();
-    let html_path = std::env::temp_dir().join(format!("crew-terminal-{ts}.html"));
-    let png_path = std::env::temp_dir().join(format!("crew-terminal-{ts}.png"));
-    let jpg_path = std::env::temp_dir().join(format!("crew-terminal-{ts}.jpg"));
-
-    std::fs::write(&html_path, &html).map_err(|e| format!("write html: {e}"))?;
-
-    let chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-    let status = tokio::process::Command::new(chrome)
-        .arg("--headless=new")
-        .arg(format!("--screenshot={}", png_path.display()))
-        .arg("--size=1200,800")
-        .arg(format!("file://{}", html_path.display()))
-        .output()
-        .await
-        .map_err(|e| format!("chrome spawn: {e}"))?;
-
-    if !png_path.exists() {
-        let stderr = String::from_utf8_lossy(&status.stderr);
-        return Err(format!("chrome screenshot failed: {stderr}"));
-    }
-
-    let _ = tokio::process::Command::new("sips")
-        .arg("-s").arg("format").arg("jpeg")
-        .arg("-s").arg("formatOptions").arg("70")
-        .arg("-Z").arg("1280")
-        .arg(&png_path)
-        .arg("--out").arg(&jpg_path)
-        .output()
-        .await;
-
-    let final_path = if jpg_path.exists() { &jpg_path } else { &png_path };
-    let bytes = std::fs::read(final_path).map_err(|e| format!("read screenshot: {e}"))?;
-    let _ = std::fs::remove_file(&html_path);
-    let _ = std::fs::remove_file(&png_path);
-    let _ = std::fs::remove_file(&jpg_path);
-    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    log::info!("[screenshot] capture_terminal_html done {} bytes t={}ms", bytes.len(), t0.elapsed().as_millis());
-    Ok(b64)
-}
-
-fn ansi_to_html(text: &str) -> String {
-    let escaped = html_escape(text);
-    let mut out = String::with_capacity(escaped.len() * 2);
-    let mut current_color: Option<&str> = None;
-    let mut in_span = false;
-
-    out.push_str("<!DOCTYPE html><html><head><meta charset=\"utf-8\">");
-    out.push_str("<style>");
-    out.push_str("body { background: #141414; color: #e0e0e0; font-family: 'SF Mono', 'Menlo', 'Monaco', monospace; font-size: 13px; line-height: 1.4; padding: 16px; margin: 0; white-space: pre-wrap; word-wrap: break-word; }");
-    out.push_str("</style></head><body><pre>");
-
-    for line in escaped.lines() {
-        let mut remaining = line;
-        while !remaining.is_empty() {
-            if let Some(pos) = remaining.find("\x1b[") {
-                out.push_str(&remaining[..pos]);
-                remaining = &remaining[pos + 2..];
-                if let Some(m_pos) = remaining.find('m') {
-                    let code = &remaining[..m_pos];
-                    remaining = &remaining[m_pos + 1..];
-                    if code == "0" || code == "00" || code == "" {
-                        if in_span { out.push_str("</span>"); in_span = false; }
-                        current_color = None;
-                    } else {
-                        let color = ansi_color(code);
-                        if let Some(c) = color {
-                            if in_span { out.push_str("</span>"); }
-                            out.push_str(&format!("<span style=\"color: {}\">", c));
-                            in_span = true;
-                            current_color = Some(c);
-                        }
-                    }
-                } else {
-                    break;
-                }
-            } else {
-                out.push_str(remaining);
-                break;
-            }
-        }
-        out.push('\n');
-    }
-    if in_span { out.push_str("</span>"); }
-    out.push_str("</pre></body></html>");
-    out
-}
-
-fn ansi_color(code: &str) -> Option<&'static str> {
-    let parts: Vec<&str> = code.split(';').collect();
-    let mut i = 0;
-    while i < parts.len() {
-        let n: i32 = parts[i].parse().unwrap_or(-1);
-        match n {
-            30 => return Some("#4c4c4c"),
-            31 => return Some("#ff5555"),
-            32 => return Some("#50fa7b"),
-            33 => return Some("#f1fa8c"),
-            34 => return Some("#6272a4"),
-            35 => return Some("#ff79c6"),
-            36 => return Some("#8be9fd"),
-            37 => return Some("#e0e0e0"),
-            90 => return Some("#6a6a6a"),
-            91 => return Some("#ff6e6e"),
-            92 => return Some("#69ff94"),
-            93 => return Some("#ffffa5"),
-            94 => return Some("#7c92d8"),
-            95 => return Some("#ff9be5"),
-            96 => return Some("#a5e8ff"),
-            97 => return Some("#ffffff"),
-            38 => {
-                if i + 2 < parts.len() && parts[i + 1] == "5" {
-                    let c: i32 = parts[i + 2].parse().unwrap_or(-1);
-                    return Some(ansi_256(c));
-                }
-                i += 2;
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    None
-}
-
-fn ansi_256(n: i32) -> &'static str {
-    if n == 0 { return "#000000" }
-    if n < 8 { return "#4c4c4c" }
-    if n < 16 { return "#e0e0e0" }
-    if n == 16 { return "#000000" }
-    if n == 21 { return "#5555ff" }
-    if n == 231 { return "#ffffff" }
-    if n == 235 { return "#1a1a1a" }
-    if n == 237 { return "#2a2a2a" }
-    if n == 238 { return "#2e2e2e" }
-    if n == 240 { return "#3a3a3a" }
-    if n == 242 { return "#4a4a4a" }
-    if n == 244 { return "#5a5a5a" }
-    if n == 245 { return "#6a6a6a" }
-    if n == 246 { return "#7a7a7a" }
-    if n == 248 { return "#9a9a9a" }
-    if n == 250 { return "#babaBa" }
-    if n == 255 { return "#ffffff" }
-    "#e0e0e0"
-}
-
-fn html_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }
 
 async fn capture_viewport(role: &str, store: &SessionStore, full_window: bool) -> Result<String, String> {
@@ -505,14 +318,6 @@ pub async fn resolve_capture_terminal_result(message: &Value) {
                 let _ = tx.send(Err(format!("screencapture: {}", stderr)));
             }
             Err(e) => { let _ = tx.send(Err(format!("exec: {e}"))); }
-        }
-        return;
-    }
-    if let Some(text) = message.get("text").and_then(Value::as_str) {
-        let t0 = std::time::Instant::now();
-        match render_text_to_screenshot(text, &t0).await {
-            Ok(b64) => { let _ = tx.send(Ok(b64)); }
-            Err(e) => { let _ = tx.send(Err(e)); }
         }
         return;
     }

@@ -1,178 +1,314 @@
 {
-  "generated_at": "2026-05-27",
+  "generated_at": "2026-09-10",
   "note": "crew-deck MCP tool registry. Source-of-truth list. Regenerate via: python3 scripts/crew-dead-features.py --regenerate-registry",
   "tools": [
     {
       "name": "abort_plan",
-      "source": "mcp-bridge/tools/plans.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_plans.rs"
     },
     {
       "name": "append_plan_step",
-      "source": "mcp-bridge/tools/plans.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_plans.rs"
     },
     {
-      "name": "apply_style_patch",
-      "source": "mcp-bridge/tools/visual-sync.ts"
+      "name": "approve_plan",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
     },
     {
       "name": "browser_call",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
+    },
+    {
+      "name": "browser_help",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "capture_api_response",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "check_inbox",
-      "source": "mcp-bridge/tools/crew-messaging.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_messaging.rs"
+    },
+    {
+      "name": "clear_finished_plans",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
     },
     {
       "name": "click_element",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "companion_guide",
-      "source": "mcp-bridge/tools/companion.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_companion.rs"
+    },
+    {
+      "name": "consensus_check",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "consensus_clear",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "consensus_discuss",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "consensus_reset",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "consensus_select",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "consensus_unselect",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
     },
     {
       "name": "debug_origin",
-      "source": "mcp-bridge/tools/crew-core.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_core.rs"
+    },
+    {
+      "name": "delete_plan",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "edit_plan_draft",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "emit_progress",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
     },
     {
       "name": "evaluate_script",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
+    },
+    {
+      "name": "extract_browser_auth",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "fill_input",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "get_api_requests",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "get_console_errors",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "get_current_page",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "get_dispatches",
-      "source": "mcp-bridge/tools/crew-coord.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_coord.rs"
     },
     {
       "name": "get_open_tabs",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "get_page_content",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "get_peers",
-      "source": "mcp-bridge/tools/crew-coord.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_coord.rs"
+    },
+    {
+      "name": "get_plan",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "get_progress",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
     },
     {
       "name": "handoff",
-      "source": "mcp-bridge/tools/crew-coord.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_coord.rs"
     },
     {
       "name": "highlight_component",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "inspect_react",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "inspect_source",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "kill_worker",
-      "source": "mcp-bridge/tools/crew-core.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_core.rs"
+    },
+    {
+      "name": "list_plans",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "list_terminals",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
     },
     {
       "name": "load_my_persona",
-      "source": "mcp-bridge/tools/crew-coord.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_coord.rs"
+    },
+    {
+      "name": "mark_step_done",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "memory_audit",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_coord.rs"
     },
     {
       "name": "mock_api",
-      "source": "mcp-bridge/tools/browser.ts"
-    },
-    {
-      "name": "mock_api_clear",
-      "source": "mcp-bridge/tools/browser.ts"
-    },
-    {
-      "name": "mock_api_list",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "mutate_react",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "navigate_to",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "plan",
-      "source": "mcp-bridge/tools/plans.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_plans.rs"
+    },
+    {
+      "name": "plan_from_user",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "purge_deleted_plan",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
     },
     {
       "name": "query_selector",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
+    },
+    {
+      "name": "read_session_archive",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "read_terminal_output",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "read_thread",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
     },
     {
       "name": "recall",
-      "source": "mcp-bridge/tools/crew-coord.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_coord.rs"
     },
     {
       "name": "remember",
-      "source": "mcp-bridge/tools/crew-coord.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_coord.rs"
     },
     {
       "name": "report_done",
-      "source": "mcp-bridge/tools/crew-coord.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_coord.rs"
+    },
+    {
+      "name": "retro_generate",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "screenshot",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_core.rs"
+    },
+    {
+      "name": "search_archive",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "search_messages",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
     },
     {
       "name": "select_option",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "send_message",
-      "source": "mcp-bridge/tools/crew-messaging.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_messaging.rs"
     },
     {
       "name": "send_message_and_wait",
-      "source": "mcp-bridge/tools/crew-messaging.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_messaging.rs"
+    },
+    {
+      "name": "show_card",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_core.rs"
+    },
+    {
+      "name": "spawn_adhoc_worker",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
     },
     {
       "name": "spawn_worker",
-      "source": "mcp-bridge/tools/crew-core.ts"
-    },
-    {
-      "name": "style_diff",
-      "source": "mcp-bridge/tools/visual-sync.ts"
-    },
-    {
-      "name": "switch_model",
-      "source": "mcp-bridge/tools/crew-coord.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_core.rs"
     },
     {
       "name": "take_screenshot",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
+    },
+    {
+      "name": "topic_board_answer",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_consensus.rs"
+    },
+    {
+      "name": "topic_board_get",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_consensus.rs"
+    },
+    {
+      "name": "topic_board_push",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_consensus.rs"
+    },
+    {
+      "name": "topic_board_revise",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_consensus.rs"
+    },
+    {
+      "name": "topic_board_user_propose",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
     },
     {
       "name": "triage",
-      "source": "mcp-bridge/tools/browser.ts"
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
-      "name": "visual_diff",
-      "source": "mcp-bridge/tools/visual-sync.ts"
+      "name": "undelete_plan",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "update_role_config",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_core.rs"
+    },
+    {
+      "name": "wait_for_many_markers",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "wait_for_marker",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+    },
+    {
+      "name": "write_to_terminal",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
     }
   ]
 }

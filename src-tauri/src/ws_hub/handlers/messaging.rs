@@ -47,7 +47,7 @@ fn messages_log_path() -> PathBuf {
         .unwrap_or_default()
         .as_secs();
     let date = days_to_date_key((secs / 86400) as i64);
-    let dir = home().join(".crew-deck/messages");
+    let dir = home().join(".koolo-deck/messages");
     let _ = fs::create_dir_all(&dir);
     dir.join(format!("{date}.jsonl"))
 }
@@ -55,19 +55,28 @@ fn messages_log_path() -> PathBuf {
 // Every message kind uses the same durable JSONL format and writer.
 fn append_message_log(msg: &Value) -> Result<(), String> {
     static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = WRITER.lock().map_err(|_| "message log lock poisoned".to_string())?;
+    let _guard = WRITER
+        .lock()
+        .map_err(|_| "message log lock poisoned".to_string())?;
     let path = messages_log_path();
-    let mut f = fs::OpenOptions::new().create(true).append(true).open(&path)
+    let mut f = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
         .map_err(|e| format!("message history could not be opened: {e}"))?;
     let mut line = serde_json::to_vec(msg).map_err(|e| e.to_string())?;
     line.push(b'\n');
-    f.write_all(&line).map_err(|e| format!("message history write failed: {e}"))?;
+    f.write_all(&line)
+        .map_err(|e| format!("message history write failed: {e}"))?;
     Ok(())
 }
 
 // A failed history append must not turn an already-delivered message into a
 // retryable delivery failure. Log-only destinations still require persistence.
-pub(super) async fn publish_message(store: &SessionStore, msg: &Value) -> Result<Option<String>, String> {
+pub(super) async fn publish_message(
+    store: &SessionStore,
+    msg: &Value,
+) -> Result<Option<String>, String> {
     let warning = match append_message_log(msg) {
         Ok(()) => None,
         Err(error) if msg.get("delivered").and_then(Value::as_u64).unwrap_or(0) > 0 => {
@@ -76,7 +85,9 @@ pub(super) async fn publish_message(store: &SessionStore, msg: &Value) -> Result
         }
         Err(error) => return Err(error),
     };
-    store.broadcast_json(&json!({"type":"agent_message","message":msg})).await;
+    store
+        .broadcast_json(&json!({"type": "agent_message", "message": msg}))
+        .await;
     Ok(warning)
 }
 
@@ -98,12 +109,26 @@ pub async fn handle_send_message(
 
 // Only the in-process Telegram receiver can use the authenticated user sender.
 pub(in crate::ws_hub) async fn send_from_telegram(
-    role: &str, content: &str, store: &SessionStore, authorization: &crate::ws_hub::telegram::Config,
+    role: &str,
+    content: &str,
+    store: &SessionStore,
+    authorization: &crate::ws_hub::telegram::Config,
 ) -> Result<Value, String> {
-    send_from_role(&json!({"to":role,"content":content}), "user".into(), store, Some(authorization)).await
+    send_from_role(
+        &json!({"to": role, "content": content}),
+        "user".into(),
+        store,
+        Some(authorization),
+    )
+    .await
 }
 
-async fn send_from_role(params: &Value, from_role: String, store: &SessionStore, remote: Option<&crate::ws_hub::telegram::Config>) -> Result<Value, String> {
+async fn send_from_role(
+    params: &Value,
+    from_role: String,
+    store: &SessionStore,
+    remote: Option<&crate::ws_hub::telegram::Config>,
+) -> Result<Value, String> {
     let telegram = remote.is_some();
     let to = params.get("to").and_then(|v| v.as_str()).unwrap_or("");
     let content = params.get("content").and_then(|v| v.as_str()).unwrap_or("");
@@ -118,8 +143,16 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
         .get("expectCompletion")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
-    if expect_completion && (to == "*" || to.starts_with("tag:")) {
-        return Err("expectCompletion requires unicast send; use handoff or loop send_message for broadcast/tag targets".into());
+    // Broadcast is removed. One `to:"*"` interrupts every live terminal, and
+    // most recipients have nothing to do with the message but still answer —
+    // each answer lands back in the sender's inbox and invites another
+    // broadcast. Send to each role instead; `tag:<name>` still covers a
+    // preconfigured group. Old `to:"*"` rows in the message log stay readable.
+    if to == "*" {
+        return Err("broadcast (to:\"*\") is disabled — send to each role individually, or use tag:<name> for a preconfigured group".into());
+    }
+    if expect_completion && to.starts_with("tag:") {
+        return Err("expectCompletion requires unicast send; use handoff or loop send_message for tag targets".into());
     }
 
     if to.is_empty() || content.is_empty() {
@@ -140,7 +173,9 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
             return Err("Role must have exactly one running foreground Claude, Codex or OpenCode agent".into());
         }
         Some(targets[0].clone())
-    } else { None };
+    } else {
+        None
+    };
 
     let dedup_key = format!("{from_role}|{to}|{}", sha1_hex(content));
     if store.msg_state.check_dedup(&dedup_key).await {
@@ -155,10 +190,11 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
     }
 
     let message_id = store.msg_state.next_id().await;
+
     let content_bytes = content.len();
     let mut pasted_body = flat.clone();
     if content_bytes > LARGE_MSG_BYTES {
-        let msgs_dir = home().join(".crew-deck/msgs");
+        let msgs_dir = home().join(".koolo-deck/msgs");
         let _ = fs::create_dir_all(&msgs_dir);
         let file_path = msgs_dir.join(format!("{message_id}.md"));
         if fs::write(&file_path, content).is_ok() {
@@ -175,52 +211,6 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
     let framed = format!("[from {from_role} | id:{message_id}{re_part}] {pasted_body}");
 
     if to == "user" {
-        let mut delivered = 0;
-        let mut telegram_error: Option<String> = None;
-        let card = params.get("card").and_then(|v| v.as_str()).unwrap_or("");
-        let image_path = params.get("image").and_then(|v| v.as_str()).unwrap_or("");
-        let body = if !card.is_empty() && image_path.is_empty() {
-            card.to_string()
-        } else {
-            flat.clone()
-        };
-        let has_role_prefix = body.starts_with(&format!("{from_role}:"));
-        let telegram_text = if has_role_prefix {
-            body
-        } else {
-            format!("{from_role}: {body}")
-        };
-        let image_path = image_path.to_string();
-        let send_result = tokio::task::spawn_blocking(move || {
-            if image_path.is_empty() {
-                crate::commands_net::telegram_send_message(&telegram_text)
-            } else {
-                match crate::commands_net::telegram_send_photo(
-                    std::path::Path::new(&image_path),
-                    &telegram_text,
-                ) {
-                    Ok(true) => Ok(true),
-                    Ok(false) => Ok(false),
-                    Err(photo_error) => {
-                        log::warn!("[send_message] Telegram photo send failed: {photo_error}; falling back to text");
-                        match crate::commands_net::telegram_send_message(&telegram_text) {
-                            Ok(true) => Ok(true),
-                            Ok(false) => Ok(false),
-                            Err(text_error) => Err(format!(
-                                "photo send failed: {photo_error}; text fallback failed: {text_error}"
-                            )),
-                        }
-                    }
-                }
-            }
-        })
-        .await;
-        match send_result {
-            Ok(Ok(true)) => delivered = 1,
-            Ok(Ok(false)) => {}
-            Ok(Err(error)) => telegram_error = Some(error),
-            Err(error) => telegram_error = Some(format!("Telegram sender task failed: {error}")),
-        }
         let message = json!({
             "id": message_id,
             "from": from_role,
@@ -230,18 +220,15 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
             "priority": priority,
             "replyTo": reply_to,
             "timestamp": now_ms(),
-            "delivered": delivered,
-            "gateway": "telegram",
-            "error": telegram_error,
+            "delivered": 0,
+            "gateway": "app",
         });
         let history_warning = publish_message(store, &message).await?;
         store.msg_state.inbox.lock().await.push(message.clone());
-        if let Some(err) = message.get("error").and_then(Value::as_str) {
-            return Err(err.to_string());
-        }
-        return Ok(
-            with_history_warning(json!({ "ok": true, "id": message_id, "from": from_role, "to": to, "delivered": delivered, "gateway": "telegram" }), history_warning),
-        );
+        return Ok(with_history_warning(
+            json!({ "ok": true, "id": message_id, "from": from_role, "to": to, "delivered": 0, "gateway": "app" }),
+            history_warning,
+        ));
     }
 
     // External MCP client destination (e.g. agent replying to "chatgpt-bridge"
@@ -284,7 +271,7 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
         None => resolve_targets(to, &from_role, store).await?,
     };
     let target_count = targets.len();
-    if target_count == 0 && to != "*" && !to.starts_with("tag:") {
+    if target_count == 0 && !to.starts_with("tag:") {
         return Err(format!("no terminal with role '{to}'"));
     }
     if to == from_role {
@@ -304,10 +291,15 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
             if rec.role.lock().await.as_str() != to || !rec.pty.has_foreground_agent().await {
                 return Err("Agent is no longer in the foreground".into());
             }
-            if !authorization.is_current() { return Err("Remote control was disabled or changed".into()); }
+            if !authorization.is_current() {
+                return Err("Remote control was disabled or changed".into());
+            }
         }
         if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() && !telegram {
-            rec.pty.write_test_message(&framed).await.map_err(|e| e.to_string())?;
+            rec.pty
+                .write_test_message(&framed)
+                .await
+                .map_err(|e| e.to_string())?;
             delivered += 1;
         } else if rec.pty.write(&paste).await.is_ok() {
             tokio::time::sleep(Duration::from_millis(150)).await;
@@ -356,7 +348,7 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
     let history_warning = publish_message(store, &message).await?;
     store.check_pending_replies(to, &message).await;
 
-    if !to.starts_with("tag:") && to != "*" {
+    if !to.starts_with("tag:") {
         mark_replied(&from_role, to, store).await;
     }
 
@@ -491,13 +483,16 @@ async fn resolve_targets(
     let mut targets = Vec::new();
     for rec in &records {
         let role = rec.role.lock().await.clone();
-        if role.is_empty() || role == from_role
-            || !store.find_by_role(&role).await.is_some_and(|current| Arc::ptr_eq(&current, rec)) {
+        if role.is_empty()
+            || role == from_role
+            || !store
+                .find_by_role(&role)
+                .await
+                .is_some_and(|current| Arc::ptr_eq(&current, rec))
+        {
             continue;
         }
-        if to == "*" {
-            targets.push(rec.clone());
-        } else if let Some(wanted_tag) = to.strip_prefix("tag:") {
+        if let Some(wanted_tag) = to.strip_prefix("tag:") {
             if role_tag(&role).as_deref() == Some(wanted_tag) {
                 targets.push(rec.clone());
             }
@@ -512,7 +507,7 @@ async fn resolve_targets(
 }
 
 fn role_config_value(role: &str, key: &str) -> Option<String> {
-    let path = home().join(".crew-deck/state.json");
+    let path = home().join(".koolo-deck/state.json");
     let raw = fs::read_to_string(path).ok()?;
     let value = serde_json::from_str::<Value>(&raw).ok()?;
     value
@@ -567,7 +562,7 @@ async fn mark_replied(from_role: &str, to_role: &str, store: &SessionStore) {
 }
 
 async fn similar_roles_for(to: &str, store: &SessionStore) -> Vec<String> {
-    if to == "*" || to.starts_with("tag:") {
+    if to.starts_with("tag:") {
         return Vec::new();
     }
     let roles: Vec<String> = {
@@ -613,14 +608,14 @@ fn days_to_date_key(days: i64) -> String {
 }
 
 /// Read message log entries from the last `days` UTC days.
-/// Picks up daily shards `~/.crew-deck/messages/<YYYY-MM-DD>.jsonl` within
-/// the window plus the legacy `~/.crew-deck/messages.jsonl` monolith.
+/// Picks up daily shards `~/.koolo-deck/messages/<YYYY-MM-DD>.jsonl` within
+/// the window plus the legacy `~/.koolo-deck/messages.jsonl` monolith.
 /// Missing files are skipped silently; unparseable lines are skipped.
 fn read_recent_message_lines(days: u64) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
 
     // Legacy single-file log (always included if present).
-    let legacy = home().join(".crew-deck/messages.jsonl");
+    let legacy = home().join(".koolo-deck/messages.jsonl");
     if legacy.is_file() {
         if let Ok(raw) = fs::read_to_string(&legacy) {
             for line in raw.lines() {
@@ -639,7 +634,7 @@ fn read_recent_message_lines(days: u64) -> Vec<Value> {
         return out;
     }
 
-    let dir = home().join(".crew-deck/messages");
+    let dir = home().join(".koolo-deck/messages");
     let cutoff_key = {
         let secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -851,7 +846,12 @@ pub async fn handle_send_message_and_wait(
             )
         }
     }?;
-    Ok(with_history_warning(response, sent.get("historyWarning").and_then(Value::as_str).map(ToOwned::to_owned)))
+    Ok(with_history_warning(
+        response,
+        sent.get("historyWarning")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned),
+    ))
 }
 
 // --- P5: wait_for_marker + wait_for_many_markers ---
@@ -884,7 +884,7 @@ pub async fn handle_wait_for_marker(params: &Value, store: &SessionStore) -> Res
         let buf = rec.output_buffer.lock().await;
         let start_chunk = *rec.output_start_chunk.lock().await;
         let offset = from_chunk.saturating_sub(start_chunk).min(buf.len());
-        let joined = strip_ansi(&buf[offset..].join(""));
+        let joined = strip_ansi(&buf.range(offset..).cloned().collect::<String>());
         if joined.contains(marker) {
             return Ok(
                 json!({ "role": role, "found": true, "output": strip_ansi(&buf.iter().rev().take(30).cloned().collect::<Vec<_>>().into_iter().rev().collect::<String>()) }),

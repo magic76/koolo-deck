@@ -208,24 +208,54 @@ export async function handleBrowserMcpRequest(req: any): Promise<any> {
     }
 
     case 'query_selector': {
+      // Pierces shadow DOM + same-origin iframes (some UI kits render buttons
+      // inside web-component shadow roots, invisible to a plain querySelector).
+      // Each match gets a stable `handle` stored on window.__crewClickHandles;
+      // click_element/fill_input can act by handle so the caller never has to
+      // guess a fragile CSS selector.
       const tabId = await resolveTabId(req);
       if (!tabId) throw new Error('No active tab');
       const results = await chrome.scripting.executeScript({
         target: { tabId },
+        world: 'MAIN' as any,
         func: (sel: string) => {
-          const els = document.querySelectorAll(sel);
-          return Array.from(els).slice(0, 10).map((el) => {
-            const rect = el.getBoundingClientRect();
-            const styles = window.getComputedStyle(el);
-            return {
-              tag: el.tagName.toLowerCase(),
-              id: el.id || undefined,
-              classes: Array.from(el.classList),
-              text: (el as HTMLElement).innerText?.slice(0, 200) || '',
-              boundingBox: { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) },
-              styles: { color: styles.color, backgroundColor: styles.backgroundColor, fontSize: styles.fontSize, display: styles.display, position: styles.position },
-            };
-          });
+          const store: Record<string, Element> = ((window as any).__crewClickHandles = {});
+          const out: any[] = [];
+          let idx = 0;
+          const collect = (root: Document | ShadowRoot) => {
+            let matches: Element[] = [];
+            try { matches = Array.from(root.querySelectorAll(sel)); } catch { matches = []; }
+            for (const el of matches) {
+              if (out.length >= 40) return;
+              const rect = (el as HTMLElement).getBoundingClientRect();
+              const id = 'c-' + (idx++);
+              store[id] = el;
+              out.push({
+                handle: id,
+                tag: el.tagName.toLowerCase(),
+                id: el.id || undefined,
+                classes: Array.from(el.classList).slice(0, 6),
+                text: ((el as HTMLElement).innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+                ariaLabel: el.getAttribute('aria-label') || undefined,
+                visible: rect.width > 0 || rect.height > 0,
+                box: { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height) },
+              });
+            }
+            // Recurse into any shadow roots hosted under this root.
+            for (const host of Array.from(root.querySelectorAll('*'))) {
+              const sr = (host as any).shadowRoot;
+              if (sr) collect(sr);
+              if (out.length >= 40) return;
+            }
+          };
+          collect(document);
+          for (const frame of Array.from(document.querySelectorAll('iframe'))) {
+            try {
+              const doc = (frame as HTMLIFrameElement).contentDocument;
+              if (doc) collect(doc);
+            } catch { /* cross-origin iframe — skip */ }
+          }
+          return out;
         },
         args: [req.selector],
       });
@@ -394,10 +424,40 @@ export async function handleBrowserMcpRequest(req: any): Promise<any> {
       const results = await chrome.scripting.executeScript({
         target: { tabId },
         world: 'MAIN' as any,
-        func: (selector: string) => {
+        func: (selector: string, handle: string) => {
           const urlBefore = location.href;
-          const el = document.querySelector(selector) as HTMLElement | null;
-          if (!el) return { success: false, error: `Element not found: ${selector}` };
+          let el: HTMLElement | null = null;
+          if (handle) {
+            // Click the exact element captured by a prior query_selector — works
+            // even inside shadow DOM / iframes where a fresh CSS selector can't
+            // reach it, and avoids the caller guessing a selector.
+            const store = (window as any).__crewClickHandles;
+            el = (store && store[handle]) as HTMLElement | null;
+            if (!el) return { success: false, error: `Handle not found: ${handle}. Handles reset on each query_selector — call query_selector again, then click the fresh handle.` };
+          } else {
+            // Deep search: light DOM → shadow roots → same-origin iframes, so a
+            // selector reaches elements inside web components too.
+            const deepFind = (root: Document | ShadowRoot): HTMLElement | null => {
+              let hit: HTMLElement | null = null;
+              try { hit = root.querySelector(selector) as HTMLElement | null; } catch { hit = null; }
+              if (hit) return hit;
+              for (const host of Array.from(root.querySelectorAll('*'))) {
+                const sr = (host as any).shadowRoot;
+                if (sr) { const r = deepFind(sr); if (r) return r; }
+              }
+              return null;
+            };
+            el = deepFind(document);
+            if (!el) {
+              for (const frame of Array.from(document.querySelectorAll('iframe'))) {
+                try {
+                  const doc = (frame as HTMLIFrameElement).contentDocument;
+                  if (doc) { const r = deepFind(doc); if (r) { el = r; break; } }
+                } catch { /* cross-origin — skip */ }
+              }
+            }
+            if (!el) return { success: false, error: `Element not found: ${selector} (searched light DOM + shadow roots + same-origin iframes). Call query_selector to see what interactive elements actually exist — their text may be localized (e.g. 邀請好友).` };
+          }
           el.click();
           const urlAfter = location.href;
           const result: any = {
@@ -412,7 +472,7 @@ export async function handleBrowserMcpRequest(req: any): Promise<any> {
           }
           return result;
         },
-        args: [req.selector],
+        args: [req.selector || '', req.handle || ''],
       });
       return results[0]?.result || { success: false, error: 'Script execution failed' };
     }

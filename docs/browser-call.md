@@ -111,9 +111,9 @@ safely.
 
 ## Implementation notes (for future maintainers)
 
-- Dispatch pipeline: pty-server (`server.ts` BROWSER_MCP_TYPES)
-  → either `extension/background/mcp-handlers.ts` (pure-extension
-  install) or `extension/sidepanel/mcp.ts` (Electron sidepanel)
+- Dispatch pipeline: `ws_hub` (`src-tauri/src/ws_hub/mcp.rs`
+  `is_browser_tool()` → `forward_to_companion()`)
+  → `extension/background/mcp-handlers.ts`
   → `chrome.scripting.executeScript({ world: 'MAIN', func })`
   → reads `window.__crewRpc[name]`, invokes, JSON-roundtrips, returns.
 - MAIN-world access does **not** require a new manifest entry — the

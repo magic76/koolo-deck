@@ -1,6 +1,8 @@
 <!--
-  Claude Code hooks installer. Stop and SessionStart hooks ship together.
-  Both are observational (can't block Claude). The pair travels together —
+  Claude Code hooks installer. Two hooks ship together:
+    - Notification hook: forwards Claude's permission/idle alerts
+    - Stop hook: stamps lastStopAt on each turn end for cleaner idle detect
+  Both are observational (can't block Claude). Pair travels together —
   no useful "install just one" mode.
 -->
 <script lang="ts">

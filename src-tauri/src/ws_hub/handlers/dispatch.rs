@@ -120,8 +120,8 @@ async fn handle_handoff(
 
     // A live binding also counts: renderer persistence can lag behind
     // role assignment, and ad-hoc roles may never be persisted.
-    if crate::ws_hub::role_config(to_role).is_none()
-        && store.find_by_role(to_role).await.is_none() {
+    if crate::ws_hub::role_config(to_role).is_none() && store.find_by_role(to_role).await.is_none()
+    {
         return Err(format!("recipient role '{to_role}' is not configured"));
     }
     let from_role = store.wait_for_bound_role(caller_session).await?;
@@ -207,11 +207,18 @@ async fn handle_handoff(
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-    let dedup_key = format!("handoff|{from_role}|{to_role}|{}|{}", target_rec.session_id, stable_hash(&payload_text));
+    let dedup_key = format!(
+        "handoff|{from_role}|{to_role}|{}|{}",
+        target_rec.session_id,
+        stable_hash(&payload_text)
+    );
     if store.msg_state.check_dedup(&dedup_key).await {
         let echoed_task_id = latest_dispatch_task(&from_role, to_role, store).await;
         if echoed_task_id.is_null() {
-            return Err(format!("handoff to '{to_role}' session '{}' is still pending", target_rec.session_id));
+            return Err(format!(
+                "handoff to '{to_role}' session '{}' is still pending",
+                target_rec.session_id
+            ));
         }
         return Ok(
             json!({ "ok": true, "deduplicated": true, "to": to_role, "from": from_role, "taskId": echoed_task_id, "bytes": text.len() }),
@@ -224,14 +231,21 @@ async fn handle_handoff(
         // Failed delivery must not poison the dedup window.
         store.msg_state.recent_sends.lock().await.remove(&dedup_key);
         eprintln!("[handoff] delivery failed role={to_role} session={session_id}: {error}");
-        return Err(format!("handoff to '{to_role}' session '{session_id}' failed: {error}"));
+        return Err(format!(
+            "handoff to '{to_role}' session '{session_id}' failed: {error}"
+        ));
     }
     eprintln!("[handoff] wrote role={to_role} session={session_id}");
     // No speculative resend based on unrelated/no output: the original
     // write may have succeeded. Browser mode additionally verifies receipt.
 
     let task_id = format!("handoff-{}-{:04}", now_ms(), rand_suffix());
-    let task_preview: String = text.chars().take(80).collect();
+    // By characters: a byte cut inside a CJK character panics, and the panic
+    // took the caller's whole MCP channel down with it.
+    let task_preview = match text.char_indices().nth(80) {
+        Some((end, _)) => &text[..end],
+        None => &text,
+    };
     *target_rec.last_task.lock().await = task_preview.to_string();
     *target_rec.current_task_id.lock().await = task_id.clone();
     *target_rec.dispatch_status.lock().await = "dispatched".into();
@@ -298,12 +312,10 @@ async fn handle_handoff(
     )
     .await;
 
-    Ok(
-        super::messaging::with_history_warning(
-            json!({ "ok": true, "to": to_role, "from": from_role, "taskId": task_id, "bytes": text.len(), "retried": false, "targetSessionId": session_id }),
-            history_warning,
-        ),
-    )
+    Ok(super::messaging::with_history_warning(
+        json!({ "ok": true, "to": to_role, "from": from_role, "taskId": task_id, "bytes": text.len(), "retried": false, "targetSessionId": session_id }),
+        history_warning,
+    ))
 }
 
 async fn handle_report_done(
@@ -367,15 +379,23 @@ async fn handle_report_done(
         "crew".to_string()
     } else {
         let entries = store.dispatch_map.lock().await;
-        let entry = entries.get(&resolved_task_id)
+        let entry = entries
+            .get(&resolved_task_id)
             .ok_or_else(|| format!("unknown taskId '{resolved_task_id}'"))?;
         if entry.worker_role != role {
-            return Err(format!("taskId '{resolved_task_id}' is not assigned to role '{role}'"));
+            return Err(format!(
+                "taskId '{resolved_task_id}' is not assigned to role '{role}'"
+            ));
         }
         entry.dispatcher_role.clone()
     };
     let test_target = if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() {
-        Some(store.find_by_role(&dispatcher).await.ok_or("report dispatcher has no live terminal")?)
+        Some(
+            store
+                .find_by_role(&dispatcher)
+                .await
+                .ok_or("report dispatcher has no live terminal")?,
+        )
     } else {
         None
     };
@@ -393,6 +413,20 @@ async fn handle_report_done(
             return Ok(
                 json!({ "ok": true, "role": role, "queued": false, "idempotentNoop": true, "taskId": resolved_task_id }),
             );
+        }
+    }
+
+    // The report's card: a one-page summary for the user, kept on the role.
+    // Saved after the dedup above so a repeated report leaves one card.
+    if let Some(markdown) = params.get("card").and_then(Value::as_str).filter(|m| !m.trim().is_empty()) {
+        let title = if summary.is_empty() { "report" } else { summary.as_str() };
+        match crate::cards::save(role, title, "report_done", markdown) {
+            Ok(card) => {
+                store
+                    .broadcast_json(&json!({ "type": "card_new", "card": card }))
+                    .await;
+            }
+            Err(e) => log::warn!("[cards] report_done card for {role} not saved: {e}"),
         }
     }
 
@@ -486,7 +520,11 @@ async fn handle_report_done(
 
     // The browser test uses a real PTY. Do not enqueue a failed delivery.
     if let Some(target) = test_target {
-        target.pty.write_test_message(&format!("[report from {role}] {summary}")).await.map_err(|e| e.to_string())?;
+        target
+            .pty
+            .write_test_message(&format!("[report from {role}] {summary}"))
+            .await
+            .map_err(|e| e.to_string())?;
     }
 
     if !resolved_task_id.is_empty() {
@@ -562,12 +600,10 @@ async fn handle_report_done(
         .await;
     }
 
-    Ok(
-        super::messaging::with_history_warning(
-            json!({ "ok": true, "role": role, "queued": true, "taskId": if resolved_task_id.is_empty() { Value::Null } else { json!(resolved_task_id) }, "status": status, "attempt": attempt }),
-            history_warning,
-        ),
-    )
+    Ok(super::messaging::with_history_warning(
+        json!({ "ok": true, "role": role, "queued": true, "taskId": if resolved_task_id.is_empty() { Value::Null } else { json!(resolved_task_id) }, "status": status, "attempt": attempt }),
+        history_warning,
+    ))
 }
 
 async fn handle_get_dispatches(params: &Value, store: &SessionStore) -> Result<Value, String> {
@@ -600,7 +636,12 @@ async fn handle_get_dispatches(params: &Value, store: &SessionStore) -> Result<V
                     } else {
                         -1
                     },
-                    rec.ws_sink.lock().await.is_some(),
+                    // Liveness check must never BLOCK on the sink: a broadcast
+                    // holding this lock across a slow send (a backpressured local
+                    // client that stopped draining) would otherwise stall
+                    // get_dispatches for every caller. try_lock → if it's locked,
+                    // it's busy sending, i.e. alive.
+                    rec.ws_sink.try_lock().map(|g| g.is_some()).unwrap_or(true),
                     log.last().cloned(),
                     *rec.last_progress_at.lock().await,
                 )
@@ -708,11 +749,18 @@ async fn idle_gated_write(
     let live = store.live.lock().await;
     if actual_role.as_str() != role
         || index.get(role).map(String::as_str) != Some(rec.session_id.as_str())
-        || !live.get(&rec.session_id).is_some_and(|current| std::sync::Arc::ptr_eq(current, rec)) {
+        || !live
+            .get(&rec.session_id)
+            .is_some_and(|current| std::sync::Arc::ptr_eq(current, rec))
+    {
         return Err("recipient binding changed before PTY write".into());
     }
     if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() {
-        return rec.pty.write_test_message(text).await.map_err(|e| e.to_string());
+        return rec
+            .pty
+            .write_test_message(text)
+            .await
+            .map_err(|e| e.to_string());
     }
     let paste = format!("{PASTE_BEGIN}{text}{PASTE_END}");
     rec.pty.write(&paste).await.map_err(|e| e.to_string())?;

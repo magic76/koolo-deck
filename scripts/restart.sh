@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# Restart Crew Deck (Tauri dev build).
+# Restart Koolo Deck (Tauri dev build).
 # Kill → wait port free → spawn → wait port bound. No fixed sleep.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TAURI_DIR="$REPO_ROOT/src-tauri"
-LOG=/tmp/crew-deck/restart.log
-mkdir -p /tmp/crew-deck
+LOG=/tmp/koolo-deck/restart.log
+mkdir -p /tmp/koolo-deck
 exec > >(tee -a "$LOG") 2>&1
 echo
-echo "=== restart-crew-deck $(date) ==="
+echo "=== restart-koolo-deck $(date) ==="
 
 step() { echo "[restart] $*"; }
 
-step "1/3 killing app + CrewNotch…"
+step "1/3 killing app…"
 pkill -9 -f "target/debug/app" 2>/dev/null || true
 pkill -9 -f "target/release/app" 2>/dev/null || true
+pkill -9 -f "Koolo Deck.app/Contents/MacOS/app" 2>/dev/null || true
 pkill -9 -f "Crew Deck.app/Contents/MacOS/app" 2>/dev/null || true
-pkill -9 -f CrewNotch 2>/dev/null || true
 
 step "2/3 waiting for :18316 to release…"
 MAX=60
@@ -31,7 +31,7 @@ done
 
 step "3/3 spawning app…"
 cd "$TAURI_DIR"
-nohup ./target/debug/app > /tmp/crew-deck/tauri-app.log 2>&1 &
+nohup ./target/debug/app > /tmp/koolo-deck/tauri-app.log 2>&1 &
 echo "[restart] app pid=$!"
 
 step "waiting for :18316 to bind…"
@@ -44,5 +44,5 @@ for i in $(seq 1 "$MAX"); do
 done
 
 step "✗ app did not come up after 30s"
-tail -20 /tmp/crew-deck/tauri-app.log
+tail -20 /tmp/koolo-deck/tauri-app.log
 exit 1

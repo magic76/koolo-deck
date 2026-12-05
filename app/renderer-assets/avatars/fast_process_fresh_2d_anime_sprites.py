@@ -118,7 +118,7 @@ raw_files = [
     ('writer_doc_raw_1785381927978.jpg', 'writer-doc.png')
 ]
 
-brain_dir = "/Users/ly.x/.gemini/antigravity-cli/brain/6b845cbe-8f72-4cfd-9338-adeca5d4330e/"
+brain_dir = os.environ.get("SPRITE_RAW_DIR", ".")
 out_dir = os.path.dirname(os.path.abspath(__file__))
 
 for raw_name, out_name in raw_files:

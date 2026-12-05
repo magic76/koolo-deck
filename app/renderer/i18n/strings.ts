@@ -12,7 +12,7 @@ type HelpSection = 'quickStart' | 'features' | 'troubleshooting';
 interface HelpStrings {
   sectionTitle: (s: HelpSection) => string;
   quickStart: string[];
-  features: { label: string; desc: string }[];
+  features: { label: string; desc: string; wiki?: string }[];
 }
 
 interface PaneMetaEntry {
@@ -55,14 +55,18 @@ interface TooltipStrings {
   reloadWindow: string;
   switchMode: string;
   collapseSidebar: string;
+  detachPane: string;
+  showSidebar: string;
+  paneDetachedHint: string;
   newTerminal: string;
   more: string;
   settings: string;
   manageRoles: string;
   browseMemory: string;
   dailyDigest: string;
+  watchOffice: string;
+  sendFeedback: string;
   chatMode: string;
-  askCrewAi: string;
   layoutConfig: string;
   showCrewPanel: string;
   collapseExpand: string;
@@ -82,6 +86,7 @@ interface TooltipStrings {
   exportRoles: string;
   importRoles: string;
   createTeam: string;
+  teamEmptyHint: string;
   newRoleQuick: string;
   pickFolder: string;
   close: string;
@@ -95,6 +100,7 @@ interface SidebarStrings {
   roles: string;
   memory: string;
   digest: string;
+  office: string;
   export: string;
   import: string;
   newTeam: string;
@@ -121,6 +127,46 @@ interface MyPagesStrings {
   helpTypeHtml: string;
   helpExampleLabel: string;
   helpFieldsLabel: string;
+}
+
+interface LiveVoiceStrings {
+  title: string;
+  phaseIdle: string;
+  phaseConnecting: string;
+  phaseListening: string;
+  phaseSpeaking: string;
+  phaseDraining: string;
+  phaseCooldown: string;
+  settings: string;
+  mute: string;
+  unmute: string;
+  interrupt: string;
+  regionShot: string;
+  latestShot: string;
+  aiMute: string;
+  aiUnmute: string;
+  typeMode: string;
+  typeModeOn: string;
+  bargeIn: string;
+  bargeInHint: string;
+  startCall: string;
+  endCall: string;
+  apiKey: string;
+  voice: string;
+  model: string;
+  style: string;
+  styleConcise: string;
+  styleNormal: string;
+  styleDetailed: string;
+  save: string;
+  preview: string;
+  emptyHint: string;
+  connected: string;
+  callEnded: string;
+  callTimeout: string;
+  pendingConfirm: string;
+  sent: string;
+  cancelled: string;
 }
 
 interface PlansStrings {
@@ -206,6 +252,33 @@ interface MsglogStrings {
   expand: string;
   collapse: string;
   openFullContent: string;
+}
+
+interface TokenChipStrings {
+  budgetTitle: string;
+  needVerify: string;
+  notVerifiedTitle: string;
+  unavailableTitle: (err: string) => string;
+  notConfiguredTitle: string;
+  budgetDetail: (spend: string, max: string, pct: string) => string;
+  resetsAt: (time: string) => string;
+  cycle: (duration: string) => string;
+  budgetUnavailable: string;
+  percentUsed: (pct: string) => string;
+  percentResets: (pct: string, reset: string) => string;
+  modalTitle: string;
+  cacheHitRate: string;
+  assistantMessages: string;
+  noTerminals: string;
+  modelsInUse: string;
+  rangeToday: string;
+  rangeWeek: string;
+  rangeMonth: string;
+  rangeAll: string;
+  loadingHint: string;
+  reloadTitle: string;
+  totalTokensLabel: (range: string) => string;
+  generatedStamp: (time: string) => string;
 }
 
 interface WorkflowsStrings {
@@ -369,12 +442,15 @@ interface PaneStrings {
   };
   models: {
     claudeTitle: string;
+    syncClaudeBtnTitle: string;
+    syncBtn: string;
     configuredLabel: string;
     removeBtnTitle: string;
     claudeInputPlaceholder: string;
     addBtn: string;
     claudeHint: string;
     opencodeTitle: string;
+    syncOpencodeBtnTitle: string;
     opencodeInputPlaceholder: string;
     opencodeHint: string;
   };
@@ -412,6 +488,28 @@ interface PaneStrings {
     notInstalledHint: string;
   };
   system: {
+    updateTitle: string;
+    downloadedTitle: (v: string) => string;
+    restartNowBtn: string;
+    downloadedHint: string;
+    failedTitle: string;
+    dismissBtn: string;
+    updatesTitle: string;
+    checkingBtn: string;
+    checkNowBtn: string;
+    downloadBtn: string;
+    currentLabel: string;
+    latestLabel: string;
+    updateAvailableLabel: string;
+    upToDateLabel: string;
+    autoDownloadingLabel: string;
+    downloadedReadyLabel: (v: string) => string;
+    autoDownloadHint: string;
+    checkingLatestLabel: string;
+    downloadingLabel: string;
+    installingLabel: string;
+    restartingLabel: string;
+    failedLabel: string;
     prereqTitle: string;
     openingBtn: string;
     installXcodeBtn: string;
@@ -501,6 +599,7 @@ interface Strings {
   sidebar: SidebarStrings;
   pane: PaneStrings;
   myPages: MyPagesStrings;
+  liveVoice: LiveVoiceStrings;
   plans: PlansStrings;
   annotate: {
     permissionTitle: string;
@@ -510,6 +609,7 @@ interface Strings {
     monitorPrompt: string;
   };
   msglog: MsglogStrings;
+  tokenChip: TokenChipStrings;
   workflows: WorkflowsStrings;
   consensus: ConsensusStrings;
   proposeTopic: ProposeTopicStrings;
@@ -531,7 +631,7 @@ const en: Strings = {
       { label: 'Memory', desc: 'Knowledge that survives across sessions.<br>`remember()` writes, `recall()` reads — four scopes: role / shared / crew-role / crew-shared.<br>e.g. save "BE returns A not B" as a gotcha; the next agent reads it automatically, no re-explaining.' },
       { label: 'Plans', desc: 'Manager splits work into steps, dispatches to multiple workers, tracks progress.<br>Each step can carry a `verify` hook running `npm test` to catch self-report blind spots.<br>e.g. a 5-step migration fanned out to 3 workers in parallel — see who\'s stuck at a glance.' },
       { label: 'Cmd+K palette', desc: 'Quick role switch or message dispatch.<br>Cmd+K opens it, type to filter by role / tag / cwd; Send mode uses `to <role> <msg>` without switching focus.<br>e.g. ask worker-B about progress while watching worker-A, no need to switch over.' },
-      { label: 'switch_model', desc: 'Swap model mid-session without losing conversation history.<br>Use the sidebar switcher or the agent\'s `switch_model` tool.<br>e.g. explore on Sonnet to save cost, switch to Opus to wrap up with precision.' },
+      { label: 'switch_model', desc: 'Swap model mid-session without losing conversation history.<br>Use the sidebar switcher, or the agent\'s `switch_model` tool.<br>e.g. explore on Sonnet to save cost, switch to Opus to wrap up with precision.' },
       { label: 'Chrome Extension', desc: 'Lets an agent drive the browser and inspect the page you\'re looking at.<br>`inspect_react` reads props/hooks, `mock_api` intercepts fetch, draw a box to get `file:line`.<br>e.g. say "this button is too small", draw a box, the agent edits the source directly.' },
     ],
   },
@@ -578,22 +678,22 @@ const en: Strings = {
       'notifications':  { title: 'Notifications', sub: 'Sound and Telegram delivery' },
       'advanced':       { title: 'Commands', sub: 'Worker defaults, context bar, statusline' },
       'hooks':          { title: 'Hooks', sub: 'Claude Code and Codex CLI hook bridges' },
-      'system':         { title: 'System', sub: 'Memory, diagnostics' },
+      'system':         { title: 'System', sub: 'Updates, memory, diagnostics' },
       'workspace-io':   { title: 'Workspace I/O', sub: 'Export and import workspace settings' },
       'help':           { title: 'Help', sub: 'Feature guide / 功能手冊' },
     },
   },
   welcome: {
-    title: 'Welcome to Crew Deck',
+    title: 'Welcome to Koolo Deck',
     skipTitle: 'Skip — you can re-open this from Settings',
     skipLabel: 'Skip',
     step1Title: 'Pick your CLI',
-    step1Desc: 'Choose a direct CLI command for each terminal. Claude Code, Codex CLI, and OpenCode can run side by side.',
-    cliClaudeDesc: 'Claude Code',
+    step1Desc: 'Which command should open in each new terminal? Pick the CLI that matches your backend model. Both work side-by-side.',
+    cliClaudeDesc: 'Claude Code CLI',
     cliCodexDesc: 'OpenAI Codex CLI',
     customLabel: 'Or type your own:',
     useThis: 'Use this',
-    step2Title: 'MCP — connect CLIs to Crew Deck',
+    step2Title: 'MCP — connect CLIs to Koolo Deck',
     back: '← Back',
     reregister: 'Re-register',
     continue: 'Continue →',
@@ -601,16 +701,16 @@ const en: Strings = {
     step3Desc: 'A few things to try next:',
     step3Items: [
       'Click <b>+</b> in the agent sidebar to spawn a terminal, then <b>Start</b> to launch your CLI.',
-      'Open <b>Manage Roles</b> to create a <i>manager</i> role that dispatches to workers. Pre-built templates (Frontend, Backend, Security, …) are a click away.',
+      'Open <b>Manage Roles</b> to create a <i>manager</i> role that dispatches to workers. Pre-built templates (Frontend, Backend, Security, Growth, …) are a click away.',
       'Check the ☑ box on any card to add it to the tile grid; drag card order in the sidebar to rearrange. <b>Shift+Cmd+Enter</b> zooms the focused pane.',
       'When you need to audit agent memory, open <b>Settings → Memory</b>.',
     ],
-    start: 'Start using Crew Deck',
+    start: 'Start using Koolo Deck',
   },
   featureGuide: {
-    title: 'Crew Deck Features',
+    title: 'Koolo Deck Features',
     cta: 'Get started →',
-    intro: { title: 'Multi-agent terminal workspace', desc: 'Crew Deck runs multiple AI agents side by side. They share memory, message each other, and coordinate tasks.' },
+    intro: { title: 'Multi-agent terminal workspace', desc: 'Koolo Deck runs multiple AI agents side by side. They share memory, message each other, and coordinate tasks.' },
     multiAgent: { name: 'Multi-Agent', desc: 'Run Claude, Codex, or OpenCode side by side in one workspace. Agents share memory, message each other, and coordinate tasks — e.g. a manager agent splits work and dispatches to worker agents that run in parallel.' },
     browser: { name: 'Browser', desc: 'Chrome companion extension lets an agent drive the page you are viewing — inspect React props/hooks, mock API responses, take screenshots, or draw a box on an element to resolve it straight to source file:line for editing.' },
     plans: { name: 'Plans & Topics', desc: 'Multi-step plans let a manager split work into steps, dispatch to workers, and track progress — each step can run a verify hook like npm test. The topic board surfaces ambiguous decisions for your sign-off before agents act.' },
@@ -621,14 +721,18 @@ const en: Strings = {
     reloadWindow: 'Refresh window layout',
     switchMode: 'Switch Lite/Pro mode',
     collapseSidebar: 'Collapse sidebar',
+    detachPane: 'Detach this pane to its own window',
+    showSidebar: 'Hide / show sidebar',
+    paneDetachedHint: 'Detached to its own window — close that window to bring it back.',
     newTerminal: 'New terminal',
     more: 'More',
     settings: 'Settings',
     manageRoles: 'Manage agent roles',
     browseMemory: 'Browse agent memory files',
     dailyDigest: "Daily digest (today's team activity)",
+    watchOffice: 'Watch agents in the office',
+    sendFeedback: 'Send feedback / report a bug',
     chatMode: 'Chat mode (hide terminals, focus on messages)',
-  askCrewAi: 'Ask Crew Deck AI',
     layoutConfig: 'Layout config',
     showCrewPanel: 'Show crew panel',
     collapseExpand: 'Collapse / expand (Cmd+\\)',
@@ -648,6 +752,7 @@ const en: Strings = {
     exportRoles: 'Export all roles as JSON',
     importRoles: 'Import roles from JSON',
     createTeam: 'Create new team',
+    teamEmptyHint: 'Drag roles here to add to this team',
     newRoleQuick: 'Create a new role quickly (name + cwd only)',
     pickFolder: 'Pick folder…',
     close: 'Close',
@@ -660,6 +765,7 @@ const en: Strings = {
     roles: 'Roles',
     memory: 'Memory',
     digest: 'Digest',
+    office: 'Office',
     export: 'Export',
     import: 'Import',
     newTeam: 'New',
@@ -678,7 +784,7 @@ const en: Strings = {
     },
     appearance: {
       themeTitle: 'Theme',
-      themeHint: 'Switch between dark and light colour schemes. Stored locally; applied on next launch. Most UI uses the design tokens so it follows the theme automatically — a few decorative surfaces (message-fly animation) keep their own colours for now.',
+      themeHint: 'Switch between dark and light colour schemes. Stored locally; applied on next launch. Most UI uses the design tokens so it follows the theme automatically — a few decorative surfaces (office view, message-fly animation) keep their own colours for now.',
       darkLabel: 'Dark',
       lightLabel: 'Light',
     },
@@ -689,9 +795,9 @@ const en: Strings = {
       uninstallBtn: 'Uninstall',
       uninstallingBtn: 'Uninstalling…',
       loadingHint: 'Loading…',
-      installedHint: 'Hooks installed. Stop and SessionStart events keep the agent grid in sync with the active turn and session.',
+      installedHint: 'Hook installed. Bridges Claude Code\'s Stop event into Koolo Deck so the agent grid knows when a turn actually ended (instead of inferring idleness from PTY silence). Also forwards idle alerts to Telegram when configured.',
       partialHint: 'Partially installed — click Install to repair (overwrites any prior install of the same hooks).',
-      notInstalledHint: 'Bridges Claude Code Stop and SessionStart events into Crew Deck. Click Install to wire the hooks into ~/.claude/settings.json.',
+      notInstalledHint: 'Bridges Claude Code\'s Stop event into Koolo Deck so the agent grid knows when a turn actually ended (instead of inferring idleness from PTY silence). Also forwards idle alerts to Telegram when configured. Click Install to wire the hook into ~/.claude/settings.json.',
     },
     codexHooks: {
       title: 'Codex Hooks',
@@ -701,15 +807,15 @@ const en: Strings = {
       uninstallingBtn: 'Uninstalling…',
       loadingHint: 'Loading…',
       codexNotInstalledHint: 'Codex CLI not detected. Install Codex CLI first, then reload.',
-      activeHint: '✓ Codex hooks are active. Stop and SessionStart events bridge into Crew Deck.',
+      activeHint: '✓ Codex hooks are active. Stop, SessionStart, and PermissionRequest events bridge into Koolo Deck.',
       partialHint: '⚠ Partially installed — click Install to repair (overwrites any prior install of the same hooks).',
-      notInstalledHint: 'ⓘ Not installed. Click Install to bridge Codex CLI hooks into Crew Deck.',
-      mainHint: 'Bridges Codex CLI\'s Stop and SessionStart events into Crew Deck so the agent grid tracks turn-end. On first Codex launch after install, open Codex and run <code>/hooks</code> to approve crew-deck hooks (trust gate).',
+      notInstalledHint: 'ⓘ Not installed. Click Install to bridge Codex CLI hooks into Koolo Deck.',
+      mainHint: 'Bridges Codex CLI\'s Stop, SessionStart, and PermissionRequest events into Koolo Deck so the agent grid tracks turn-end and permission prompts. On first Codex launch after install, open Codex and run <code>/hooks</code> to approve crew-deck hooks (trust gate).',
     },
     extension: {
       title: 'Browser Extension',
       showInFinderBtn: 'Show in Finder →',
-      hintIntro: 'Crew Deck ships a Chrome extension that lets you send web-page questions into the app.<br><br>',
+      hintIntro: 'Koolo Deck ships a Chrome extension that lets you send web-page questions into the app.<br><br>',
       installLabel: '<b>Install:</b>',
       installSteps: [
         'Copy the extension path — click the box below (or use <b>Show in Finder</b> above)',
@@ -721,15 +827,15 @@ const en: Strings = {
       copyToFolderBtn: 'Copy to folder…',
       resetToBundledBtn: 'Reset to bundled',
       pathBoxTitle: 'Click to copy',
-      pathHint: 'The default path is inside the <code>.app</code> bundle — moves on reinstall. <b>Copy to folder</b> clones the extension to a stable location you pick (e.g. <code>~/Documents</code>), and Crew Deck will re-sync there on every launch so updates auto-propagate (after <code>chrome://extensions</code> reload).',
-      afterInstallHint: 'After install, pin the Crew Deck icon and click it on any web page to open the floating companion panel.',
-      updateHint: '<b>When Crew Deck updates:</b> return to <code>chrome://extensions</code> and click the 🔄 reload icon on the Crew Deck card so the new extension bits take effect.',
+      pathHint: 'The default path is inside the <code>.app</code> bundle — moves on reinstall. <b>Copy to folder</b> clones the extension to a stable location you pick (e.g. <code>~/Documents</code>), and Koolo Deck will re-sync there on every launch so updates auto-propagate (after <code>chrome://extensions</code> reload).',
+      afterInstallHint: 'After install, pin the Koolo Deck icon and click it on any web page to open the floating companion panel.',
+      updateHint: '<b>When Koolo Deck updates:</b> return to <code>chrome://extensions</code> and click the 🔄 reload icon on the Koolo Deck card so the new extension bits take effect.',
     },
     general: {
       quickStartTitle: 'Quick start',
       terminalCmdLabel: 'Terminal Command',
-      terminalCmdPlaceholder: 'e.g. claude, codex, opencode',
-      terminalCmdHint: 'Crew Deck runs the CLI command configured for each new terminal. Use <code>claude</code>, <code>codex</code>, or <code>opencode</code> directly.',
+      terminalCmdPlaceholder: 'e.g. claude, codex, claude',
+      terminalCmdHint: 'The CLI Koolo Deck runs in each new terminal. <code>claude</code> launches Claude Code; use <code>codex</code> for Codex CLI.',
       projectRootLabel: 'Default Working Directory',
       projectRootPlaceholder: '~ (home directory)',
       pickRootTitle: 'Choose folder…',
@@ -746,7 +852,7 @@ const en: Strings = {
     },
     mcp: {
       title: 'MCP Servers',
-      hint: 'MCP (Model Context Protocol) — third-party tool servers that your agents can call from any Crew Deck terminal. The crew MCP server (built-in) is auto-registered; this panel lists servers from <code>~/.claude.json</code>, <code>~/.config/opencode/opencode.jsonc</code>, and <code>~/.codex/config.toml</code>. Toggle, edit config, or delete. Install new ones via your agent or by editing those files. Restart agents after changes.',
+      hint: 'MCP (Model Context Protocol) — third-party tool servers that your agents can call from any Koolo Deck terminal. The crew MCP server (built-in) is auto-registered; this panel lists servers from <code>~/.claude.json</code>, <code>~/.config/opencode/opencode.jsonc</code>, and <code>~/.codex/config.toml</code>. Toggle, edit config, or delete. Install new ones via your agent or by editing those files. Restart agents after changes.',
       loadingHint: 'Loading…',
       emptyHint: 'No MCP servers installed.',
       savingBtn: 'Saving…',
@@ -766,18 +872,21 @@ const en: Strings = {
     },
     models: {
       claudeTitle: 'Claude models',
+      syncClaudeBtnTitle: 'Spawn `claude` and replace this list with its model menu',
+      syncBtn: 'Sync models',
       configuredLabel: 'Configured model IDs',
       removeBtnTitle: 'Remove',
-      claudeInputPlaceholder: 'e.g. sonnet',
+      claudeInputPlaceholder: 'e.g. bedrock-claude-4-6-sonnet',
       addBtn: 'Add',
-      claudeHint: 'Available in the sidebar model switcher and the agent <code>switch_model</code> MCP tool. Used by roles that launch <code>claude</code> directly.',
+      claudeHint: 'Available in the sidebar model switcher, and the agent <code>switch_model</code> MCP tool. Used by roles with <code>claude</code> startCommand.',
       opencodeTitle: 'OpenCode models',
-      opencodeInputPlaceholder: 'e.g. provider/model',
-      opencodeHint: 'Used by roles that launch <code>opencode</code> directly. Enter a model ID in <code>provider/model</code> format.',
+      syncOpencodeBtnTitle: 'Spawn `opencode` and replace this list with its model menu',
+      opencodeInputPlaceholder: 'e.g. GLM-5.2',
+      opencodeHint: 'Used by roles with <code>opencode</code> startCommand. Pass bare model id (e.g. <code>GLM-5.2</code>) — no provider prefix needed.',
     },
     notifications: {
       soundTitle: 'Sound',
-      soundToggle: 'Play a short Glass ding for user notifications',
+      soundToggle: 'Play a short Glass ding when an agent calls <code>notify_user</code>',
       soundHint: 'Uncheck for quiet mode — you\'ll still get the dock bounce, window flash, and Telegram push (if configured), just without audio. macOS only.',
     },
     opencodeBar: {
@@ -804,16 +913,38 @@ const en: Strings = {
       uninstallBtn: 'Uninstall',
       uninstallingBtn: 'Uninstalling…',
       loadingHint: 'Loading…',
-      activeHint: 'Crew Deck statusline is active — each agent card will show context % from Claude\'s output.',
+      activeHint: 'Koolo Deck statusline is active — each agent card will show context % from Claude\'s output.',
       customHint: (cmd) => `You have a custom statusline (${cmd}…). Install to add Crew's context marker — your existing statusline is chained, visual stays the same.`,
-      notInstalledHint: 'No Claude statusline detected. Install Crew Deck\'s minimal statusline so Claude Code reports its context % on every turn — the sidebar agent card reads that and shows the bar. Distinct from the Opencode Context Bar (which does the same for opencode agents).',
+      notInstalledHint: 'No Claude statusline detected. Install Koolo Deck\'s minimal statusline so Claude Code reports its context % on every turn — the sidebar agent card reads that and shows the bar. Distinct from the Opencode Context Bar (which does the same for opencode agents).',
     },
     system: {
+      updateTitle: '↻ Update',
+      downloadedTitle: (v) => `✓ Downloaded v${v}`,
+      restartNowBtn: 'Restart now',
+      downloadedHint: 'Update ready. Click <strong>Restart now</strong> to swap the app and relaunch. All running agents will be killed; sessions resume on next launch.',
+      failedTitle: '✗ Update failed',
+      dismissBtn: 'Dismiss',
+      updatesTitle: 'Updates',
+      checkingBtn: 'Checking…',
+      checkNowBtn: 'Check now',
+      downloadBtn: 'Download',
+      currentLabel: 'Current:',
+      latestLabel: 'Latest:',
+      updateAvailableLabel: '↑ update available',
+      upToDateLabel: '✓ up to date',
+      autoDownloadingLabel: 'Auto-downloading…',
+      downloadedReadyLabel: (v) => `v${v} downloaded and ready.`,
+      autoDownloadHint: 'Will auto-download in background when a new version is detected.',
+      checkingLatestLabel: 'Checking latest version…',
+      downloadingLabel: 'Downloading…',
+      installingLabel: 'Installing…',
+      restartingLabel: 'Restarting…',
+      failedLabel: 'Failed',
       prereqTitle: '⚠ Prerequisites',
       openingBtn: 'Opening…',
       installXcodeBtn: 'Install Xcode CLI Tools',
       xcodeNotFoundHint: 'Xcode Command Line Tools not found. Agent CLIs (Claude, Codex, opencode) use <code>git</code> internally — without these tools macOS shows <code>xcode-select: note: No developer tools were found</code>. Click Install to open the macOS system dialog.',
-      gitStubHint: '<code>git</code> resolves to <code>/usr/bin/git</code> (Apple stub) — Xcode CLI tools installed but <code>git</code> is still the stub. Restart Crew Deck (the app inherited a stale PATH before the install completed). If still broken, run <code>xcode-select --install</code> in Terminal and reboot.',
+      gitStubHint: '<code>git</code> resolves to <code>/usr/bin/git</code> (Apple stub) — Xcode CLI tools installed but <code>git</code> is still the stub. Restart Koolo Deck (the app inherited a stale PATH before the install completed). If still broken, run <code>xcode-select --install</code> in Terminal and reboot.',
       gitNotFoundHint: '<code>git</code> not found in PATH. Install via <code>xcode-select --install</code> or <code>brew install git</code>.',
       memoryTitle: 'Memory',
       viewBtn: 'View →',
@@ -829,14 +960,14 @@ const en: Strings = {
     },
     telegram: {
       remoteLabel: 'Allow remote commands',
-      remoteHint: 'Private chat only. Use /help, /agents, /status or /send ROLE MESSAGE. Start the agent locally first. Do not share the bot with other services.',
+      remoteHint: 'Private chat only. Commands: /help, /peers (/p, /status), /list, /send (or @role / to role), /s (screenshot), /d (live dashboard), /check, /press, /explain, /cancel, /model, /restart, /sticky, /plans, /retro. Start the agent locally first; do not share the bot with other services.',
       title: 'Telegram',
       enabledLabel: 'Enabled',
-      hint: 'When an agent sends <code>send_message({to:"user", content})</code>, Crew Deck sends it to this chat. Setup: message <code>@BotFather</code> in Telegram → create a bot → paste its token below → message your bot → click <b>Auto-detect</b> to fill the chat id. Use explicit commands when remote control is enabled. Stored locally in <code>~/.crew-deck/state.json</code>.',
+      hint: 'Receive agent <code>notify_user</code> events on your phone via a Telegram bot. Setup flow: message <code>@BotFather</code> in Telegram → create a new bot → paste the bot token below → message your bot from Telegram → click <b>Auto-detect</b> to fill the chat id. Stored locally in <code>~/.koolo-deck/state.json</code>.',
       botTokenLabel: 'Bot Token',
       botTokenSavedPlaceholder: '(saved — leave masked to keep)',
       botTokenPlaceholder: '12345:AAH-xxxxxxxx (from @BotFather)',
-      botTokenHint: 'Paste once; stored locally in <code>~/.crew-deck/state.json</code>. Re-opens show it masked (<code>••••</code>) — editing replaces, leaving it masked keeps the saved value.',
+      botTokenHint: 'Paste once; stored locally in <code>~/.koolo-deck/state.json</code>. Re-opens show it masked (<code>••••</code>) — editing replaces, leaving it masked keeps the saved value.',
       chatIdLabel: 'Chat ID',
       chatIdPlaceholder: 'numeric id, e.g. 719328994',
       autoDetectBtnTitle: 'Pick the chat id of whoever most recently messaged your bot',
@@ -847,7 +978,7 @@ const en: Strings = {
     },
     workflows: {
       title: 'Workflow templates',
-      hint: 'Markdown files under <code>~/.crew-deck/workflows/</code>. Used by the <strong>+ New Plan</strong> modal\'s Workflow picker — selected templates get inlined into the plan\'s Context.',
+      hint: 'Markdown files under <code>~/.koolo-deck/workflows/</code>. Used by the <strong>+ New Plan</strong> modal\'s Workflow picker — selected templates get inlined into the plan\'s Context.',
     },
     workspaceIO: {
       title: 'Workspace',
@@ -875,6 +1006,45 @@ const en: Strings = {
     helpTypeHtml: 'embed a local HTML file.',
     helpExampleLabel: 'Example (exec)',
     helpFieldsLabel: 'Fields',
+  },
+  liveVoice: {
+    title: 'Live',
+    phaseIdle: 'Idle',
+    phaseConnecting: 'Connecting…',
+    phaseListening: 'Listening',
+    phaseSpeaking: 'AI responding',
+    phaseDraining: 'Finishing',
+    phaseCooldown: 'Waiting',
+    settings: 'Settings',
+    mute: 'Mute',
+    unmute: 'Unmute',
+    interrupt: 'Interrupt',
+    regionShot: 'Snip',
+    latestShot: 'Latest view',
+    aiMute: 'Silence AI',
+    aiUnmute: 'Unmute AI',
+    typeMode: 'Type mode',
+    typeModeOn: 'Typing',
+    bargeIn: 'Barge-in',
+    bargeInHint: 'When enabled, mic stays on while AI speaks — speak to interrupt',
+    startCall: 'Start call',
+    endCall: 'End call',
+    apiKey: 'Gemini API Key',
+    voice: 'Voice',
+    model: 'Model',
+    style: 'Style',
+    styleConcise: 'Concise',
+    styleNormal: 'Normal',
+    styleDetailed: 'Detailed',
+    save: 'Save',
+    preview: 'Preview',
+    emptyHint: 'Click 📞 to start a call. Say "tell [role] to [task]" to assign work.',
+    connected: 'Connected — you can speak now',
+    callEnded: 'Call ended',
+    callTimeout: 'Call reached 15 min limit',
+    pendingConfirm: 'Pending confirmation',
+    sent: 'Sent',
+    cancelled: 'Cancelled',
   },
   plans: {
     panelTitle: 'Plans',
@@ -959,7 +1129,32 @@ const en: Strings = {
     collapse: 'collapse',
     openFullContent: '📎 Open full content',
   },
-
+  tokenChip: {
+    budgetTitle: 'Token budget',
+    needVerify: 'Need verify',
+    notVerifiedTitle: 'Not verified — click to start verification',
+    unavailableTitle: (err) => `Token budget unavailable: ${err}`,
+    notConfiguredTitle: 'Token budget not configured',
+    budgetDetail: (spend, max, pct) => `Usage: $${spend} of $${max} used (${pct}%)`,
+    resetsAt: (time) => `resets at ${time}`,
+    cycle: (duration) => `${duration} cycle`,
+    budgetUnavailable: 'budget unavailable',
+    percentUsed: (pct) => `${pct}% used`,
+    percentResets: (pct, reset) => `${pct}% · resets ${reset}`,
+    modalTitle: 'Token Usage',
+    cacheHitRate: 'Cache hit rate',
+    assistantMessages: 'Assistant messages',
+    noTerminals: 'No terminals with token usage in this range.',
+    modelsInUse: 'Models in use:',
+    rangeToday: 'Today',
+    rangeWeek: 'Past 7 days',
+    rangeMonth: 'Past 30 days',
+    rangeAll: 'All sessions',
+    loadingHint: 'Loading…',
+    reloadTitle: 'Reload',
+    totalTokensLabel: (range) => `${range} · total tokens`,
+    generatedStamp: (time) => `Generated ${time} · token volume from transcripts (not billing)`,
+  },
   workflows: {
     newButton: '+ New',
     loadDefaults: 'Load defaults…',
@@ -1003,7 +1198,7 @@ const en: Strings = {
     menuHeader: 'Quick Presets',
     fabTitle: 'Quick presets',
     spawnWorker: { label: 'Spawn new role', prompt: 'Create a new role using mcp__crew__spawn_worker, roleName: <new-name>, cwd: <path>' },
-    showCard: { label: 'Show a card', prompt: 'Make a card using mcp__crew__show_card, content:' },
+    showCard: { label: 'Explain it as a card', prompt: 'Explain your last answer to me properly as a card (mcp__crew__show_card with markdown): conclusion first, then why, then detail; draw a flow or a comparison table where it helps.' },
     topicBoard: { label: 'New topic', prompt: 'Open a new topic using mcp__crew__topic_board_push, question:' },
     plan: { label: 'Create plan', prompt: 'Create a plan using mcp__crew__plan, goal:, steps:' },
     paneTitle: 'Presets',
@@ -1024,7 +1219,7 @@ const en: Strings = {
   },
   annotate: {
     permissionTitle: 'Screen Recording Permission Required',
-    permissionMsg: 'Crew Deck needs Screen Recording permission to capture your screen. Click below to open System Settings, then enable Crew Deck under Privacy & Security → Screen Recording, and relaunch the app.',
+    permissionMsg: 'Koolo Deck needs Screen Recording permission to capture your screen. Click below to open System Settings, then enable Koolo Deck under Privacy & Security → Screen Recording, and relaunch the app.',
     permissionBtn: 'Open System Settings',
     monitorFabLabel: 'Capture monitored region & ask agent',
     monitorPrompt: 'Use `crew_capture_region` to capture',
@@ -1046,7 +1241,7 @@ const zhTW: Strings = {
       { label: 'Memory', desc: '記住跨 session 不掉的知識。<br>`remember()` 寫、`recall()` 讀，四種 scope：role / shared / crew-role / crew-shared。<br>例：把「BE 回 A 不回 B」存成 gotcha，下個 agent 開工自動讀到，不用你重講。' },
       { label: 'Plans', desc: 'manager 拆工作成步驟、派給多個 worker、追蹤進度。<br>每步驟可帶 `verify` hook 跑 `npm test`，防 worker 自評盲點。<br>例：一次遷移拆 5 步給 3 個 worker 並行，誰卡住一眼看到。' },
       { label: 'Cmd+K palette', desc: '快速切 role 或傳訊。<br>Cmd+K 開、打字過濾 role / tag / cwd，Send mode 用 `to <role> <msg>` 不切 focus 直接傳。<br>例：盯 worker-A 時想問 worker-B 進度，不用切過去。' },
-      { label: 'switch_model', desc: 'session 中換 model，不丟對話 history。<br>側欄切換器或 agent `switch_model` 都行。<br>例：探索階段用 Sonnet 省錢、收尾用 Opus 補精度。' },
+      { label: 'switch_model', desc: 'session 中換 model，不丟對話 history。<br>側欄切換器、或 agent `switch_model` 都行。<br>例：探索階段用 Sonnet 省錢、收尾用 Opus 補精度。' },
       { label: 'Chrome Extension', desc: '讓 agent 操作瀏覽器、查改你正在看的頁面。<br>`inspect_react` 讀 props/hooks、`mock_api` 攔 fetch、畫框拿 `file:line`。<br>例：你說「這按鈕太小」畫個框，agent 直接改到源碼。' },
     ],
   },
@@ -1092,22 +1287,22 @@ const zhTW: Strings = {
       'notifications':  { title: '通知', sub: '音效與 Telegram 推送' },
       'advanced':       { title: '指令', sub: 'Worker 預設、context bar、statusline' },
       'hooks':          { title: 'Hooks', sub: 'Claude Code 與 Codex CLI hook 橋接' },
-      'system':         { title: '系統', sub: '記憶、診斷' },
+      'system':         { title: '系統', sub: '更新、記憶、診斷' },
       'workspace-io':   { title: 'Workspace I/O', sub: '匯出與匯入 workspace 設定' },
       'help':           { title: '說明', sub: '功能手冊 / 功能手冊' },
     },
   },
   welcome: {
-    title: '歡迎使用 Crew Deck',
+    title: '歡迎使用 Koolo Deck',
     skipTitle: '略過 — 之後可從 Settings 重新開啟',
     skipLabel: '略過',
     step1Title: '選擇你的 CLI',
-    step1Desc: '為每個新 terminal 選擇直接啟動的 CLI 指令。Claude Code、Codex CLI 與 OpenCode 可同時使用。',
-    cliClaudeDesc: 'Claude Code',
+    step1Desc: '每個新 terminal 要用哪個指令？選符合你後端 model 的 CLI，兩者可並存。',
+    cliClaudeDesc: 'Claude Code CLI',
     cliCodexDesc: 'OpenAI Codex CLI',
     customLabel: '或輸入你自己的：',
     useThis: '使用這個',
-    step2Title: 'MCP — 把 CLI 接上 Crew Deck',
+    step2Title: 'MCP — 把 CLI 接上 Koolo Deck',
     back: '← 上一步',
     reregister: '重新註冊',
     continue: '繼續 →',
@@ -1119,12 +1314,12 @@ const zhTW: Strings = {
       '勾任何卡片的 ☑ 加入 tile grid；在側欄拖曳卡片排序。<b>Shift+Cmd+Enter</b> 放大聚焦的 pane。',
       '需要查看 agent 記憶時，打開 <b>Settings → Memory</b>。',
     ],
-    start: '開始使用 Crew Deck',
+    start: '開始使用 Koolo Deck',
   },
   featureGuide: {
-    title: 'Crew Deck 功能',
+    title: 'Koolo Deck 功能',
     cta: '開始使用 →',
-    intro: { title: '多 Agent 終端工作區', desc: 'Crew Deck 同時運行多個 AI agent，共享記憶、互傳訊息、協調任務。' },
+    intro: { title: '多 Agent 終端工作區', desc: 'Koolo Deck 同時運行多個 AI agent，共享記憶、互傳訊息、協調任務。' },
     multiAgent: { name: '多 Agent', desc: '同一工作區同時跑 Claude、Codex 或 OpenCode。Agent 間共享記憶、互傳訊息、協調任務，例如 manager agent 拆工作後派給多個 worker agent 並行處理。' },
     browser: { name: '瀏覽器', desc: 'Chrome companion extension 讓 agent 操作你正在看的頁面：inspect React props/hooks、mock API 回應、截圖，或在元素上畫框直接定位到源碼 file:line 來改。' },
     plans: { name: '計畫 & 議題版', desc: '多步驟計畫讓 manager 拆工作、派 worker、追蹤進度，每步驟可跑 verify hook 如 npm test。議題版把模糊決策推給你簽核，agent 才動手。' },
@@ -1135,14 +1330,18 @@ const zhTW: Strings = {
     reloadWindow: '重新整理視窗版面',
     switchMode: '切換 Lite/Pro 模式',
     collapseSidebar: '收合側欄',
+    detachPane: '把這個 pane 分離到獨立視窗',
+    showSidebar: '隱藏／顯示側欄',
+    paneDetachedHint: '已分離到另一個視窗 — 關掉那個視窗即可收回。',
     newTerminal: '新 terminal',
     more: '更多',
     settings: '設定',
     manageRoles: '管理 agent roles',
     browseMemory: '瀏覽 agent 記憶檔',
     dailyDigest: '每日摘要（今日團隊動態）',
+    watchOffice: '看 agent 在辦公室',
+    sendFeedback: '回報問題 / 送 feedback',
     chatMode: 'Chat 模式（隱藏 terminal，專注訊息）',
-  askCrewAi: '問 Crew Deck AI',
     layoutConfig: '版面設定',
     showCrewPanel: '顯示 crew 面板',
     collapseExpand: '收合 / 展開 (Cmd+\\)',
@@ -1162,6 +1361,7 @@ const zhTW: Strings = {
     exportRoles: '匯出所有 role 為 JSON',
     importRoles: '從 JSON 匯入 role',
     createTeam: '建立新 team',
+    teamEmptyHint: '拖曳 role 到此加入 team',
     newRoleQuick: '快速建立新 role（僅名稱 + cwd）',
     pickFolder: '選擇資料夾…',
     close: '關閉',
@@ -1174,6 +1374,7 @@ const zhTW: Strings = {
     roles: '角色',
     memory: '記憶',
     digest: '摘要',
+    office: '辦公室',
     export: '匯出',
     import: '匯入',
     newTeam: '新增',
@@ -1192,7 +1393,7 @@ const zhTW: Strings = {
     },
     appearance: {
       themeTitle: '主題',
-      themeHint: '切換深色與淺色配色。儲存於本機；下次啟動時套用。大部分 UI 使用 design tokens 所以會自動跟隨主題 — 少數裝飾性表面（message-fly 動畫）暫時保留自己的顏色。',
+      themeHint: '切換深色與淺色配色。儲存於本機；下次啟動時套用。大部分 UI 使用 design tokens 所以會自動跟隨主題 — 少數裝飾性表面（office view、message-fly 動畫）暫時保留自己的顏色。',
       darkLabel: '深色',
       lightLabel: '淺色',
     },
@@ -1203,9 +1404,9 @@ const zhTW: Strings = {
       uninstallBtn: '解除安裝',
       uninstallingBtn: '解除安裝中…',
       loadingHint: '載入中…',
-      installedHint: 'Hooks 已安裝。Stop 與 SessionStart 事件會同步 agent grid 的 turn 和 session 狀態。',
+      installedHint: 'Hook 已安裝。將 Claude Code 的 Stop 事件橋接進 Koolo Deck，讓 agent grid 知道一個 turn 何時真正結束（而非從 PTY 靜默推論閒置）。同時在設定後轉發閒置警報到 Telegram。',
       partialHint: '部分安裝 — 點擊安裝來修復（會覆寫先前相同 hook 的安裝）。',
-      notInstalledHint: '將 Claude Code 的 Stop 與 SessionStart 事件橋接進 Crew Deck。點擊安裝將 hooks 寫入 ~/.claude/settings.json。',
+      notInstalledHint: '將 Claude Code 的 Stop 事件橋接進 Koolo Deck，讓 agent grid 知道一個 turn 何時真正結束（而非從 PTY 靜默推論閒置）。同時在設定後轉發閒置警報到 Telegram。點擊安裝將 hook 寫入 ~/.claude/settings.json。',
     },
     codexHooks: {
       title: 'Codex Hooks',
@@ -1215,15 +1416,15 @@ const zhTW: Strings = {
       uninstallingBtn: '解除安裝中…',
       loadingHint: '載入中…',
       codexNotInstalledHint: '未偵測到 Codex CLI。請先安裝 Codex CLI，再重新載入。',
-      activeHint: '✓ Codex hooks 已啟用。Stop 和 SessionStart 事件已橋接進 Crew Deck。',
+      activeHint: '✓ Codex hooks 已啟用。Stop、SessionStart 和 PermissionRequest 事件已橋接進 Koolo Deck。',
       partialHint: '⚠ 部分安裝 — 點擊安裝來修復（會覆寫先前相同 hook 的安裝）。',
-      notInstalledHint: 'ⓘ 尚未安裝。點擊安裝將 Codex CLI hooks 橋接進 Crew Deck。',
-      mainHint: '將 Codex CLI 的 Stop 和 SessionStart 事件橋接進 Crew Deck，讓 agent grid 追蹤 turn 結束。安裝後首次啟動 Codex 時，請開啟 Codex 並執行 <code>/hooks</code> 來核准 crew-deck hooks（信任閘道）。',
+      notInstalledHint: 'ⓘ 尚未安裝。點擊安裝將 Codex CLI hooks 橋接進 Koolo Deck。',
+      mainHint: '將 Codex CLI 的 Stop、SessionStart 和 PermissionRequest 事件橋接進 Koolo Deck，讓 agent grid 追蹤 turn 結束與 permission 提示。安裝後首次啟動 Codex 時，請開啟 Codex 並執行 <code>/hooks</code> 來核准 crew-deck hooks（信任閘道）。',
     },
     extension: {
       title: '瀏覽器擴充',
       showInFinderBtn: '在 Finder 中顯示 →',
-      hintIntro: 'Crew Deck 隨附 Chrome 擴充，讓你把網頁問題送進 app。<br><br>',
+      hintIntro: 'Koolo Deck 隨附 Chrome 擴充，讓你把網頁問題送進 app。<br><br>',
       installLabel: '<b>安裝：</b>',
       installSteps: [
         '複製擴充路徑 — 點擊下方框（或用上方的 <b>在 Finder 中顯示</b>）',
@@ -1235,15 +1436,15 @@ const zhTW: Strings = {
       copyToFolderBtn: '複製到資料夾…',
       resetToBundledBtn: '重設為內建',
       pathBoxTitle: '點擊複製',
-      pathHint: '預設路徑在 <code>.app</code> bundle 內 — 重新安裝時會移動。<b>複製到資料夾</b> 將擴充複製到你選的穩定位置（例如 <code>~/Documents</code>），Crew Deck 每次啟動都會重新同步，更新自動傳播（需在 <code>chrome://extensions</code> 重新載入）。',
-      afterInstallHint: '安裝後，釘選 Crew Deck 圖示並在任何網頁點擊它來開啟浮動 companion 面板。',
-      updateHint: '<b>Crew Deck 更新後：</b>回到 <code>chrome://extensions</code> 並點擊 Crew Deck 卡片上的 🔄 重新載入圖示，讓新的擴充生效。',
+      pathHint: '預設路徑在 <code>.app</code> bundle 內 — 重新安裝時會移動。<b>複製到資料夾</b> 將擴充複製到你選的穩定位置（例如 <code>~/Documents</code>），Koolo Deck 每次啟動都會重新同步，更新自動傳播（需在 <code>chrome://extensions</code> 重新載入）。',
+      afterInstallHint: '安裝後，釘選 Koolo Deck 圖示並在任何網頁點擊它來開啟浮動 companion 面板。',
+      updateHint: '<b>Koolo Deck 更新後：</b>回到 <code>chrome://extensions</code> 並點擊 Koolo Deck 卡片上的 🔄 重新載入圖示，讓新的擴充生效。',
     },
     general: {
       quickStartTitle: '快速開始',
       terminalCmdLabel: 'Terminal 指令',
-      terminalCmdPlaceholder: '例如 claude、codex、opencode',
-      terminalCmdHint: 'Crew Deck 在每個新 terminal 執行設定的 CLI。請直接使用 <code>claude</code>、<code>codex</code> 或 <code>opencode</code>。',
+      terminalCmdPlaceholder: '例如 claude, codex, claude',
+      terminalCmdHint: 'Koolo Deck 在每個新 terminal 執行的 CLI。<code>claude</code> 啟動 Claude Code；用 <code>codex</code> 啟動 Codex CLI。',
       projectRootLabel: '預設工作目錄',
       projectRootPlaceholder: '~（家目錄）',
       pickRootTitle: '選擇資料夾…',
@@ -1260,7 +1461,7 @@ const zhTW: Strings = {
     },
     mcp: {
       title: 'MCP Servers',
-      hint: 'MCP（Model Context Protocol）— 你的 agent 可以從任何 Crew Deck terminal 呼叫的第三方工具 server。內建的 crew MCP server 會自動註冊；此面板列出 <code>~/.claude.json</code>、<code>~/.config/opencode/opencode.jsonc</code> 和 <code>~/.codex/config.toml</code> 中的 server。可切換、編輯設定或刪除。透過 agent 或直接編輯這些檔案來安裝新的。修改後請重啟 agent。',
+      hint: 'MCP（Model Context Protocol）— 你的 agent 可以從任何 Koolo Deck terminal 呼叫的第三方工具 server。內建的 crew MCP server 會自動註冊；此面板列出 <code>~/.claude.json</code>、<code>~/.config/opencode/opencode.jsonc</code> 和 <code>~/.codex/config.toml</code> 中的 server。可切換、編輯設定或刪除。透過 agent 或直接編輯這些檔案來安裝新的。修改後請重啟 agent。',
       loadingHint: '載入中…',
       emptyHint: '尚未安裝 MCP server。',
       savingBtn: '儲存中…',
@@ -1280,18 +1481,21 @@ const zhTW: Strings = {
     },
     models: {
       claudeTitle: 'Claude models',
+      syncClaudeBtnTitle: '執行 `claude` 並用其 model 選單取代此清單',
+      syncBtn: '同步模型',
       configuredLabel: '已設定的 model ID',
       removeBtnTitle: '移除',
-      claudeInputPlaceholder: '例如 sonnet',
+      claudeInputPlaceholder: '例如 bedrock-claude-4-6-sonnet',
       addBtn: '新增',
-      claudeHint: '可用於側欄 model 切換器和 agent 的 <code>switch_model</code> MCP 工具。供直接啟動 <code>claude</code> 的 role 使用。',
+      claudeHint: '可用於側欄 model 切換器和 agent 的 <code>switch_model</code> MCP 工具。供使用 <code>claude</code> startCommand 的 role 使用。',
       opencodeTitle: 'OpenCode models',
-      opencodeInputPlaceholder: '例如 provider/model',
-      opencodeHint: '供直接啟動 <code>opencode</code> 的 role 使用。請輸入 <code>provider/model</code> 格式的 model ID。',
+      syncOpencodeBtnTitle: '執行 `opencode` 並用其 model 選單取代此清單',
+      opencodeInputPlaceholder: '例如 GLM-5.2',
+      opencodeHint: '供使用 <code>opencode</code> startCommand 的 role 使用。傳入純 model id（例如 <code>GLM-5.2</code>）— 不需 provider 前綴。',
     },
     notifications: {
       soundTitle: '音效',
-      soundToggle: '收到使用者通知時播放短促的 Glass 叮聲',
+      soundToggle: '當 agent 呼叫 <code>notify_user</code> 時播放短促的 Glass 叮聲',
       soundHint: '取消勾選進入靜音模式 — 你仍會收到 dock 跳動、視窗閃爍和 Telegram 推送（若有設定），只是沒有音效。僅限 macOS。',
     },
     opencodeBar: {
@@ -1318,16 +1522,38 @@ const zhTW: Strings = {
       uninstallBtn: '解除安裝',
       uninstallingBtn: '解除安裝中…',
       loadingHint: '載入中…',
-      activeHint: 'Crew Deck statusline 已啟用 — 每張 agent 卡片會顯示來自 Claude 輸出的 context %。',
+      activeHint: 'Koolo Deck statusline 已啟用 — 每張 agent 卡片會顯示來自 Claude 輸出的 context %。',
       customHint: (cmd) => `你有一個自訂 statusline（${cmd}…）。安裝來加入 Crew 的 context 標記 — 你現有的 statusline 會被串接，視覺保持不變。`,
-      notInstalledHint: '未偵測到 Claude statusline。安裝 Crew Deck 的精簡 statusline，讓 Claude Code 在每個 turn 回報 context % — 側欄 agent 卡片讀取後顯示進度條。與 Opencode Context Bar（為 opencode agent 做同樣的事）不同。',
+      notInstalledHint: '未偵測到 Claude statusline。安裝 Koolo Deck 的精簡 statusline，讓 Claude Code 在每個 turn 回報 context % — 側欄 agent 卡片讀取後顯示進度條。與 Opencode Context Bar（為 opencode agent 做同樣的事）不同。',
     },
     system: {
+      updateTitle: '↻ 更新',
+      downloadedTitle: (v) => `✓ 已下載 v${v}`,
+      restartNowBtn: '立即重啟',
+      downloadedHint: '更新就緒。點擊 <strong>立即重啟</strong> 來替換 app 並重新啟動。所有執行中的 agent 會被終止；session 在下次啟動時恢復。',
+      failedTitle: '✗ 更新失敗',
+      dismissBtn: '關閉',
+      updatesTitle: '更新',
+      checkingBtn: '檢查中…',
+      checkNowBtn: '立即檢查',
+      downloadBtn: '下載',
+      currentLabel: '目前：',
+      latestLabel: '最新：',
+      updateAvailableLabel: '↑ 有更新',
+      upToDateLabel: '✓ 已是最新',
+      autoDownloadingLabel: '自動下載中…',
+      downloadedReadyLabel: (v) => `v${v} 已下載就緒。`,
+      autoDownloadHint: '偵測到新版本時會在背景下載。',
+      checkingLatestLabel: '檢查最新版本中…',
+      downloadingLabel: '下載中…',
+      installingLabel: '安裝中…',
+      restartingLabel: '重啟中…',
+      failedLabel: '失敗',
       prereqTitle: '⚠ 先決條件',
       openingBtn: '開啟中…',
       installXcodeBtn: '安裝 Xcode CLI Tools',
       xcodeNotFoundHint: '找不到 Xcode Command Line Tools。Agent CLI（Claude、Codex、opencode）內部使用 <code>git</code> — 沒有這些工具 macOS 會顯示 <code>xcode-select: note: No developer tools were found</code>。點擊安裝來開啟 macOS 系統對話框。',
-      gitStubHint: '<code>git</code> 解析到 <code>/usr/bin/git</code>（Apple stub）— Xcode CLI tools 已安裝但 <code>git</code> 仍是 stub。重啟 Crew Deck（app 在安裝完成前繼承了舊的 PATH）。若仍無法使用，在 Terminal 執行 <code>xcode-select --install</code> 並重開機。',
+      gitStubHint: '<code>git</code> 解析到 <code>/usr/bin/git</code>（Apple stub）— Xcode CLI tools 已安裝但 <code>git</code> 仍是 stub。重啟 Koolo Deck（app 在安裝完成前繼承了舊的 PATH）。若仍無法使用，在 Terminal 執行 <code>xcode-select --install</code> 並重開機。',
       gitNotFoundHint: 'PATH 中找不到 <code>git</code>。透過 <code>xcode-select --install</code> 或 <code>brew install git</code> 安裝。',
       memoryTitle: '記憶',
       viewBtn: '檢視 →',
@@ -1343,14 +1569,14 @@ const zhTW: Strings = {
     },
     telegram: {
       remoteLabel: '允許遠端指令',
-      remoteHint: '僅限私人聊天室本人。使用 /help、/agents、/status 或 /send 角色 訊息。先在本機啟動 Agent；請勿與其他服務共用此 Bot。',
+      remoteHint: '僅限私人聊天室本人。指令：/help、/peers（/p、/status）、/list、/send（或 @角色 / to 角色）、/s（截圖）、/d（即時監控）、/check、/press、/explain、/cancel、/model、/restart、/sticky、/plans、/retro。先在本機啟動 Agent；請勿與其他服務共用此 Bot。',
       title: 'Telegram',
       enabledLabel: '啟用',
-      hint: 'agent 呼叫 <code>send_message({to:"user", content})</code> 時，Crew Deck 會將訊息傳送到這個聊天。設定：在 Telegram 傳訊給 <code>@BotFather</code> 建立 bot，貼上 bot token，再傳訊給你的 bot，最後點擊 <b>自動偵測</b> 填入 chat id。開啟遠端控制後可使用指定指令。設定儲存在本機 <code>~/.crew-deck/state.json</code>。',
+      hint: '透過 Telegram bot 在手機接收 agent 的 <code>notify_user</code> 事件。設定流程：在 Telegram 中傳訊給 <code>@BotFather</code> → 建立新 bot → 將 bot token 貼到下方 → 從 Telegram 傳訊給你的 bot → 點擊 <b>自動偵測</b> 填入 chat id。儲存在本機 <code>~/.koolo-deck/state.json</code>。',
       botTokenLabel: 'Bot Token',
       botTokenSavedPlaceholder: '（已儲存 — 留空遮罩以保留）',
       botTokenPlaceholder: '12345:AAH-xxxxxxxx（來自 @BotFather）',
-      botTokenHint: '貼上一次即可；儲存在本機 <code>~/.crew-deck/state.json</code>。重新開啟時顯示為遮罩（<code>••••</code>）— 編輯會取代，留遮罩則保留已存值。',
+      botTokenHint: '貼上一次即可；儲存在本機 <code>~/.koolo-deck/state.json</code>。重新開啟時顯示為遮罩（<code>••••</code>）— 編輯會取代，留遮罩則保留已存值。',
       chatIdLabel: 'Chat ID',
       chatIdPlaceholder: '數字 id，例如 719328994',
       autoDetectBtnTitle: '挑選最近傳訊給你 bot 的人的 chat id',
@@ -1361,7 +1587,7 @@ const zhTW: Strings = {
     },
     workflows: {
       title: 'Workflow 模板',
-      hint: '<code>~/.crew-deck/workflows/</code> 下的 Markdown 檔案。供 <strong>+ New Plan</strong> 模態的 Workflow 選擇器使用 — 選中的模板會被內嵌到 plan 的 Context。',
+      hint: '<code>~/.koolo-deck/workflows/</code> 下的 Markdown 檔案。供 <strong>+ New Plan</strong> 模態的 Workflow 選擇器使用 — 選中的模板會被內嵌到 plan 的 Context。',
     },
     workspaceIO: {
       title: 'Workspace',
@@ -1389,6 +1615,45 @@ const zhTW: Strings = {
     helpTypeHtml: '嵌入本地 HTML 檔。',
     helpExampleLabel: '範例（exec）',
     helpFieldsLabel: '欄位',
+  },
+  liveVoice: {
+    title: 'Live',
+    phaseIdle: '待命',
+    phaseConnecting: '連線中…',
+    phaseListening: '聽你說話',
+    phaseSpeaking: 'AI 回覆中',
+    phaseDraining: '收尾中',
+    phaseCooldown: '等待中',
+    settings: '設定',
+    mute: '靜音',
+    unmute: '取消靜音',
+    interrupt: '打斷',
+    regionShot: '框選截圖',
+    latestShot: '最新畫面',
+    aiMute: 'AI 靜音',
+    aiUnmute: '恢復語音',
+    typeMode: '打字模式',
+    typeModeOn: '打字中',
+    bargeIn: '可打斷',
+    bargeInHint: '啟用時，AI 說話中麥克風保持開啟，可直接開口打斷',
+    startCall: '開始通話',
+    endCall: '結束通話',
+    apiKey: 'Gemini API Key',
+    voice: '音色',
+    model: '模型',
+    style: '風格',
+    styleConcise: '簡潔',
+    styleNormal: '正常',
+    styleDetailed: '詳細',
+    save: '儲存',
+    preview: '試聽',
+    emptyHint: '點 📞 開始通話，說出「叫 [角色] 做 [任務]」即可派工',
+    connected: '連線完成，可以開始說話',
+    callEnded: '通話結束',
+    callTimeout: '通話已達 15 分鐘上限',
+    pendingConfirm: '待確認',
+    sent: '已送出',
+    cancelled: '已取消',
   },
   plans: {
     panelTitle: 'Plans',
@@ -1473,7 +1738,32 @@ const zhTW: Strings = {
     collapse: '收合',
     openFullContent: '📎 開啟完整內容',
   },
-
+  tokenChip: {
+    budgetTitle: 'Token budget',
+    needVerify: '需驗證',
+    notVerifiedTitle: '未驗證 — 點擊開始驗證',
+    unavailableTitle: (err) => `Token budget 無法使用：${err}`,
+    notConfiguredTitle: 'Token budget 未設定',
+    budgetDetail: (spend, max, pct) => `已用 $${spend} / $${max}（${pct}%）`,
+    resetsAt: (time) => `重置時間 ${time}`,
+    cycle: (duration) => `${duration} 週期`,
+    budgetUnavailable: 'budget 無法使用',
+    percentUsed: (pct) => `已用 ${pct}%`,
+    percentResets: (pct, reset) => `${pct}% · 重置 ${reset}`,
+    modalTitle: 'Token 用量',
+    cacheHitRate: 'Cache 命中率',
+    assistantMessages: 'Assistant 訊息數',
+    noTerminals: '此範圍內沒有 token 用量的 terminal。',
+    modelsInUse: '使用中的 model：',
+    rangeToday: '今天',
+    rangeWeek: '過去 7 天',
+    rangeMonth: '過去 30 天',
+    rangeAll: '所有 session',
+    loadingHint: '載入中…',
+    reloadTitle: '重新載入',
+    totalTokensLabel: (range) => `${range} · 總 token`,
+    generatedStamp: (time) => `產生於 ${time} · token 量來自 transcript（非計費）`,
+  },
   workflows: {
     newButton: '+ 新增',
     loadDefaults: '載入預設…',
@@ -1517,7 +1807,7 @@ const zhTW: Strings = {
     menuHeader: '快捷 Presets',
     fabTitle: '快捷 Presets',
     spawnWorker: { label: '建立新角色', prompt: '幫我建立新角色，用 mcp__crew__spawn_worker，roleName：<新名>, cwd：<路徑>' },
-    showCard: { label: '建立示意卡片', prompt: '幫我做一個示意卡片，用 mcp__crew__show_card，內容：' },
+    showCard: { label: '用卡片說明', prompt: '把你剛才的回答用卡片好好跟我說明（mcp__crew__show_card，用 markdown）：先講結論，再講原因和細節，需要時畫流程圖或比較表。' },
     topicBoard: { label: '建立新議題', prompt: '幫我開一個新議題，用 mcp__crew__topic_board_push，問題：' },
     plan: { label: '建立計畫', prompt: '幫我建一個計畫，用 mcp__crew__plan，目標：，步驟：' },
     paneTitle: 'Presets',
@@ -1538,7 +1828,7 @@ const zhTW: Strings = {
   },
   annotate: {
     permissionTitle: '需要螢幕錄製權限',
-    permissionMsg: 'Crew Deck 需要螢幕錄製權限才能擷取螢幕。點下方按鈕開啟系統設定，在「隱私權與安全性 → 螢幕錄製」啟用 Crew Deck，再重開 app。',
+    permissionMsg: 'Koolo Deck 需要螢幕錄製權限才能擷取螢幕。點下方按鈕開啟系統設定，在「隱私權與安全性 → 螢幕錄製」啟用 Koolo Deck，再重開 app。',
     permissionBtn: '開啟系統設定',
     monitorFabLabel: '擷取監控區域並詢問 agent',
     monitorPrompt: '請用 `crew_capture_region` 擷取',
@@ -1559,7 +1849,7 @@ const vn: Strings = {
       { label: 'Memory', desc: 'Kiến thức tồn tại qua các session.<br>`remember()` ghi, `recall()` đọc — bốn scope: role / shared / crew-role / crew-shared.<br>vd: lưu "BE trả A không trả B" làm gotcha; agent sau tự đọc, không cần giải thích lại.' },
       { label: 'Plans', desc: 'Manager chia việc thành bước, giao cho nhiều worker, theo dõi tiến độ.<br>Mỗi bước có thể gắn `verify` hook chạy `npm test` để chặn tự báo cáo sai.<br>vd: một migration 5 bước chia 3 worker song song — nhìn một cái biết ai kẹt.' },
       { label: 'Cmd+K palette', desc: 'Chuyển role hoặc gửi tin nhanh.<br>Cmd+K mở, gõ lọc role / tag / cwd; Send mode dùng `to <role> <msg>` không chuyển focus.<br>vd: hỏi worker-B tiến độ khi đang theo dõi worker-A, không cần chuyển qua.' },
-      { label: 'switch_model', desc: 'Đổi model giữa session mà không mất lịch sử trò chuyện.<br>Dùng bộ chuyển sidebar hoặc `switch_model` của agent.<br>vd: khám phá bằng Sonnet tiết kiệm, đổi sang Opus khi hoàn tất cho chính xác.' },
+      { label: 'switch_model', desc: 'Đổi model giữa session mà không mất lịch sử trò chuyện.<br>Dùng bộ chuyển sidebar, hoặc `switch_model` của agent.<br>vd: khám phá bằng Sonnet tiết kiệm, đổi sang Opus khi hoàn tất cho chính xác.' },
       { label: 'Chrome Extension', desc: 'Cho agent điều khiển trình duyệt, xem/sửa trang bạn đang mở.<br>`inspect_react` đọc props/hooks, `mock_api` chặn fetch, vẽ khung lấy `file:line`.<br>vd: nói "nút này nhỏ quá", vẽ khung, agent sửa luôn ở mã nguồn.' },
     ],
   },
@@ -1602,25 +1892,25 @@ const vn: Strings = {
       'workflows':      { title: 'Workflows', sub: 'Mẫu workflow để tạo plan' },
       'integrations':   { title: 'Tiện ích trình duyệt', sub: 'Tiện ích companion Chrome' },
       'mcp-servers':    { title: 'MCP Servers', sub: 'Đăng ký server Model Context Protocol' },
-      'notifications':  { title: 'Thông báo', sub: 'Âm thanh và thông báo Telegram' },
+      'notifications':  { title: 'Thông báo', sub: 'Âm thanh và gửi qua Telegram' },
       'advanced':       { title: 'Lệnh', sub: 'Mặc định worker, context bar, statusline' },
       'hooks':          { title: 'Hooks', sub: 'Cầu nối hook Claude Code và Codex CLI' },
-      'system':         { title: 'Hệ thống', sub: 'Bộ nhớ, chẩn đoán' },
+      'system':         { title: 'Hệ thống', sub: 'Cập nhật, bộ nhớ, chẩn đoán' },
       'workspace-io':   { title: 'Workspace I/O', sub: 'Xuất và nhập cài đặt workspace' },
       'help':           { title: 'Trợ giúp', sub: 'Hướng dẫn tính năng / 功能手冊' },
     },
   },
   welcome: {
-    title: 'Chào mừng đến với Crew Deck',
+    title: 'Chào mừng đến với Koolo Deck',
     skipTitle: 'Bỏ qua — bạn có thể mở lại từ Settings',
     skipLabel: 'Bỏ qua',
     step1Title: 'Chọn CLI của bạn',
-    step1Desc: 'Chọn lệnh CLI trực tiếp cho mỗi terminal mới. Claude Code, Codex CLI và OpenCode có thể chạy song song.',
-    cliClaudeDesc: 'Claude Code',
+    step1Desc: 'Lệnh nào sẽ mở trong mỗi terminal mới? Chọn CLI phù hợp với model backend của bạn. Cả hai chạy song song.',
+    cliClaudeDesc: 'Claude Code CLI',
     cliCodexDesc: 'OpenAI Codex CLI',
     customLabel: 'Hoặc nhập của riêng bạn:',
     useThis: 'Dùng cái này',
-    step2Title: 'MCP — kết nối CLI với Crew Deck',
+    step2Title: 'MCP — kết nối CLI với Koolo Deck',
     back: '← Quay lại',
     reregister: 'Đăng ký lại',
     continue: 'Tiếp tục →',
@@ -1628,16 +1918,16 @@ const vn: Strings = {
     step3Desc: 'Vài việc để thử tiếp theo:',
     step3Items: [
       'Nhấn <b>+</b> trong sidebar agent để mở terminal, rồi <b>Start</b> để khởi chạy CLI.',
-      'Mở <b>Manage Roles</b> để tạo role <i>manager</i> giao việc cho worker. Mẫu sẵn (Frontend, Backend, Security, …) chỉ một click.',
+      'Mở <b>Manage Roles</b> để tạo role <i>manager</i> giao việc cho worker. Mẫu sẵn (Frontend, Backend, Security, Growth, …) chỉ một click.',
       'Đánh dấu ☑ trên bất kỳ thẻ để thêm vào tile grid; kéo thẻ trong sidebar để sắp xếp. <b>Shift+Cmd+Enter</b> phóng to pane đang focus.',
       'Khi cần xem bộ nhớ agent, mở <b>Settings → Memory</b>.',
     ],
-    start: 'Bắt đầu dùng Crew Deck',
+    start: 'Bắt đầu dùng Koolo Deck',
   },
   featureGuide: {
-    title: 'Tính năng Crew Deck',
+    title: 'Tính năng Koolo Deck',
     cta: 'Bắt đầu →',
-    intro: { title: 'Workspace terminal đa agent', desc: 'Crew Deck chạy nhiều AI agent song song. Chia sẻ bộ nhớ, nhắn tin qua agent, phối hợp nhiệm vụ.' },
+    intro: { title: 'Workspace terminal đa agent', desc: 'Koolo Deck chạy nhiều AI agent song song. Chia sẻ bộ nhớ, nhắn tin qua agent, phối hợp nhiệm vụ.' },
     multiAgent: { name: 'Đa Agent', desc: 'Chạy Claude, Codex, hoặc OpenCode song song trong một workspace. Các agent chia sẻ bộ nhớ, nhắn tin cho nhau, phối hợp nhiệm vụ — vd manager agent chia việc rồi giao cho nhiều worker agent chạy song song.' },
     browser: { name: 'Trình duyệt', desc: 'Chrome companion extension cho agent điều khiển trang bạn đang xem: inspect props/hooks React, mock phản hồi API, chụp màn hình, hoặc vẽ khung trên phần tử để định vị thẳng về file:line nguồn mà sửa.' },
     plans: { name: 'Kế hoạch & Chủ đề', desc: 'Kế hoạch nhiều bước cho manager chia việc, giao worker, theo dõi tiến độ — mỗi bước có thể chạy verify hook như npm test. Bảng chủ đề đưa quyết định mơ hồ cho bạn duyệt trước khi agent hành động.' },
@@ -1648,14 +1938,18 @@ const vn: Strings = {
     reloadWindow: 'Làm mới bố cục cửa sổ',
     switchMode: 'Chuyển chế độ Lite/Pro',
     collapseSidebar: 'Thu gọn sidebar',
+    detachPane: 'Tách pane này sang cửa sổ riêng',
+    showSidebar: 'Ẩn / hiện sidebar',
+    paneDetachedHint: 'Đã tách sang cửa sổ riêng — đóng cửa sổ đó để đưa về.',
     newTerminal: 'Terminal mới',
     more: 'Thêm',
     settings: 'Cài đặt',
     manageRoles: 'Quản lý agent roles',
     browseMemory: 'Duyệt file bộ nhớ agent',
     dailyDigest: 'Tóm tắt hàng ngày (hoạt động team hôm nay)',
+    watchOffice: 'Xem agent trong văn phòng',
+    sendFeedback: 'Gửi phản hồi / báo lỗi',
     chatMode: 'Chế độ chat (ẩn terminal, tập trung tin nhắn)',
-  askCrewAi: 'Hỏi Crew Deck AI',
     layoutConfig: 'Cấu hình bố cục',
     showCrewPanel: 'Hiển thị panel crew',
     collapseExpand: 'Thu gọn / mở rộng (Cmd+\\)',
@@ -1675,6 +1969,7 @@ const vn: Strings = {
     exportRoles: 'Xuất tất cả role ra JSON',
     importRoles: 'Nhập role từ JSON',
     createTeam: 'Tạo team mới',
+    teamEmptyHint: 'Kéo role vào đây để thêm vào team',
     newRoleQuick: 'Tạo role mới nhanh (chỉ tên + cwd)',
     pickFolder: 'Chọn thư mục…',
     close: 'Đóng',
@@ -1687,6 +1982,7 @@ const vn: Strings = {
     roles: 'Vai trò',
     memory: 'Bộ nhớ',
     digest: 'Tóm tắt',
+    office: 'Văn phòng',
     export: 'Xuất',
     import: 'Nhập',
     newTeam: 'Mới',
@@ -1706,7 +2002,7 @@ const vn: Strings = {
     },
     appearance: {
       themeTitle: 'Chủ đề',
-      themeHint: 'Chuyển giữa giao diện tối và sáng. Lưu cục bộ; áp dụng khi khởi động lại. Hầu hết UI dùng design tokens nên tự theo chủ đề — một vài bề mặt trang trí (animation message-fly) giữ màu riêng.',
+      themeHint: 'Chuyển giữa giao diện tối và sáng. Lưu cục bộ; áp dụng khi khởi động lại. Hầu hết UI dùng design tokens nên tự theo chủ đề — một vài bề mặt trang trí (office view, animation message-fly) giữ màu riêng.',
       darkLabel: 'Tối',
       lightLabel: 'Sáng',
     },
@@ -1717,9 +2013,9 @@ const vn: Strings = {
       uninstallBtn: 'Gỡ cài đặt',
       uninstallingBtn: 'Đang gỡ…',
       loadingHint: 'Đang tải…',
-      installedHint: 'Đưa sự kiện Stop và SessionStart của Claude Code vào Crew Deck để đồng bộ turn và session của agent grid.',
+      installedHint: 'Hook đã cài. Chuyển Stop event của Claude Code vào Koolo Deck để agent grid biết khi một turn thực sự kết thúc (thay vì suy luận nhàn rỗi từ PTY im lặng). Cũng chuyển tiếp cảnh báo idle đến Telegram khi được cấu hình.',
       partialHint: 'Cài một phần — nhấn Cài đặt để sửa (ghi đè mọi lần cài trước của cùng hook).',
-      notInstalledHint: 'Đưa sự kiện Stop và SessionStart của Claude Code vào Crew Deck. Nhấn Cài đặt để kết nối hooks với ~/.claude/settings.json.',
+      notInstalledHint: 'Chuyển Stop event của Claude Code vào Koolo Deck để agent grid biết khi một turn thực sự kết thúc (thay vì suy luận nhàn rỗi từ PTY im lặng). Cũng chuyển tiếp cảnh báo idle đến Telegram khi được cấu hình. Nhấn Cài đặt để kết nối hook vào ~/.claude/settings.json.',
     },
     codexHooks: {
       title: 'Codex Hooks',
@@ -1729,15 +2025,15 @@ const vn: Strings = {
       uninstallingBtn: 'Đang gỡ…',
       loadingHint: 'Đang tải…',
       codexNotInstalledHint: 'Không phát hiện Codex CLI. Cài Codex CLI trước, rồi tải lại.',
-      activeHint: '✓ Codex hooks đang hoạt động. Sự kiện Stop và SessionStart đã chuyển vào Crew Deck.',
+      activeHint: '✓ Codex hooks đang hoạt động. Sự kiện Stop, SessionStart, và PermissionRequest đã chuyển vào Koolo Deck.',
       partialHint: '⚠ Cài một phần — nhấn Cài đặt để sửa (ghi đè mọi lần cài trước của cùng hook).',
-      notInstalledHint: 'ⓘ Chưa cài. Nhấn Cài đặt để chuyển Codex CLI hooks vào Crew Deck.',
-      mainHint: 'Chuyển sự kiện Stop và SessionStart của Codex CLI vào Crew Deck để agent grid theo dõi kết thúc turn. Khi khởi động Codex lần đầu sau khi cài, mở Codex và chạy <code>/hooks</code> để duyệt crew-deck hooks (cổng tin cậy).',
+      notInstalledHint: 'ⓘ Chưa cài. Nhấn Cài đặt để chuyển Codex CLI hooks vào Koolo Deck.',
+      mainHint: 'Chuyển sự kiện Stop, SessionStart, và PermissionRequest của Codex CLI vào Koolo Deck để agent grid theo dõi kết thúc turn và prompt permission. Khi khởi động Codex lần đầu sau khi cài, mở Codex và chạy <code>/hooks</code> để duyệt crew-deck hooks (cổng tin cậy).',
     },
     extension: {
       title: 'Tiện ích trình duyệt',
       showInFinderBtn: 'Hiện trong Finder →',
-      hintIntro: 'Crew Deck kèm tiện ích Chrome cho phép bạn gửi câu hỏi trang web vào app.<br><br>',
+      hintIntro: 'Koolo Deck kèm tiện ích Chrome cho phép bạn gửi câu hỏi trang web vào app.<br><br>',
       installLabel: '<b>Cài đặt:</b>',
       installSteps: [
         'Sao chép đường dẫn tiện ích — nhấn hộp bên dưới (hoặc dùng <b>Hiện trong Finder</b> ở trên)',
@@ -1749,15 +2045,15 @@ const vn: Strings = {
       copyToFolderBtn: 'Sao chép vào thư mục…',
       resetToBundledBtn: 'Đặt lại về bản kèm',
       pathBoxTitle: 'Nhấn để sao chép',
-      pathHint: 'Đường dẫn mặc định nằm trong bundle <code>.app</code> — di chuyển khi cài lại. <b>Sao chép vào thư mục</b> nhân tiện ích đến vị trí ổn định bạn chọn (vd <code>~/Documents</code>), Crew Deck sẽ đồng bộ lại mỗi lần khởi động để cập nhật tự lan truyền (sau khi tải lại <code>chrome://extensions</code>).',
-      afterInstallHint: 'Sau khi cài, ghim biểu tượng Crew Deck và nhấn nó trên bất kỳ trang web để mở bảng companion nổi.',
-      updateHint: '<b>Khi Crew Deck cập nhật:</b> quay lại <code>chrome://extensions</code> và nhấn biểu tượng 🔄 tải lại trên thẻ Crew Deck để tiện ích mới có hiệu lực.',
+      pathHint: 'Đường dẫn mặc định nằm trong bundle <code>.app</code> — di chuyển khi cài lại. <b>Sao chép vào thư mục</b> nhân tiện ích đến vị trí ổn định bạn chọn (vd <code>~/Documents</code>), Koolo Deck sẽ đồng bộ lại mỗi lần khởi động để cập nhật tự lan truyền (sau khi tải lại <code>chrome://extensions</code>).',
+      afterInstallHint: 'Sau khi cài, ghim biểu tượng Koolo Deck và nhấn nó trên bất kỳ trang web để mở bảng companion nổi.',
+      updateHint: '<b>Khi Koolo Deck cập nhật:</b> quay lại <code>chrome://extensions</code> và nhấn biểu tượng 🔄 tải lại trên thẻ Koolo Deck để tiện ích mới có hiệu lực.',
     },
     general: {
       quickStartTitle: 'Bắt đầu nhanh',
       terminalCmdLabel: 'Lệnh Terminal',
-      terminalCmdPlaceholder: 'vd claude, codex, opencode',
-      terminalCmdHint: 'Crew Deck chạy lệnh CLI đã cấu hình trong mỗi terminal mới. Dùng trực tiếp <code>claude</code>, <code>codex</code> hoặc <code>opencode</code>.',
+      terminalCmdPlaceholder: 'vd claude, codex, claude',
+      terminalCmdHint: 'CLI mà Koolo Deck chạy trong mỗi terminal mới. <code>claude</code> khởi chạy Claude Code; dùng <code>codex</code> cho Codex CLI.',
       projectRootLabel: 'Thư mục làm việc mặc định',
       projectRootPlaceholder: '~ (thư mục home)',
       pickRootTitle: 'Chọn thư mục…',
@@ -1774,7 +2070,7 @@ const vn: Strings = {
     },
     mcp: {
       title: 'MCP Servers',
-      hint: 'MCP (Model Context Protocol) — server công cụ bên thứ ba mà agent của bạn có thể gọi từ bất kỳ terminal Crew Deck nào. Server crew MCP (tích hợp) tự đăng ký; bảng này liệt kê server từ <code>~/.claude.json</code>, <code>~/.config/opencode/opencode.jsonc</code>, và <code>~/.codex/config.toml</code>. Bật/tắt, sửa config, hoặc xóa. Cài mới qua agent hoặc chỉnh các tệp đó. Khởi động lại agent sau khi thay đổi.',
+      hint: 'MCP (Model Context Protocol) — server công cụ bên thứ ba mà agent của bạn có thể gọi từ bất kỳ terminal Koolo Deck nào. Server crew MCP (tích hợp) tự đăng ký; bảng này liệt kê server từ <code>~/.claude.json</code>, <code>~/.config/opencode/opencode.jsonc</code>, và <code>~/.codex/config.toml</code>. Bật/tắt, sửa config, hoặc xóa. Cài mới qua agent hoặc chỉnh các tệp đó. Khởi động lại agent sau khi thay đổi.',
       loadingHint: 'Đang tải…',
       emptyHint: 'Chưa cài MCP server nào.',
       savingBtn: 'Đang lưu…',
@@ -1794,18 +2090,21 @@ const vn: Strings = {
     },
     models: {
       claudeTitle: 'Claude models',
+      syncClaudeBtnTitle: 'Chạy `claude` và thay danh sách này bằng menu model của nó',
+      syncBtn: 'Đồng bộ model',
       configuredLabel: 'Model ID đã cấu hình',
       removeBtnTitle: 'Xóa',
-      claudeInputPlaceholder: 'vd sonnet',
+      claudeInputPlaceholder: 'vd bedrock-claude-4-6-sonnet',
       addBtn: 'Thêm',
-      claudeHint: 'Có trong bộ chuyển model sidebar và MCP tool <code>switch_model</code> của agent. Dùng cho role chạy trực tiếp <code>claude</code>.',
+      claudeHint: 'Có trong bộ chuyển model sidebar, và MCP tool <code>switch_model</code> của agent. Dùng cho role có startCommand <code>claude</code>.',
       opencodeTitle: 'OpenCode models',
-      opencodeInputPlaceholder: 'vd provider/model',
-      opencodeHint: 'Dùng cho role chạy trực tiếp <code>opencode</code>. Nhập model ID theo định dạng <code>provider/model</code>.',
+      syncOpencodeBtnTitle: 'Chạy `opencode` và thay danh sách này bằng menu model của nó',
+      opencodeInputPlaceholder: 'vd GLM-5.2',
+      opencodeHint: 'Dùng cho role có startCommand <code>opencode</code>. Truyền model id thuần (vd <code>GLM-5.2</code>) — không cần tiền tố provider.',
     },
     notifications: {
       soundTitle: 'Âm thanh',
-      soundToggle: 'Phát tiếng Glass ding ngắn khi có thông báo cho người dùng',
+      soundToggle: 'Phát tiếng Glass ding ngắn khi agent gọi <code>notify_user</code>',
       soundHint: 'Bỏ chọn cho chế độ yên tĩnh — bạn vẫn nhận dock bounce, cửa sổ nhấp nháy, và Telegram push (nếu đã cấu hình), chỉ không có âm. Chỉ macOS.',
     },
     opencodeBar: {
@@ -1832,16 +2131,38 @@ const vn: Strings = {
       uninstallBtn: 'Gỡ cài đặt',
       uninstallingBtn: 'Đang gỡ…',
       loadingHint: 'Đang tải…',
-      activeHint: 'Crew Deck statusline đang hoạt động — mỗi thẻ agent sẽ hiện context % từ output Claude.',
+      activeHint: 'Koolo Deck statusline đang hoạt động — mỗi thẻ agent sẽ hiện context % từ output Claude.',
       customHint: (cmd) => `Bạn có statusline tùy chỉnh (${cmd}…). Cài để thêm context marker của Crew — statusline hiện tại được xâu nối, giao diện giữ nguyên.`,
-      notInstalledHint: 'Không phát hiện Claude statusline. Cài statusline tối giản của Crew Deck để Claude Code báo context % mỗi turn — thẻ agent sidebar đọc và hiện thanh. Khác với Opencode Context Bar (làm tương tự cho agent opencode).',
+      notInstalledHint: 'Không phát hiện Claude statusline. Cài statusline tối giản của Koolo Deck để Claude Code báo context % mỗi turn — thẻ agent sidebar đọc và hiện thanh. Khác với Opencode Context Bar (làm tương tự cho agent opencode).',
     },
     system: {
+      updateTitle: '↻ Cập nhật',
+      downloadedTitle: (v) => `✓ Đã tải v${v}`,
+      restartNowBtn: 'Khởi động lại ngay',
+      downloadedHint: 'Cập nhật sẵn sàng. Nhấn <strong>Khởi động lại ngay</strong> để đổi app và khởi động lại. Mọi agent đang chạy sẽ bị kill; session tiếp tục khi khởi động lại.',
+      failedTitle: '✗ Cập nhật thất bại',
+      dismissBtn: 'Bỏ qua',
+      updatesTitle: 'Cập nhật',
+      checkingBtn: 'Đang kiểm tra…',
+      checkNowBtn: 'Kiểm tra ngay',
+      downloadBtn: 'Tải xuống',
+      currentLabel: 'Hiện tại:',
+      latestLabel: 'Mới nhất:',
+      updateAvailableLabel: '↑ có cập nhật',
+      upToDateLabel: '✓ đã mới nhất',
+      autoDownloadingLabel: 'Đang tự tải…',
+      downloadedReadyLabel: (v) => `v${v} đã tải và sẵn sàng.`,
+      autoDownloadHint: 'Sẽ tự tải nền khi phát hiện phiên bản mới.',
+      checkingLatestLabel: 'Đang kiểm tra phiên bản mới nhất…',
+      downloadingLabel: 'Đang tải…',
+      installingLabel: 'Đang cài…',
+      restartingLabel: 'Đang khởi động lại…',
+      failedLabel: 'Thất bại',
       prereqTitle: '⚠ Điều kiện tiên quyết',
       openingBtn: 'Đang mở…',
       installXcodeBtn: 'Cài Xcode CLI Tools',
       xcodeNotFoundHint: 'Không tìm thấy Xcode Command Line Tools. Agent CLI (Claude, Codex, opencode) dùng <code>git</code> nội bộ — không có công cụ này macOS hiện <code>xcode-select: note: No developer tools were found</code>. Nhấn Cài đặt để mở hộp thoại hệ thống macOS.',
-      gitStubHint: '<code>git</code> trỏ đến <code>/usr/bin/git</code> (Apple stub) — Xcode CLI tools đã cài nhưng <code>git</code> vẫn là stub. Khởi động lại Crew Deck (app kế thừa PATH cũ trước khi cài xong). Nếu vẫn hỏng, chạy <code>xcode-select --install</code> trong Terminal và khởi động lại máy.',
+      gitStubHint: '<code>git</code> trỏ đến <code>/usr/bin/git</code> (Apple stub) — Xcode CLI tools đã cài nhưng <code>git</code> vẫn là stub. Khởi động lại Koolo Deck (app kế thừa PATH cũ trước khi cài xong). Nếu vẫn hỏng, chạy <code>xcode-select --install</code> trong Terminal và khởi động lại máy.',
       gitNotFoundHint: 'Không tìm thấy <code>git</code> trong PATH. Cài qua <code>xcode-select --install</code> hoặc <code>brew install git</code>.',
       memoryTitle: 'Bộ nhớ',
       viewBtn: 'Xem →',
@@ -1857,14 +2178,14 @@ const vn: Strings = {
     },
     telegram: {
       remoteLabel: 'Cho phép lệnh từ xa',
-      remoteHint: 'Chỉ chat riêng. Dùng /help, /agents, /status hoặc /send ROLE MESSAGE. Khởi động agent tại máy trước; không dùng chung bot với dịch vụ khác.',
+      remoteHint: 'Chỉ chat riêng. Lệnh: /help, /peers (/p, /status), /list, /send (hoặc @role / to role), /s (chụp màn hình), /d (dashboard trực tiếp), /check, /press, /explain, /cancel, /model, /restart, /sticky, /plans, /retro. Khởi động agent tại máy trước; không dùng chung bot với dịch vụ khác.',
       title: 'Telegram',
       enabledLabel: 'Bật',
-      hint: 'Khi agent gửi <code>send_message({to:"user", content})</code>, Crew Deck sẽ gửi tin nhắn đến cuộc trò chuyện này. Để thiết lập: nhắn <code>@BotFather</code>, tạo bot, dán token bên dưới, nhắn bot rồi nhấn <b>Tự động phát hiện</b> để điền chat id. Khi bật điều khiển từ xa, dùng lệnh rõ ràng. Lưu tại <code>~/.crew-deck/state.json</code>.',
+      hint: 'Nhận sự kiện <code>notify_user</code> của agent trên điện thoại qua Telegram bot. Luồng thiết lập: nhắn tin <code>@BotFather</code> trong Telegram → tạo bot mới → dán bot token bên dưới → nhắn tin bot từ Telegram → nhấn <b>Tự động phát hiện</b> để điền chat id. Lưu cục bộ trong <code>~/.koolo-deck/state.json</code>.',
       botTokenLabel: 'Bot Token',
       botTokenSavedPlaceholder: '(đã lưu — để masked để giữ)',
       botTokenPlaceholder: '12345:AAH-xxxxxxxx (từ @BotFather)',
-      botTokenHint: 'Dán một lần; lưu cục bộ trong <code>~/.crew-deck/state.json</code>. Mở lại hiện masked (<code>••••</code>) — sửa sẽ thay thế, để masked giữ giá trị đã lưu.',
+      botTokenHint: 'Dán một lần; lưu cục bộ trong <code>~/.koolo-deck/state.json</code>. Mở lại hiện masked (<code>••••</code>) — sửa sẽ thay thế, để masked giữ giá trị đã lưu.',
       chatIdLabel: 'Chat ID',
       chatIdPlaceholder: 'id số, vd 719328994',
       autoDetectBtnTitle: 'Chọn chat id của người gần đây nhất nhắn tin cho bot của bạn',
@@ -1875,7 +2196,7 @@ const vn: Strings = {
     },
     workflows: {
       title: 'Mẫu Workflow',
-      hint: 'Tệp Markdown trong <code>~/.crew-deck/workflows/</code>. Dùng bởi bộ chọn Workflow trong modal <strong>+ New Plan</strong> — mẫu được chọn sẽ được nhúng vào Context của plan.',
+      hint: 'Tệp Markdown trong <code>~/.koolo-deck/workflows/</code>. Dùng bởi bộ chọn Workflow trong modal <strong>+ New Plan</strong> — mẫu được chọn sẽ được nhúng vào Context của plan.',
     },
     workspaceIO: {
       title: 'Workspace',
@@ -1903,6 +2224,45 @@ const vn: Strings = {
     helpTypeHtml: 'nhúng tệp HTML cục bộ.',
     helpExampleLabel: 'Ví dụ (exec)',
     helpFieldsLabel: 'Trường',
+  },
+  liveVoice: {
+    title: 'Live',
+    phaseIdle: 'Chờ',
+    phaseConnecting: 'Đang kết nối…',
+    phaseListening: 'Đang nghe',
+    phaseSpeaking: 'AI đang trả lời',
+    phaseDraining: 'Đang kết thúc',
+    phaseCooldown: 'Đang chờ',
+    settings: 'Cài đặt',
+    mute: 'Tắt mic',
+    unmute: 'Bật mic',
+    interrupt: 'Ngắt',
+    regionShot: 'Chụp vùng',
+    latestShot: 'Màn hình mới',
+    aiMute: 'Tắt tiếng AI',
+    aiUnmute: 'Bật tiếng AI',
+    typeMode: 'Chế độ gõ',
+    typeModeOn: 'Đang gõ',
+    bargeIn: 'Ngắt lời',
+    bargeInHint: 'Bật mic khi AI nói — nói để ngắt',
+    startCall: 'Bắt đầu gọi',
+    endCall: 'Kết thúc gọi',
+    apiKey: 'Gemini API Key',
+    voice: 'Giọng',
+    model: 'Mô hình',
+    style: 'Phong cách',
+    styleConcise: 'Ngắn gọn',
+    styleNormal: 'Bình thường',
+    styleDetailed: 'Chi tiết',
+    save: 'Lưu',
+    preview: 'Nghe thử',
+    emptyHint: 'Nhấn 📞 để gọi. Nói "bảo [role] làm [task]" để giao việc.',
+    connected: 'Đã kết nối — bạn có thể nói',
+    callEnded: 'Kết thúc cuộc gọi',
+    callTimeout: 'Đã đạt giới hạn 15 phút',
+    pendingConfirm: 'Chờ xác nhận',
+    sent: 'Đã gửi',
+    cancelled: 'Đã hủy',
   },
   plans: {
     panelTitle: 'Plans',
@@ -1987,7 +2347,32 @@ const vn: Strings = {
     collapse: 'thu gọn',
     openFullContent: '📎 Mở toàn bộ nội dung',
   },
-
+  tokenChip: {
+    budgetTitle: 'Token budget',
+    needVerify: 'Cần xác minh',
+    notVerifiedTitle: 'Chưa xác minh — nhấn để bắt đầu xác minh',
+    unavailableTitle: (err) => `Token budget không khả dụng: ${err}`,
+    notConfiguredTitle: 'Token budget chưa cấu hình',
+    budgetDetail: (spend, max, pct) => `Usage: đã dùng $${spend} / $${max} (${pct}%)`,
+    resetsAt: (time) => `đặt lại lúc ${time}`,
+    cycle: (duration) => `${duration} chu kỳ`,
+    budgetUnavailable: 'budget không khả dụng',
+    percentUsed: (pct) => `đã dùng ${pct}%`,
+    percentResets: (pct, reset) => `${pct}% · đặt lại ${reset}`,
+    modalTitle: 'Sử dụng Token',
+    cacheHitRate: 'Tỷ lệ cache hit',
+    assistantMessages: 'Tin nhắn assistant',
+    noTerminals: 'Không có terminal với usage token trong khoảng này.',
+    modelsInUse: 'Model đang dùng:',
+    rangeToday: 'Hôm nay',
+    rangeWeek: '7 ngày qua',
+    rangeMonth: '30 ngày qua',
+    rangeAll: 'Tất cả session',
+    loadingHint: 'Đang tải…',
+    reloadTitle: 'Tải lại',
+    totalTokensLabel: (range) => `${range} · tổng token`,
+    generatedStamp: (time) => `Tạo lúc ${time} · lượng token từ transcript (không phải hóa đơn)`,
+  },
   workflows: {
     newButton: '+ Mới',
     loadDefaults: 'Tải mặc định…',
@@ -2031,7 +2416,7 @@ const vn: Strings = {
     menuHeader: 'Presets nhanh',
     fabTitle: 'Presets nhanh',
     spawnWorker: { label: 'Tạo vai trò mới', prompt: 'Tạo vai trò mới bằng mcp__crew__spawn_worker, roleName: <tên-mới>, cwd: <đường-dẫn>' },
-    showCard: { label: 'Hiện thẻ', prompt: 'Tạo thẻ bằng mcp__crew__show_card, nội dung:' },
+    showCard: { label: 'Giải thích bằng thẻ', prompt: 'Giải thích câu trả lời vừa rồi của bạn cho tôi bằng một thẻ (mcp__crew__show_card với markdown): kết luận trước, rồi lý do, rồi chi tiết; vẽ sơ đồ hoặc bảng so sánh khi cần.' },
     topicBoard: { label: 'Chủ đề mới', prompt: 'Mở chủ đề mới bằng mcp__crew__topic_board_push, câu hỏi:' },
     plan: { label: 'Tạo kế hoạch', prompt: 'Tạo kế hoạch bằng mcp__crew__plan, mục tiêu:, bước:' },
     paneTitle: 'Presets',
@@ -2052,7 +2437,7 @@ const vn: Strings = {
   },
   annotate: {
     permissionTitle: 'Cần quyền Quay màn hình',
-    permissionMsg: 'Crew Deck cần quyền Quay màn hình để chụp màn hình của bạn. Nhấn bên dưới để mở Cài đặt hệ thống, bật Crew Deck trong Quyền riêng tư & Bảo mật → Quay màn hình, rồi khởi động lại ứng dụng.',
+    permissionMsg: 'Koolo Deck cần quyền Quay màn hình để chụp màn hình của bạn. Nhấn bên dưới để mở Cài đặt hệ thống, bật Koolo Deck trong Quyền riêng tư & Bảo mật → Quay màn hình, rồi khởi động lại ứng dụng.',
     permissionBtn: 'Mở Cài đặt hệ thống',
     monitorFabLabel: 'Chụp vùng theo dõi và hỏi agent',
     monitorPrompt: 'Dùng `crew_capture_region` để chụp',
@@ -2074,7 +2459,7 @@ const zhCN: Strings = {
       { label: 'Memory', desc: '记住跨 session 不丢的知识。<br>`remember()` 写、`recall()` 读，四种 scope：role / shared / crew-role / crew-shared。<br>例：把「BE 回 A 不回 B」存成 gotcha，下个 agent 开工自动读到，不用你重讲。' },
       { label: 'Plans', desc: 'manager 拆工作成步骤、派给多个 worker、跟踪进度。<br>每步骤可带 `verify` hook 跑 `npm test`，防 worker 自评盲点。<br>例：一次迁移拆 5 步给 3 个 worker 并行，谁卡住一眼看到。' },
       { label: 'Cmd+K palette', desc: '快速切 role 或传讯。<br>Cmd+K 打开、打字过滤 role / tag / cwd，Send mode 用 `to <role> <msg>` 不切 focus 直接传。<br>例：盯 worker-A 时想问 worker-B 进度，不用切过去。' },
-      { label: 'switch_model', desc: 'session 中换 model，不丢对话 history。<br>侧栏切换器或 agent `switch_model` 都行。<br>例：探索阶段用 Sonnet 省钱、收尾用 Opus 补精度。' },
+      { label: 'switch_model', desc: 'session 中换 model，不丢对话 history。<br>侧栏切换器、或 agent `switch_model` 都行。<br>例：探索阶段用 Sonnet 省钱、收尾用 Opus 补精度。' },
       { label: 'Chrome Extension', desc: '让 agent 操作浏览器、查改你正在看的页面。<br>`inspect_react` 读 props/hooks、`mock_api` 拦 fetch、画框拿 `file:line`。<br>例：你说「这按钮太小」画个框，agent 直接改到源码。' },
     ],
   },
@@ -2120,22 +2505,22 @@ const zhCN: Strings = {
       'notifications':  { title: '通知', sub: '音效與 Telegram 推送' },
       'advanced':       { title: '命令', sub: 'Worker 默认、context bar、statusline' },
       'hooks':          { title: 'Hooks', sub: 'Claude Code 与 Codex CLI hook 桥接' },
-      'system':         { title: '系统', sub: '记忆、诊断' },
+      'system':         { title: '系统', sub: '更新、记忆、诊断' },
       'workspace-io':   { title: 'Workspace I/O', sub: '导出与导入 workspace 设置' },
       'help':           { title: '帮助', sub: '功能手册 / 功能手冊' },
     },
   },
   welcome: {
-    title: '欢迎使用 Crew Deck',
+    title: '欢迎使用 Koolo Deck',
     skipTitle: '跳过 — 之后可从 Settings 重新打开',
     skipLabel: '跳过',
     step1Title: '选择你的 CLI',
-    step1Desc: '为每个新 terminal 选择直接启动的 CLI 指令。Claude Code、Codex CLI 与 OpenCode 可以同时运行。',
-    cliClaudeDesc: 'Claude Code',
+    step1Desc: '每个新 terminal 要用哪个指令？选符合你后端 model 的 CLI，两者可并存。',
+    cliClaudeDesc: 'Claude Code CLI',
     cliCodexDesc: 'OpenAI Codex CLI',
     customLabel: '或输入你自己的：',
     useThis: '使用这个',
-    step2Title: 'MCP — 把 CLI 接上 Crew Deck',
+    step2Title: 'MCP — 把 CLI 接上 Koolo Deck',
     back: '← 上一步',
     reregister: '重新注册',
     continue: '继续 →',
@@ -2147,12 +2532,12 @@ const zhCN: Strings = {
       '勾任何卡片的 ☑ 加入 tile grid；在侧栏拖曳卡片排序。<b>Shift+Cmd+Enter</b> 放大聚焦的 pane。',
       '需要查看 agent 记忆时，打开 <b>Settings → Memory</b>。',
     ],
-    start: '开始使用 Crew Deck',
+    start: '开始使用 Koolo Deck',
   },
   featureGuide: {
-    title: 'Crew Deck 功能',
+    title: 'Koolo Deck 功能',
     cta: '开始使用 →',
-    intro: { title: '多 Agent 终端工作区', desc: 'Crew Deck 同时运行多个 AI agent，共享记忆、互传消息、协调任务。' },
+    intro: { title: '多 Agent 终端工作区', desc: 'Koolo Deck 同时运行多个 AI agent，共享记忆、互传消息、协调任务。' },
     multiAgent: { name: '多 Agent', desc: '同一工作区同时跑 Claude、Codex 或 OpenCode。Agent 间共享记忆、互传消息、协调任务，例如 manager agent 拆工作后派给多个 worker agent 并行处理。' },
     browser: { name: '浏览器', desc: 'Chrome companion extension 让 agent 操作你正在看的页面：inspect React props/hooks、mock API 回应、截图，或在元素上画框直接定位到源码 file:line 来改。' },
     plans: { name: '计划 & 议题版', desc: '多步骤计划让 manager 拆工作、派 worker、跟踪进度，每步骤可跑 verify hook 如 npm test。议题版把模糊决策推给你签核，agent 才动手。' },
@@ -2163,14 +2548,18 @@ const zhCN: Strings = {
     reloadWindow: '重新整理窗口布局',
     switchMode: '切换 Lite/Pro 模式',
     collapseSidebar: '收合侧栏',
+    detachPane: '把这个 pane 分离到独立窗口',
+    showSidebar: '隐藏／显示侧栏',
+    paneDetachedHint: '已分离到另一个窗口 — 关闭该窗口即可收回。',
     newTerminal: '新 terminal',
     more: '更多',
     settings: '设置',
     manageRoles: '管理 agent roles',
     browseMemory: '浏览 agent 记忆档',
     dailyDigest: '每日摘要（今日团队动态）',
+    watchOffice: '看 agent 在办公室',
+    sendFeedback: '回报问题 / 送 feedback',
     chatMode: 'Chat 模式（隐藏 terminal，专注讯息）',
-  askCrewAi: '问 Crew Deck AI',
     layoutConfig: '版面设定',
     showCrewPanel: '显示 crew 面板',
     collapseExpand: '收合 / 展开 (Cmd+\\)',
@@ -2190,6 +2579,7 @@ const zhCN: Strings = {
     exportRoles: '导出所有 role 为 JSON',
     importRoles: '从 JSON 导入 role',
     createTeam: '创建新 team',
+    teamEmptyHint: '拖曳 role 到此加入 team',
     newRoleQuick: '快速创建新 role（仅名称 + cwd）',
     pickFolder: '选择文件夹…',
     close: '关闭',
@@ -2202,6 +2592,7 @@ const zhCN: Strings = {
     roles: '角色',
     memory: '记忆',
     digest: '摘要',
+    office: '办公室',
     export: '导出',
     import: '导入',
     newTeam: '新增',
@@ -2220,7 +2611,7 @@ const zhCN: Strings = {
     },
     appearance: {
       themeTitle: '主题',
-      themeHint: '切换深色与浅色配色。保存于本机；下次启动时套用。大部分 UI 使用 design tokens 所以会自动跟随主题 — 少数装饰性表面（message-fly 动画）暂时保留自己的颜色。',
+      themeHint: '切换深色与浅色配色。保存于本机；下次启动时套用。大部分 UI 使用 design tokens 所以会自动跟随主题 — 少数装饰性表面（office view、message-fly 动画）暂时保留自己的颜色。',
       darkLabel: '深色',
       lightLabel: '浅色',
     },
@@ -2231,9 +2622,9 @@ const zhCN: Strings = {
       uninstallBtn: '卸载',
       uninstallingBtn: '卸载中…',
       loadingHint: '加载中…',
-      installedHint: 'Hooks 已安装。Stop 和 SessionStart 事件会同步 agent grid 的 turn 与 session 状态。',
+      installedHint: 'Hook 已安装。将 Claude Code 的 Stop 事件桥接进 Koolo Deck，让 agent grid 知道一个 turn 何时真正结束（而非从 PTY 静默推论闲置）。同时在配置后转发闲置警报到 Telegram。',
       partialHint: '部分安装 — 点击安装来修复（会覆盖先前相同 hook 的安装）。',
-      notInstalledHint: '将 Claude Code 的 Stop 和 SessionStart 事件桥接进 Crew Deck。点击安装将 hooks 写入 ~/.claude/settings.json。',
+      notInstalledHint: '将 Claude Code 的 Stop 事件桥接进 Koolo Deck，让 agent grid 知道一个 turn 何时真正结束（而非从 PTY 静默推论闲置）。同时在配置后转发闲置警报到 Telegram。点击安装将 hook 写入 ~/.claude/settings.json。',
     },
     codexHooks: {
       title: 'Codex Hooks',
@@ -2243,15 +2634,15 @@ const zhCN: Strings = {
       uninstallingBtn: '卸载中…',
       loadingHint: '加载中…',
       codexNotInstalledHint: '未检测到 Codex CLI。请先安装 Codex CLI，再重新加载。',
-      activeHint: '✓ Codex hooks 已启用。Stop 和 SessionStart 事件已桥接进 Crew Deck。',
+      activeHint: '✓ Codex hooks 已启用。Stop、SessionStart 和 PermissionRequest 事件已桥接进 Koolo Deck。',
       partialHint: '⚠ 部分安装 — 点击安装来修复（会覆盖先前相同 hook 的安装）。',
-      notInstalledHint: 'ⓘ 尚未安装。点击安装将 Codex CLI hooks 桥接进 Crew Deck。',
-      mainHint: '将 Codex CLI 的 Stop 和 SessionStart 事件桥接进 Crew Deck，让 agent grid 追踪 turn 结束。安装后首次启动 Codex 时，请打开 Codex 并执行 <code>/hooks</code> 来核准 crew-deck hooks（信任网关）。',
+      notInstalledHint: 'ⓘ 尚未安装。点击安装将 Codex CLI hooks 桥接进 Koolo Deck。',
+      mainHint: '将 Codex CLI 的 Stop、SessionStart 和 PermissionRequest 事件桥接进 Koolo Deck，让 agent grid 追踪 turn 结束与 permission 提示。安装后首次启动 Codex 时，请打开 Codex 并执行 <code>/hooks</code> 来核准 crew-deck hooks（信任网关）。',
     },
     extension: {
       title: '浏览器扩展',
       showInFinderBtn: '在 Finder 中显示 →',
-      hintIntro: 'Crew Deck 随附 Chrome 扩展，让你把网页问题送进 app。<br><br>',
+      hintIntro: 'Koolo Deck 随附 Chrome 扩展，让你把网页问题送进 app。<br><br>',
       installLabel: '<b>安装：</b>',
       installSteps: [
         '复制扩展路径 — 点击下方框（或用上方的 <b>在 Finder 中显示</b>）',
@@ -2263,15 +2654,15 @@ const zhCN: Strings = {
       copyToFolderBtn: '复制到文件夹…',
       resetToBundledBtn: '重置为内置',
       pathBoxTitle: '点击复制',
-      pathHint: '默认路径在 <code>.app</code> bundle 内 — 重新安装时会移动。<b>复制到文件夹</b> 将扩展复制到你选的稳定位置（例如 <code>~/Documents</code>），Crew Deck 每次启动都会重新同步，更新自动传播（需在 <code>chrome://extensions</code> 重新加载）。',
-      afterInstallHint: '安装后，钉选 Crew Deck 图标并在任何网页点击它来打开浮动 companion 面板。',
-      updateHint: '<b>Crew Deck 更新后：</b>回到 <code>chrome://extensions</code> 并点击 Crew Deck 卡片上的 🔄 重新加载图标，让新的扩展生效。',
+      pathHint: '默认路径在 <code>.app</code> bundle 内 — 重新安装时会移动。<b>复制到文件夹</b> 将扩展复制到你选的稳定位置（例如 <code>~/Documents</code>），Koolo Deck 每次启动都会重新同步，更新自动传播（需在 <code>chrome://extensions</code> 重新加载）。',
+      afterInstallHint: '安装后，钉选 Koolo Deck 图标并在任何网页点击它来打开浮动 companion 面板。',
+      updateHint: '<b>Koolo Deck 更新后：</b>回到 <code>chrome://extensions</code> 并点击 Koolo Deck 卡片上的 🔄 重新加载图标，让新的扩展生效。',
     },
     general: {
       quickStartTitle: '快速开始',
       terminalCmdLabel: 'Terminal 命令',
-      terminalCmdPlaceholder: '例如 claude、codex、opencode',
-      terminalCmdHint: 'Crew Deck 在每个新 terminal 执行所配置的 CLI。请直接使用 <code>claude</code>、<code>codex</code> 或 <code>opencode</code>。',
+      terminalCmdPlaceholder: '例如 claude, codex, claude',
+      terminalCmdHint: 'Koolo Deck 在每个新 terminal 执行的 CLI。<code>claude</code> 启动 Claude Code；用 <code>codex</code> 启动 Codex CLI。',
       projectRootLabel: '默认工作目录',
       projectRootPlaceholder: '~（家目录）',
       pickRootTitle: '选择文件夹…',
@@ -2288,7 +2679,7 @@ const zhCN: Strings = {
     },
     mcp: {
       title: 'MCP Servers',
-      hint: 'MCP（Model Context Protocol）— 你的 agent 可以从任何 Crew Deck terminal 调用的第三方工具 server。内置的 crew MCP server 会自动注册；此面板列出 <code>~/.claude.json</code>、<code>~/.config/opencode/opencode.jsonc</code> 和 <code>~/.codex/config.toml</code> 中的 server。可切换、编辑设置或删除。通过 agent 或直接编辑这些文件来安装新的。修改后请重启 agent。',
+      hint: 'MCP（Model Context Protocol）— 你的 agent 可以从任何 Koolo Deck terminal 调用的第三方工具 server。内置的 crew MCP server 会自动注册；此面板列出 <code>~/.claude.json</code>、<code>~/.config/opencode/opencode.jsonc</code> 和 <code>~/.codex/config.toml</code> 中的 server。可切换、编辑设置或删除。通过 agent 或直接编辑这些文件来安装新的。修改后请重启 agent。',
       loadingHint: '加载中…',
       emptyHint: '尚未安装 MCP server。',
       savingBtn: '保存中…',
@@ -2308,18 +2699,21 @@ const zhCN: Strings = {
     },
     models: {
       claudeTitle: 'Claude models',
+      syncClaudeBtnTitle: '运行 `claude` 并用其 model 菜单替换此列表',
+      syncBtn: '同步模型',
       configuredLabel: '已设定的 model ID',
       removeBtnTitle: '移除',
-      claudeInputPlaceholder: '例如 sonnet',
+      claudeInputPlaceholder: '例如 bedrock-claude-4-6-sonnet',
       addBtn: '添加',
-      claudeHint: '可用于侧栏 model 切换器和 agent 的 <code>switch_model</code> MCP 工具。供直接启动 <code>claude</code> 的 role 使用。',
+      claudeHint: '可用于侧栏 model 切换器和 agent 的 <code>switch_model</code> MCP 工具。供使用 <code>claude</code> startCommand 的 role 使用。',
       opencodeTitle: 'OpenCode models',
-      opencodeInputPlaceholder: '例如 provider/model',
-      opencodeHint: '供直接启动 <code>opencode</code> 的 role 使用。请输入 <code>provider/model</code> 格式的 model ID。',
+      syncOpencodeBtnTitle: '运行 `opencode` 并用其 model 菜单替换此列表',
+      opencodeInputPlaceholder: '例如 GLM-5.2',
+      opencodeHint: '供使用 <code>opencode</code> startCommand 的 role 使用。传入纯 model id（例如 <code>GLM-5.2</code>）— 不需 provider 前缀。',
     },
     notifications: {
       soundTitle: '音效',
-      soundToggle: '收到用户通知时播放短促的 Glass 叮声',
+      soundToggle: '当 agent 调用 <code>notify_user</code> 时播放短促的 Glass 叮声',
       soundHint: '取消勾选进入静音模式 — 你仍会收到 dock 跳动、窗口闪烁和 Telegram 推送（若有设置），只是没有音效。仅限 macOS。',
     },
     opencodeBar: {
@@ -2346,16 +2740,38 @@ const zhCN: Strings = {
       uninstallBtn: '卸载',
       uninstallingBtn: '卸载中…',
       loadingHint: '加载中…',
-      activeHint: 'Crew Deck statusline 已启用 — 每张 agent 卡片会显示来自 Claude 输出的 context %。',
+      activeHint: 'Koolo Deck statusline 已启用 — 每张 agent 卡片会显示来自 Claude 输出的 context %。',
       customHint: (cmd) => `你有一个自定义 statusline（${cmd}…）。安装来加入 Crew 的 context 标记 — 你现有的 statusline 会被串接，视觉保持不变。`,
-      notInstalledHint: '未检测到 Claude statusline。安装 Crew Deck 的精简 statusline，让 Claude Code 在每个 turn 回报 context % — 侧栏 agent 卡片读取后显示进度条。与 Opencode Context Bar（为 opencode agent 做同样的事）不同。',
+      notInstalledHint: '未检测到 Claude statusline。安装 Koolo Deck 的精简 statusline，让 Claude Code 在每个 turn 回报 context % — 侧栏 agent 卡片读取后显示进度条。与 Opencode Context Bar（为 opencode agent 做同样的事）不同。',
     },
     system: {
+      updateTitle: '↻ 更新',
+      downloadedTitle: (v) => `✓ 已下载 v${v}`,
+      restartNowBtn: '立即重启',
+      downloadedHint: '更新就绪。点击 <strong>立即重启</strong> 来替换 app 并重新启动。所有运行中的 agent 会被终止；session 在下次启动时恢复。',
+      failedTitle: '✗ 更新失败',
+      dismissBtn: '关闭',
+      updatesTitle: '更新',
+      checkingBtn: '检查中…',
+      checkNowBtn: '立即检查',
+      downloadBtn: '下载',
+      currentLabel: '当前：',
+      latestLabel: '最新：',
+      updateAvailableLabel: '↑ 有更新',
+      upToDateLabel: '✓ 已是最新',
+      autoDownloadingLabel: '自动下载中…',
+      downloadedReadyLabel: (v) => `v${v} 已下载就绪。`,
+      autoDownloadHint: '检测到新版本时会在后台下载。',
+      checkingLatestLabel: '检查最新版本中…',
+      downloadingLabel: '下载中…',
+      installingLabel: '安装中…',
+      restartingLabel: '重启中…',
+      failedLabel: '失败',
       prereqTitle: '⚠ 先决条件',
       openingBtn: '打开中…',
       installXcodeBtn: '安装 Xcode CLI Tools',
       xcodeNotFoundHint: '找不到 Xcode Command Line Tools。Agent CLI（Claude、Codex、opencode）内部使用 <code>git</code> — 没有这些工具 macOS 会显示 <code>xcode-select: note: No developer tools were found</code>。点击安装来打开 macOS 系统对话框。',
-      gitStubHint: '<code>git</code> 解析到 <code>/usr/bin/git</code>（Apple stub）— Xcode CLI tools 已安装但 <code>git</code> 仍是 stub。重启 Crew Deck（app 在安装完成前继承了旧的 PATH）。若仍无法使用，在 Terminal 执行 <code>xcode-select --install</code> 并重启。',
+      gitStubHint: '<code>git</code> 解析到 <code>/usr/bin/git</code>（Apple stub）— Xcode CLI tools 已安装但 <code>git</code> 仍是 stub。重启 Koolo Deck（app 在安装完成前继承了旧的 PATH）。若仍无法使用，在 Terminal 执行 <code>xcode-select --install</code> 并重启。',
       gitNotFoundHint: 'PATH 中找不到 <code>git</code>。通过 <code>xcode-select --install</code> 或 <code>brew install git</code> 安装。',
       memoryTitle: '记忆',
       viewBtn: '查看 →',
@@ -2371,14 +2787,14 @@ const zhCN: Strings = {
     },
     telegram: {
       remoteLabel: '允许远程指令',
-      remoteHint: '仅限私人聊天本人。使用 /help、/agents、/status 或 /send 角色 消息。先在本机启动 Agent；请勿与其他服务共用此 Bot。',
+      remoteHint: '仅限私人聊天本人。指令：/help、/peers（/p、/status）、/list、/send（或 @角色 / to 角色）、/s（截图）、/d（实时监控）、/check、/press、/explain、/cancel、/model、/restart、/sticky、/plans、/retro。先在本机启动 Agent；请勿与其他服务共用此 Bot。',
       title: 'Telegram',
       enabledLabel: '启用',
-      hint: 'agent 呼叫 <code>send_message({to:"user", content})</code> 时，Crew Deck 会将消息发送到这个聊天。设置：在 Telegram 联系 <code>@BotFather</code> 创建 bot，粘贴 token，再向 bot 发消息，最后点击 <b>自动检测</b> 填入 chat id。启用远程控制后可使用指定指令。设置保存在本机 <code>~/.crew-deck/state.json</code>。',
+      hint: '通过 Telegram bot 在手机接收 agent 的 <code>notify_user</code> 事件。设置流程：在 Telegram 中传讯给 <code>@BotFather</code> → 建立新 bot → 将 bot token 贴到下方 → 从 Telegram 传讯给你的 bot → 点击 <b>自动检测</b> 填入 chat id。保存在本机 <code>~/.koolo-deck/state.json</code>。',
       botTokenLabel: 'Bot Token',
       botTokenSavedPlaceholder: '（已保存 — 留空遮罩以保留）',
       botTokenPlaceholder: '12345:AAH-xxxxxxxx（来自 @BotFather）',
-      botTokenHint: '贴上一次即可；保存在本机 <code>~/.crew-deck/state.json</code>。重新打开时显示为遮罩（<code>••••</code>）— 编辑会取代，留遮罩则保留已存值。',
+      botTokenHint: '贴上一次即可；保存在本机 <code>~/.koolo-deck/state.json</code>。重新打开时显示为遮罩（<code>••••</code>）— 编辑会取代，留遮罩则保留已存值。',
       chatIdLabel: 'Chat ID',
       chatIdPlaceholder: '数字 id，例如 719328994',
       autoDetectBtnTitle: '挑选最近传讯给你 bot 的人的 chat id',
@@ -2389,7 +2805,7 @@ const zhCN: Strings = {
     },
     workflows: {
       title: 'Workflow 模板',
-      hint: '<code>~/.crew-deck/workflows/</code> 下的 Markdown 档案。供 <strong>+ New Plan</strong> 模态的 Workflow 选择器使用 — 选中的模板会被内嵌到 plan 的 Context。',
+      hint: '<code>~/.koolo-deck/workflows/</code> 下的 Markdown 档案。供 <strong>+ New Plan</strong> 模态的 Workflow 选择器使用 — 选中的模板会被内嵌到 plan 的 Context。',
     },
     workspaceIO: {
       title: 'Workspace',
@@ -2417,6 +2833,45 @@ const zhCN: Strings = {
     helpTypeHtml: '嵌入本地 HTML 档。',
     helpExampleLabel: '范例（exec）',
     helpFieldsLabel: '栏位',
+  },
+  liveVoice: {
+    title: 'Live',
+    phaseIdle: '待命',
+    phaseConnecting: '连接中…',
+    phaseListening: '听你说话',
+    phaseSpeaking: 'AI 回复中',
+    phaseDraining: '收尾中',
+    phaseCooldown: '等待中',
+    settings: '设置',
+    mute: '静音',
+    unmute: '取消静音',
+    interrupt: '打断',
+    regionShot: '框选截图',
+    latestShot: '最新画面',
+    aiMute: 'AI 静音',
+    aiUnmute: '恢复语音',
+    typeMode: '打字模式',
+    typeModeOn: '打字中',
+    bargeIn: '可打断',
+    bargeInHint: '启用时，AI 说话中麦克风保持开启，可直接开口打断',
+    startCall: '开始通话',
+    endCall: '结束通话',
+    apiKey: 'Gemini API Key',
+    voice: '音色',
+    model: '模型',
+    style: '风格',
+    styleConcise: '简洁',
+    styleNormal: '正常',
+    styleDetailed: '详细',
+    save: '保存',
+    preview: '试听',
+    emptyHint: '点 📞 开始通话，说出「叫 [角色] 做 [任务]」即可派工',
+    connected: '连接完成，可以开始说话',
+    callEnded: '通话结束',
+    callTimeout: '通话已达 15 分钟上限',
+    pendingConfirm: '待确认',
+    sent: '已送出',
+    cancelled: '已取消',
   },
   plans: {
     panelTitle: 'Plans',
@@ -2501,7 +2956,32 @@ const zhCN: Strings = {
     collapse: '收合',
     openFullContent: '📎 开启完整内容',
   },
-
+  tokenChip: {
+    budgetTitle: 'Token budget',
+    needVerify: '需验证',
+    notVerifiedTitle: '未验证 — 点击开始验证',
+    unavailableTitle: (err) => `Token budget 无法使用：${err}`,
+    notConfiguredTitle: 'Token budget 未配置',
+    budgetDetail: (spend, max, pct) => `已用 $${spend} / $${max}（${pct}%）`,
+    resetsAt: (time) => `重置时间 ${time}`,
+    cycle: (duration) => `${duration} 周期`,
+    budgetUnavailable: 'budget 无法使用',
+    percentUsed: (pct) => `已用 ${pct}%`,
+    percentResets: (pct, reset) => `${pct}% · 重置 ${reset}`,
+    modalTitle: 'Token 用量',
+    cacheHitRate: 'Cache 命中率',
+    assistantMessages: 'Assistant 讯息数',
+    noTerminals: '此范围内没有 token 用量的 terminal。',
+    modelsInUse: '使用中的 model：',
+    rangeToday: '今天',
+    rangeWeek: '过去 7 天',
+    rangeMonth: '过去 30 天',
+    rangeAll: '所有 session',
+    loadingHint: '加载中…',
+    reloadTitle: '重新加载',
+    totalTokensLabel: (range) => `${range} · 总 token`,
+    generatedStamp: (time) => `产生于 ${time} · token 量来自 transcript（非计费）`,
+  },
   workflows: {
     newButton: '+ 新增',
     loadDefaults: '载入预设…',
@@ -2545,7 +3025,7 @@ const zhCN: Strings = {
     menuHeader: '快捷 Presets',
     fabTitle: '快捷 Presets',
     spawnWorker: { label: '建立新角色', prompt: '帮我建立新角色，用 mcp__crew__spawn_worker，roleName：<新名>, cwd：<路径>' },
-    showCard: { label: '建立示意卡片', prompt: '帮我做一个示意卡片，用 mcp__crew__show_card，内容：' },
+    showCard: { label: '用卡片说明', prompt: '把你刚才的回答用卡片好好跟我说明（mcp__crew__show_card，用 markdown）：先讲结论，再讲原因和细节，需要时画流程图或比较表。' },
     topicBoard: { label: '建立新议题', prompt: '帮我开一个新的议题，用 mcp__crew__topic_board_push，问题：' },
     plan: { label: '建立计划', prompt: '帮我建一个计划，用 mcp__crew__plan，目标：，步骤：' },
     paneTitle: 'Presets',
@@ -2566,7 +3046,7 @@ const zhCN: Strings = {
   },
   annotate: {
     permissionTitle: '需要屏幕录制权限',
-    permissionMsg: 'Crew Deck 需要屏幕录制权限才能截取你的屏幕。点击下方打开系统设置，在「隐私与安全 → 屏幕录制」中启用 Crew Deck，然后重新启动 app。',
+    permissionMsg: 'Koolo Deck 需要屏幕录制权限才能截取你的屏幕。点击下方打开系统设置，在「隐私与安全 → 屏幕录制」中启用 Koolo Deck，然后重新启动 app。',
     permissionBtn: '打开系统设置',
     monitorFabLabel: '截取监控区域并询问 agent',
     monitorPrompt: '请用 `crew_capture_region` 截取',

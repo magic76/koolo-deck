@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cards</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f7f9; --fg: #1f2328; --muted: #6b7280; --line: #d6d9de; --err: #c62828; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #16181d; --fg: #e6e8eb; --muted: #9aa1ab; --line: #2c3038; --err: #ef5350; } }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px -apple-system, BlinkMacSystemFont, "PingFang TC", sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  header select { flex: 1; min-width: 0; font: inherit; padding: 4px 6px; background: transparent; color: inherit; border: 1px solid var(--line); border-radius: 6px; }
+  header button { font: inherit; padding: 4px 10px; background: transparent; color: inherit; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+  header button:disabled { opacity: .4; cursor: default; }
+  header button.danger { color: var(--err); border-color: var(--err); }
+  main { flex: 1; min-height: 0; position: relative; }
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
+  .empty, .error { padding: 24px; color: var(--muted); }
+  .error h3 { color: var(--err); margin: 0 0 8px; font-size: 14px; }
+  .error pre { white-space: pre-wrap; font: 12px ui-monospace, Menlo, monospace; color: var(--fg); }
+</style>
+</head>
+<body>
+  <header>
+    <button id="prev" title="Newer">‹</button>
+    <select id="pick"></select>
+    <button id="next" title="Older">›</button>
+    <button id="del" title="Delete this card">🗑</button>
+    <button id="clear" title="Delete all of this role's cards">清空</button>
+  </header>
+  <main id="main"></main>
+  <script type="module" src="./card.ts"></script>
+</body>
+</html>

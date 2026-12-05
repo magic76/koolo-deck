@@ -5,7 +5,7 @@ use std::process::Command;
 
 fn state_path() -> Result<PathBuf, String> {
     dirs::home_dir()
-        .map(|home| home.join(".crew-deck/state.json"))
+        .map(|home| home.join(".koolo-deck/state.json"))
         .ok_or_else(|| "no $HOME".to_string())
 }
 
@@ -40,6 +40,22 @@ fn merge_state_entries(entries: Map<String, Value>) -> Result<Value, String> {
     let mut state = read_state()?;
     let obj = state_object_mut(&mut state)?;
     for (key, value) in entries {
+        // Same silent-wipe guard as lib.rs::save_state — this path writes
+        // arbitrary keys, so without it settings_patch_state could nuke a
+        // populated roles/teams/terminal array with an empty one.
+        const GUARDED_ARRAYS: &[&str] =
+            &["agentRoles", "terminalState", "teamGroups", "tagLeaders", "teamProjects"];
+        if GUARDED_ARRAYS.contains(&key.as_str()) {
+            let incoming_empty = value.as_array().is_some_and(|a| a.is_empty());
+            let existing_nonempty = obj
+                .get(&key)
+                .and_then(|v| v.as_array())
+                .is_some_and(|a| !a.is_empty());
+            if incoming_empty && existing_nonempty {
+                log::warn!("[settings_patch_state] refused to wipe non-empty '{key}' with empty array — keeping existing value");
+                continue;
+            }
+        }
         obj.insert(key, value);
     }
     write_state(&state)?;
@@ -173,10 +189,31 @@ pub fn open_external(args: Value) -> Result<Value, String> {
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .ok_or_else(|| "url missing".to_string())?;
-    Command::new("open")
+    // Absolute path, not a PATH lookup: a GUI-launched app gets the minimal
+    // Launch Services environment, and a bare "open" that fails to resolve
+    // there fails as a plain spawn error with nothing to show the user.
+    Command::new("/usr/bin/open")
         .arg(url)
         .spawn()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("open {url}: {e}"))?;
     Ok(json!({ "ok": true }))
 }
 
+#[tauri::command]
+pub fn presence_activity() -> Result<Value, String> {
+    let home = dirs::home_dir().ok_or("no $HOME")?;
+    let state_path = home.join(".koolo-deck/state.json");
+    let state = std::fs::read_to_string(&state_path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .unwrap_or_else(|| json!({}));
+    let presence = state
+        .get("presence")
+        .and_then(|v| v.as_str())
+        .unwrap_or("local");
+    let last_activity = state
+        .get("lastActivityAt")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    Ok(json!({ "presence": presence, "lastActivityAt": last_activity }))
+}

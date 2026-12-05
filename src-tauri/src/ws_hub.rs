@@ -18,9 +18,10 @@ mod stuck_detector;
 mod telegram;
 
 use std::net::SocketAddr;
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
-use futures_util::StreamExt;
+use futures_util::{FutureExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::net::TcpStream;
 use tokio::sync::Mutex;
@@ -39,7 +40,7 @@ pub fn start_command_from_config(config: Option<&Value>) -> Option<String> {
 }
 
 pub(super) fn role_config(role: &str) -> Option<Value> {
-    let path = dirs::home_dir()?.join(".crew-deck/state.json");
+    let path = dirs::home_dir()?.join(".koolo-deck/state.json");
     let state = std::fs::read_to_string(path).ok()?;
     let value = serde_json::from_str::<Value>(&state).ok()?;
     value
@@ -57,7 +58,9 @@ pub fn start_command_for_role(role: &str) -> Option<String> {
     start_command_from_config(role_config(role).as_ref())
 }
 
-/// Global handle to the ws_hub SessionStore, set once in run().
+/// Global handle to the ws_hub SessionStore, set once in run(). Lets Tauri
+/// commands reach the broadcaster without wiring the store through Tauri's
+/// managed-state plumbing.
 pub static GLOBAL_STORE: std::sync::OnceLock<std::sync::Arc<SessionStore>> =
     std::sync::OnceLock::new();
 
@@ -110,7 +113,6 @@ pub async fn run(addr: SocketAddr) -> anyhow::Result<()> {
     if std::env::var_os("CREW_DECK_BROWSER_TEST").is_none() {
         tokio::spawn(hook::start_hook_receiver(store.clone()));
     }
-
     tokio::spawn(stuck_detector_loop(store.clone()));
     tokio::spawn(spawn_registry_gc_loop());
     tokio::spawn(observer_broadcast_loop(store.clone()));
@@ -319,7 +321,7 @@ pub async fn send_json(sink: &Arc<Mutex<Option<WsSink>>>, v: Value) {
 
 async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result<()> {
     let ws = if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() {
-        use tokio_tungstenite::tungstenite::handshake::server::{Request, Response, ErrorResponse};
+        use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
         use tokio_tungstenite::tungstenite::http::StatusCode;
         tokio_tungstenite::accept_hdr_async(raw, |request: &Request, response: Response| {
             // Only the loopback test UI or local non-browser clients (MCP) may connect.
@@ -331,7 +333,8 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                 }
             }
             Ok(response)
-        }).await?
+        })
+        .await?
     } else {
         tokio_tungstenite::accept_async(raw).await?
     };
@@ -339,8 +342,9 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
     let mut ws_sink: Arc<Mutex<Option<WsSink>>> = Arc::new(Mutex::new(Some(sink)));
     store.register_broadcast_sink(ws_sink.clone()).await;
     // Hydrate the freshly-connected renderer with persisted state so the
-    // plan sidebar and topic board aren't empty until the next broadcast.
-    // Spawned (not awaited) so
+    // plan sidebar / topic board / token chip aren't empty until the next
+    // broadcast. Mirrors TS server.ts initTerminalClient's sendAllPlansTo +
+    // sendConsensusTo + getLatestBudget catch-up. Spawned (not awaited) so
     // the WS read loop starts immediately — hydration frames arrive after.
     {
         let s = ws_sink.clone();
@@ -399,7 +403,25 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                         .unwrap_or("")
                         .to_string();
                     let caller = mcp_session.clone().unwrap_or_default();
-                    let result = mcp::dispatch(&mcp_type, &parsed, &caller, &store).await;
+                    // A handler that panics must fail this one call, not the
+                    // connection: this loop is the caller's only reader, and a
+                    // panic here used to stop it while the socket stayed open,
+                    // so every later request from that agent hung to timeout.
+                    let result = match AssertUnwindSafe(mcp::dispatch(&mcp_type, &parsed, &caller, &store))
+                        .catch_unwind()
+                        .await
+                    {
+                        Ok(result) => result,
+                        Err(panic) => {
+                            let what = panic
+                                .downcast_ref::<String>()
+                                .map(String::as_str)
+                                .or_else(|| panic.downcast_ref::<&str>().copied())
+                                .unwrap_or("unknown panic");
+                            log::error!("[mcp] {mcp_type} panicked: {what}");
+                            Err(format!("internal error: {mcp_type} crashed in Koolo Deck ({what})"))
+                        }
+                    };
                     let resp = match result {
                         Ok(data) => json!({ "__mcp": true, "id": id, "data": data }),
                         Err(err) => json!({ "__mcp": true, "id": id, "error": err }),
@@ -419,7 +441,11 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                         // Init and teardown must be ordered across sockets.
                         let lifecycle = store.terminal_lifecycle.lock().await;
                         if rec_arc.is_some() {
-                            send_json(&ws_sink, json!({"type":"terminal_init_error","error":"terminal already initialized"})).await;
+                            send_json(
+                                &ws_sink,
+                                json!({"type":"terminal_init_error","error":"terminal already initialized"}),
+                            )
+                            .await;
                             continue;
                         }
                         store.sweep_expired().await;
@@ -437,7 +463,10 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                                         .as_millis()
                                 )
                             });
-                        let intended_role = parsed.get("intendedRole").and_then(Value::as_str).unwrap_or("");
+                        let intended_role = parsed
+                            .get("intendedRole")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
                         if store.find(&sid).await.is_some() {
                             // The original socket has not finished teardown yet.
                             // Reconnect normally; never spawn a second PTY with
@@ -484,7 +513,10 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                                     let _ = sink.send(Message::Text(TERM_RESET.to_string())).await;
                                     let snapshot = {
                                         let buf = rec.output_buffer.lock().await;
-                                        buf[buf.len().saturating_sub(crate::ws_hub::session::MAX_REPLAY_LINES)..].to_vec()
+                                        let start = buf
+                                            .len()
+                                            .saturating_sub(crate::ws_hub::session::MAX_REPLAY_LINES);
+                                        buf.range(start..).cloned().collect::<Vec<_>>()
                                     };
                                     for chunk in snapshot {
                                         let _ = sink.send(Message::Text(chunk)).await;
@@ -492,6 +524,7 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                                 }
                             }
                             drop(lifecycle);
+                            log::info!("[shell] adopted session={sid}");
                             send_json(&adopted_sink, json!({ "type": "shell_adopted" })).await;
                         } else {
                             // Fresh spawn: reader thread → channel → pump task.
@@ -509,7 +542,7 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                                 role: Mutex::new(String::new()),
                                 cwd: Mutex::new(record_cwd.clone()),
                                 ws_sink: ws_sink.clone(),
-                                output_buffer: Mutex::new(Vec::new()),
+                                output_buffer: Mutex::new(std::collections::VecDeque::new()),
                                 output_start_chunk: Mutex::new(0),
                                 output_buffer_bytes: Mutex::new(0),
                                 killed_by_user: Mutex::new(false),
@@ -538,6 +571,7 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                                 start_command: Mutex::new(String::new()),
                                 launch_command: Mutex::new(String::new()),
                                 persona_loaded: Mutex::new(false),
+                                persona_injected_at: Mutex::new(None),
                             });
                             store.register(rec.clone(), intended_role, false).await;
                             let pump = spawn_pump(rx, sid.clone(), ws_sink.clone(), store.clone());
@@ -552,6 +586,7 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                             // before the prompt is drawn loses the first byte.
                             // 1.2s covers cold start + plugin load + margin.
                             tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                            log::info!("[shell] spawned session={sid}");
                             send_json(&ws_sink, json!({ "type": "shell_spawned" })).await;
                         }
                     }
@@ -587,7 +622,7 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                             if let Some(rec) = &rec_arc {
                                 let role = rec.role.lock().await.clone();
                                 let home = dirs::home_dir().unwrap_or_default();
-                                let state_path = home.join(".crew-deck/state.json");
+                                let state_path = home.join(".koolo-deck/state.json");
                                 let mut new_cmd = String::new();
                                 if let Ok(raw) = std::fs::read_to_string(&state_path) {
                                     if let Ok(mut state) = serde_json::from_str::<Value>(&raw) {
@@ -604,14 +639,7 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                                                         .and_then(|v| v.as_str())
                                                         .unwrap_or("")
                                                         .to_string();
-                                                    new_cmd = if start_cmd.contains("--model") {
-                                                        let parts: Vec<&str> = start_cmd
-                                                            .splitn(2, "--model")
-                                                            .collect();
-                                                        format!("{}--model '{}'", parts[0], model)
-                                                    } else {
-                                                        format!("{} --model '{}'", start_cmd, model)
-                                                    };
+                                                    new_cmd = with_model_flag(&start_cmd, &model);
                                                     r["startCommand"] = json!(&new_cmd);
                                                     r["model"] = json!(model);
                                                     *rec.start_command.lock().await =
@@ -693,4 +721,79 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
     }
 
     Ok(())
+}
+
+/// Point a start command at `model`, leaving every other flag where it was.
+///
+/// This used to keep only what came *before* `--model` and drop the rest, so
+/// `claude --model 'a' --mcp-config <role>.json --strict-mcp-config` came back
+/// from a model switch as `claude --model 'b'`. The role then launched without
+/// its MCP config, fell back to whatever `.mcp.json` its cwd had, and nothing
+/// said so.
+fn with_model_flag(start_cmd: &str, model: &str) -> String {
+    let flag = format!("--model '{model}'");
+    let bytes = start_cmd.as_bytes();
+    let mut search = 0;
+    while let Some(off) = start_cmd[search..].find("--model") {
+        let at = search + off;
+        let after = at + "--model".len();
+        let starts_token = at == 0 || bytes[at - 1].is_ascii_whitespace();
+        let rest = &start_cmd[after..];
+        let value_start = if rest.starts_with('=') {
+            after + 1
+        } else if rest.starts_with(|c: char| c.is_whitespace()) {
+            after + (rest.len() - rest.trim_start().len())
+        } else {
+            // `--modelfoo` is some other flag.
+            search = after;
+            continue;
+        };
+        if !starts_token {
+            search = after;
+            continue;
+        }
+        let value = &start_cmd[value_start..];
+        let value_len = match value.chars().next() {
+            Some(q @ ('\'' | '"')) => value[1..].find(q).map(|i| i + 2).unwrap_or(value.len()),
+            Some(_) => value.find(char::is_whitespace).unwrap_or(value.len()),
+            None => 0,
+        };
+        return format!("{}{}{}", &start_cmd[..at], flag, &start_cmd[value_start + value_len..]);
+    }
+    if start_cmd.trim().is_empty() {
+        flag
+    } else {
+        format!("{} {}", start_cmd.trim_end(), flag)
+    }
+}
+
+#[cfg(test)]
+mod with_model_flag_tests {
+    use super::with_model_flag;
+
+    #[test]
+    fn keeps_flags_after_the_model() {
+        assert_eq!(
+            with_model_flag(
+                "claude --model 'claude-opus-5' --mcp-config /x/crew-dev.json --strict-mcp-config",
+                "claude-opus-5-5"
+            ),
+            "claude --model 'claude-opus-5-5' --mcp-config /x/crew-dev.json --strict-mcp-config"
+        );
+    }
+
+    #[test]
+    fn handles_each_value_spelling() {
+        assert_eq!(with_model_flag("claude --model \"a b\" -c", "m"), "claude --model 'm' -c");
+        assert_eq!(with_model_flag("claude --model bare -c", "m"), "claude --model 'm' -c");
+        assert_eq!(with_model_flag("claude --model=bare -c", "m"), "claude --model 'm' -c");
+        assert_eq!(with_model_flag("claude --mcp-config x --model 'a'", "m"), "claude --mcp-config x --model 'm'");
+    }
+
+    #[test]
+    fn appends_when_absent_and_ignores_lookalikes() {
+        assert_eq!(with_model_flag("claude -c", "m"), "claude -c --model 'm'");
+        assert_eq!(with_model_flag("claude --models-dir d", "m"), "claude --models-dir d --model 'm'");
+        assert_eq!(with_model_flag("", "m"), "--model 'm'");
+    }
 }

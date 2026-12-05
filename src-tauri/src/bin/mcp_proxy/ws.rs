@@ -102,7 +102,9 @@ impl WsClient {
 
         // Wait briefly for the first asynchronous mcp_init handshake.
         for _ in 0..100 {
-            if self.write.lock().await.is_some() { break; }
+            if self.write.lock().await.is_some() {
+                break;
+            }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         {

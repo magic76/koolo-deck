@@ -1,0 +1,25 @@
+diff --git a/Sources/SwiftTerm/Mac/MacTerminalView.swift b/Sources/SwiftTerm/Mac/MacTerminalView.swift
+index 112fd4d..be7b382 100644
+--- a/Sources/SwiftTerm/Mac/MacTerminalView.swift
++++ b/Sources/SwiftTerm/Mac/MacTerminalView.swift
+@@ -2851,5 +2851,19 @@
+     private func shiftBypassesMouseReporting(for event: NSEvent) -> Bool {
+-        event.modifierFlags.contains(.shift) && !terminal.mouseShiftCapture
++        // crew-deck patch: Option also bypasses mouse reporting, matching the
++        // webview's `macOptionClickForcesSelection` (iTerm2's Option-to-select
++        // convention) so text can be selected while a TUI has mouse reporting on.
++        let held = event.modifierFlags.contains(.shift) || event.modifierFlags.contains(.option)
++        // crew-deck patch: the wheel is not a selection gesture, so it stays with
++        // the app — that is what gives a TUI its own smooth scrolling. Taking it
++        // away makes the app fall back to alternate-scroll (the wheel arrives as
++        // up/down keys; Claude Code prints a hint saying exactly that) and our
++        // scrollback holds nothing worth scrolling. A modifier still buys it back.
++        if event.type == .scrollWheel {
++            return held && !terminal.mouseShiftCapture
++        }
++        // A drag is a selection, and selection is the terminal's job: no modifier
++        // required, and no asking the app first.
++        return true
+     }
+ 
+     private func semanticPromptModifiers(for event: NSEvent) -> SemanticPromptClickModifiers {

@@ -1,8 +1,8 @@
 [package]
 name = "app"
-version = "0.9.64"
-description = "Crew Deck Tauri MVP"
-authors = ["ly-x"]
+version = "1.3.18"
+description = "Koolo Deck Tauri MVP"
+authors = ["koolo-deck"]
 license = "MIT"
 repository = ""
 edition = "2021"
@@ -29,6 +29,15 @@ name = "ws_hub_smoke"
 path = "src/bin/ws_hub_smoke.rs"
 required-features = ["dev-tools"]
 
+# `crew` — the read-only coordination CLI (peers/tasks/thread/archive/recall/
+# output/cost/retro/audit). One WS request per invocation, then exit. Replaces
+# mcp-bridge/crew-cli.ts, which the Electron retirement deleted and which left
+# the app pointing at a stale node script. The app copies this binary into
+# ~/.koolo-deck/bin on launch.
+[[bin]]
+name = "crew"
+path = "src/bin/crew/main.rs"
+
 # Standalone stdio MCP server for ChatGPT desktop — bidirectional messaging
 # subset (send_message + read_thread + check_inbox). No spawn/handoff/browser.
 # Built by `cargo build --bin mcp_proxy_chatgpt`. Not loaded by the Tauri app.
@@ -46,12 +55,12 @@ tauri-build = { version = "2.6.3", features = [] }
 serde_json = { version = "1.0", features = ["preserve_order"] }
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
+cpal = "0.15"
 tauri = { version = "2.11.3", features = ["macos-private-api"] }
 tauri-plugin-log = "2"
 anyhow = "1"
 dirs = "5"
 reqwest = { version = "0.12", features = ["json"] }
-sha2 = "0.10"
 # Native confirm/alert dialog for window.confirm() override (Tauri WKWebView
 # blocks native JS confirm by default — returns false without showing a dialog).
 rfd = "0.14"
@@ -73,5 +82,5 @@ vt100 = "0.15"
 # so we read NSDragPboard directly to recover real file paths).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSPasteboardItem", "NSWindow"] }
+objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSPasteboardItem", "NSWindow", "NSView", "NSResponder"] }
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSString"] }

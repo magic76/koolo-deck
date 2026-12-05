@@ -5,6 +5,7 @@
 // files from turning into write-only noise.
 
 import type { RoleConfig } from './settings.js';
+import { nativeConfirm } from './lib/confirm.js';
 
 interface MemoryEntry {
   cwd: string;
@@ -85,7 +86,7 @@ async function promptMoveToCrew(e: MemoryEntry): Promise<void> {
 
   let res;
   if (e.scope === 'shared') {
-    const ok = window.confirm(
+    const ok = await nativeConfirm(
       `Move to Crew global?\n\n` +
       `Source: ${e.path}\n` +
       `Destination: ~/.claude/crew/AGENTS.md (appended)\n\n` +
@@ -269,7 +270,7 @@ function renderList(filter: string) {
 }
 
 async function selectEntry(e: MemoryEntry) {
-  if (dirty && selected && !confirm('Discard unsaved changes?')) return;
+  if (dirty && selected && !(await nativeConfirm('Discard unsaved changes?'))) return;
   selected = e;
   dirty = false;
   const a = api();
@@ -538,13 +539,13 @@ export function openMemoryViewer(): void {
 }
 
 export function initMemoryViewer(): void {
-  document.getElementById('btn-mem-back')?.addEventListener('click', () => {
-    if (dirty && !confirm('Discard unsaved changes?')) return;
+  document.getElementById('btn-mem-back')?.addEventListener('click', async () => {
+    if (dirty && !(await nativeConfirm('Discard unsaved changes?'))) return;
     document.getElementById('mem-modal')?.classList.add('hidden');
     dirty = false; selected = null;
   });
-  document.getElementById('mem-backdrop')?.addEventListener('click', () => {
-    if (dirty && !confirm('Discard unsaved changes?')) return;
+  document.getElementById('mem-backdrop')?.addEventListener('click', async () => {
+    if (dirty && !(await nativeConfirm('Discard unsaved changes?'))) return;
     document.getElementById('mem-modal')?.classList.add('hidden');
     dirty = false; selected = null;
   });
@@ -584,7 +585,7 @@ export function initMemoryViewer(): void {
   // Delete the currently-open memory file.
   document.getElementById('btn-mem-delete')?.addEventListener('click', async () => {
     if (!selected) return;
-    if (!confirm(`Delete this memory file?\n\n${selected.path}\n\nThis can't be undone.`)) return;
+    if (!(await nativeConfirm(`Delete this memory file?\n\n${selected.path}\n\nThis can't be undone.`))) return;
     const a = api();
     const res = await a?.memoryDelete?.({ path: selected.path });
     if (res?.ok) {
@@ -826,7 +827,7 @@ export function initMemoryViewer(): void {
           const idx = parseInt(btn.dataset.pair || '-1', 10);
           const pair = dups[idx]; if (!pair) return;
           const target = action === 'delete-a' ? pair.a : pair.b;
-          if (!confirm(`Delete this entry?\n\n${target.content}\n\n(${target.path}:${target.lineIndex + 1})`)) return;
+          if (!(await nativeConfirm(`Delete this entry?\n\n${target.content}\n\n(${target.path}:${target.lineIndex + 1})`))) return;
           if (await deleteAnalyzedLine(target)) await runAnalyze();
         } else if (action === 'dismiss') {
           const idx = parseInt(btn.dataset.pair || '-1', 10);
@@ -835,7 +836,7 @@ export function initMemoryViewer(): void {
         } else if (action === 'delete-stale') {
           const idx = parseInt(btn.dataset.stale || '-1', 10);
           const s = stales[idx]; if (!s) return;
-          if (!confirm(`Delete this stale entry?\n\n${s.entry.content}\n\n(${s.ageDays} days old)`)) return;
+          if (!(await nativeConfirm(`Delete this stale entry?\n\n${s.entry.content}\n\n(${s.ageDays} days old)`))) return;
           if (await deleteAnalyzedLine(s.entry)) await runAnalyze();
         }
       });

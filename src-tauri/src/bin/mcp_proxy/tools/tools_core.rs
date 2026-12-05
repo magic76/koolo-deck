@@ -35,7 +35,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "properties": {
                     "roleName": { "type": "string", "description": "Role to update. Must match an existing configured role." },
                     "systemContext": { "type": "string", "description": "New system context / persona for the role." },
-                    "model": { "type": "string", "description": "Model identifier (e.g. \"sonnet\")." },
+                    "model": { "type": "string", "description": "Model identifier (e.g. \"bedrock-claude-4-6-sonnet\")." },
                     "startCommand": { "type": "string", "description": "Shell command to launch the agent (e.g. \"claude\")." },
                     "cwd": { "type": "string", "description": "Working directory for the role." },
                     "avatar": { "type": "string", "description": "Emoji or sprite name for sidebar display." },
@@ -63,14 +63,15 @@ pub fn tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "show_card",
-            description: "Display a card in a modal popup. Two paths: (1) `component` + `props` — render a pre-built component (no HTML, no XSS risk); (2) `html` — escape hatch, sandboxed iframe. Pass either one. Image: `component:\"image\"` + `props:{src, alt?, caption?}`. Chart: `component:\"chart\"` + `props:{type:\"bar\"|\"line\"|\"pie\"|\"scatter\", labels?, values?, x?, y?, title?}`.",
+            description: "Show the user a card. Preferred: `markdown` — a one-page explanation kept on your role (📄 in the sidebar) and opened in its own window right away. Use it when the user asks you to explain something properly, to compare options, or to walk through how something works; plain chat stays plain text. Lead with the conclusion, then why, then detail. Markdown draft: optional `---` frontmatter (title:); `## Heading` starts a panel; tables may use ok / no / warn cells for ✓ ✗ ! badges; diagram fences laid out for you, one item per line: ```flow TB — `A -> B: label`, `{Decision?}`, `[(DB)]`, `*X` highlights; ```kv — `key: value`; ```callout ok|warn|err Title — body text; ```sequence — `A -> B: message` (`-->` for a reply); ```tree — indent two spaces per level; ```timeline — `when | title | note`, separated by pipes, not colons. A fence that breaks its syntax shows as raw text. Write in the user's language. Older paths, shown once in a popup: `component` + `props` (image: {src, alt?, caption?}; chart: {type:\"bar\"|\"line\"|\"pie\"|\"scatter\", labels?, values?, x?, y?, title?}) or `html` (sandboxed iframe).",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "component": { "type": "string", "enum": ["image", "chart"], "description": "Pre-built component. Mutually exclusive with `html`. \"image\" = show an image; \"chart\" = render a chart." },
                     "props": { "description": "Component-specific props. image: { src, alt?, caption? }. chart: { type, labels?, values?, x?, y?, title? }." },
                     "html": { "type": "string", "description": "HTML content for the escape-hatch path. Renders in sandboxed iframe (no access to parent app DOM). Use only when no pre-built component fits." },
-                    "title": { "type": "string", "description": "Optional modal title text shown in the header." }
+                    "markdown": { "type": "string", "description": "The card as a Markdown draft (see the tool description). Mutually exclusive with `component` / `html`." },
+                    "title": { "type": "string", "description": "Card title. For `markdown`, defaults to the draft's own title or first line." }
                 }
             }),
         },

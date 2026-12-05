@@ -12,7 +12,7 @@
       `onClose` on outside mousedown / Escape / blur-style events.
     - Items are provided via the `children` snippet. The items block is
       positioned inside `position: fixed` + `z-index: 9999` so it floats
-      above everything including the tile grid and message panel.
+      above everything including the tile grid.
     - Mount-after-body-click: the first mousedown that OPENS the menu
       fires BEFORE this component's document listener is attached, so
       we swallow the synthetic-capture-phase one turn with a `justOpened`

@@ -14,9 +14,11 @@ import {
   renderTerminalTabs,
   persistGridState,
   termOrder,
+  parkNativeTerms,
 } from './terminal.js';
 import { clearUnreadBadge, clearErrorFlag } from './terminal-badges.js';
 import { bumpTerminals } from './stores/terminals';
+import { teamForRole, teamColor } from './teams.js';
 
 // ---------- Grid state ----------
 
@@ -29,6 +31,11 @@ let gridZoomed = false;
 let gridLayoutSpec = '1';
 // Role assignments per slot: gridSlotRoles[slotIndex] = roleName or ''
 let gridSlotRoles: string[] = [];
+
+// Repaint team accents when membership/order changes while the grid is up.
+window.addEventListener('team-groups-changed', () => {
+  if (termLayoutMode === 'grid') applyTermGridLayout();
+});
 
 export function setGridColFrs(v: number[]) { gridColFrs = v; }
 export function setGridRowFrs(v: number[]) { gridRowFrs = v; }
@@ -120,7 +127,13 @@ export function applyTermLayout(mode: 'tab' | 'grid') {
     }
   } else {
     terminalContainer.classList.remove('grid-mode');
-    terminalContainer.querySelectorAll('.grid-divider').forEach((el) => el.remove());
+    // Empty-slot placeholders belong to the grid and are appended straight to
+    // the container, so leaving grid mode has to take them with it. Only the
+    // dividers were being cleaned, which left "拖角色到此" floating over a
+    // single-pane view with no grid for it to refer to.
+    terminalContainer
+      .querySelectorAll('.grid-divider, .grid-empty-slot')
+      .forEach((el) => el.remove());
     terminalContainer.style.gridTemplateColumns = '';
     terminalContainer.style.gridTemplateRows = '';
     terminalContainer.querySelectorAll<HTMLElement>('.term-instance').forEach((el) => {
@@ -180,6 +193,29 @@ export function applyGridSpec(spec: string): void {
   if (input) input.value = spec;
 }
 
+// Paint (or clear) a team accent on a grid tile: a colored ring plus a
+// top-left pill naming the team, so panes belonging to the same team read
+// as a group at a glance. Roles with no team get the accent stripped.
+function applyTeamAccent(termEl: HTMLElement, role: string): void {
+  const team = teamForRole(role);
+  let pill = termEl.querySelector<HTMLElement>('.term-team-label');
+  if (!team) {
+    termEl.classList.remove('has-team');
+    termEl.style.removeProperty('--team-accent');
+    pill?.remove();
+    return;
+  }
+  const color = teamColor(team);
+  termEl.classList.add('has-team');
+  termEl.style.setProperty('--team-accent', color);
+  if (!pill) {
+    pill = document.createElement('div');
+    pill.className = 'term-team-label';
+    termEl.appendChild(pill);
+  }
+  pill.textContent = team.name;
+}
+
 export function applyTermGridLayout() {
   const columns = parseLayoutSpec(gridLayoutSpec) || [1];
   const { slots, totalRows } = computeGridSlots(columns);
@@ -224,6 +260,7 @@ export function applyTermGridLayout() {
       inst.termEl.style.gridRow = `${(slot.rowStart - 1) * 2 + 1} / span ${slot.rowSpan * 2 - 1}`;
       inst.termEl.style.display = gridZoomed && inst.id !== activeTermId ? 'none' : '';
       inst.termEl.style.height = '';
+      applyTeamAccent(inst.termEl, inst.role || '');
       attachSlotDropHandlers(inst.termEl, idx);
     } else if (!gridZoomed) {
       // Empty slot — render a placeholder so the user can see where
@@ -311,11 +348,11 @@ export function applyTermGridLayout() {
 // disambiguation needed.
 
 function attachSlotDropHandlers(el: HTMLElement, slotIdx: number): void {
-  if ((el as any)._slotDropBound) {
-    // Re-bind dataset slotIdx in case slot order shifted across re-renders.
-    el.dataset.slotIdx = String(slotIdx);
-    return;
-  }
+  // Always stamped, not just on re-bind: it is how a slot is identified from
+  // outside this module (the native drop path reads it off the pane element),
+  // and a pane bound once and never re-rendered would otherwise carry nothing.
+  el.dataset.slotIdx = String(slotIdx);
+  if ((el as any)._slotDropBound) return;
   (el as any)._slotDropBound = true;
   el.addEventListener('dragover', (e) => {
     if (!e.dataTransfer) return;
@@ -336,19 +373,22 @@ function attachSlotDropHandlers(el: HTMLElement, slotIdx: number): void {
   });
   el.addEventListener('drop', (e) => {
     el.classList.remove('grid-drop-active');
-    const idStr = e.dataTransfer?.getData('text/plain');
-    console.log('[grid-drop] idStr=', idStr, 'slotIdx=', el.dataset.slotIdx, 'el=', el.className);
-    if (!idStr) return;
-    const id = Number(idStr);
-    if (!Number.isFinite(id)) { console.warn('[grid-drop] id not finite:', idStr); return; }
+    const raw = e.dataTransfer?.getData('text/plain') ?? '';
+    if (!raw) return;
+    // AgentCard drag payload is `crew:<id>:<role>` (see AgentCard.svelte
+    // onDragStart). Parse it the same way the sidebar reorder handler does;
+    // fall back to a bare numeric id for older payloads.
+    const m = raw.match(/^crew:(\d+):(.*)$/);
+    const id = m ? Number(m[1]) : Number(raw);
+    if (!Number.isFinite(id)) { console.warn('[grid-drop] id not finite:', raw); return; }
     const inst = terminals.get(id);
-    if (!inst) { console.warn('[grid-drop] no terminal for id=', id); return; }
-    const role = (inst.role || '').trim();
-    if (!role) return;
+    // Prefer the live inst's role; fall back to the role encoded in the
+    // payload (covers a terminal that was closed mid-drag).
+    const role = ((inst?.role ?? m?.[2]) || '').trim();
+    if (!role) { console.warn('[grid-drop] no role for id=', id); return; }
     const targetIdx = Number(el.dataset.slotIdx ?? slotIdx);
     e.preventDefault();
     e.stopPropagation();
-    console.log('[grid-drop] assign role=', role, '→ slot', targetIdx);
     assignRoleToSlot(targetIdx, role);
   });
 }
@@ -357,7 +397,7 @@ function attachSlotDropHandlers(el: HTMLElement, slotIdx: number): void {
 // already lives in another slot we swap (the prior slot inherits
 // whatever the target slot used to hold), so existing placements
 // don't disappear from the grid when the user just wants to move them.
-function assignRoleToSlot(slotIdx: number, role: string): void {
+export function assignRoleToSlot(slotIdx: number, role: string): void {
   if (slotIdx < 0 || slotIdx >= gridSlotRoles.length) return;
   const prior = gridSlotRoles[slotIdx] || '';
   if (prior === role) return;  // dropping onto own slot — no-op
@@ -438,6 +478,50 @@ function startDividerDrag(e: MouseEvent, kind: 'col' | 'row', idx: number): void
 
 // ---------- Focus + zoom ----------
 
+/**
+ * Put `inst` on screen by taking over a grid slot, so focusing a role that
+ * isn't currently tiled actually shows it.
+ *
+ * `applyTermGridLayout` starts by hiding every terminal and only puts back the
+ * ones holding a slot. Focusing a terminal outside the grid therefore moved
+ * `activeTermId` and nothing else: the pane stayed invisible, keystrokes went
+ * somewhere the user could not see, and under zoom the `inGrid && active` test
+ * matched no terminal at all and blanked the window.
+ *
+ * Swapping — rather than appending a slot — keeps the pane count the user
+ * arranged, and naming the displaced role puts it straight back. Growing the
+ * grid is what `arrange_grid(mode:"add")` is for.
+ *
+ * `prevActiveId` is the terminal that was focused *before* the caller retargeted,
+ * since that is whose slot the user was looking at. An empty slot is taken in
+ * preference to evicting anyone.
+ *
+ * Returns false when nothing was swapped — not in grid mode, already tiled, or
+ * a raw shell with no role to put in a slot.
+ */
+export function swapIntoFocusedSlot(inst: TerminalInstance, prevActiveId: number): boolean {
+  if (termLayoutMode !== 'grid' || inst.inGrid || !inst.role) return false;
+
+  const prev = terminals.get(prevActiveId);
+  // The pane the user is looking at is the one they mean by "replace". Looking
+  // for a free slot first meant a role picked from the sidebar always landed in
+  // the first empty tile, however far from it the user's focus was. A free slot
+  // is still used when there is no active pane to take over.
+  let idx = prev?.role ? gridSlotRoles.indexOf(prev.role) : -1;
+  if (idx === -1) idx = gridSlotRoles.findIndex((r) => !r);
+  if (idx === -1) idx = 0;
+  if (idx >= gridSlotRoles.length) return false;
+  if (gridSlotRoles[idx] === inst.role) return false;
+
+  gridSlotRoles[idx] = inst.role;
+  for (const t of terminals.values()) t.inGrid = gridSlotRoles.includes(t.role || '');
+  applyTermGridLayout();
+  persistGridState();
+  chrome.storage.local.set({ gridLayoutSpec, gridSlotRoles });
+  bumpTerminals();
+  return true;
+}
+
 export function focusGridTerminal(id: number) {
   setActiveTermId(id);
   terminalContainer.querySelectorAll('.term-instance').forEach((el) => {
@@ -451,6 +535,17 @@ export function focusGridTerminal(id: number) {
   clearUnreadBadge(inst);
   clearErrorFlag(inst);
   if (gridZoomed) {
+    // A terminal outside the grid has no slot to fill the zoomed view with:
+    // the test below then matches nothing and hides every pane, leaving a
+    // blank window. Leave zoom instead of showing the user nothing.
+    if (!inst?.inGrid) {
+      gridZoomed = false;
+      for (const t of terminals.values()) t.termEl?.classList.remove('grid-zoomed');
+      applyTermGridLayout();
+      renderTerminalTabs();
+      fireConnectionChange();
+      return;
+    }
     for (const t of terminals.values()) {
       if (!t.termEl) continue;
       t.termEl.style.display = (t.inGrid && t.id === activeTermId) ? '' : 'none';
@@ -506,8 +601,17 @@ export function initGridToolbar(): void {
 
   // Toggle panel visibility
   toggle.addEventListener('click', () => {
+    const opening = panel.classList.contains('hidden');
     panel.classList.toggle('hidden');
-    if (!panel.classList.contains('hidden')) renderSlotConfig();
+    if (!opening) return;
+    // The panel is a DOM dropdown, and every pane is an NSView sitting above the
+    // whole webview — so it would render *underneath* the panes it opens beside.
+    // Park the views for as long as it is up. No unpark on close, for the reason
+    // the card context menu gives: the click that closes this has already parked
+    // or unparked, and doing it again would drop the views over whatever panel
+    // that same click just opened.
+    parkNativeTerms();
+    renderSlotConfig();
   });
   // Close on click outside
   document.addEventListener('mousedown', (e) => {

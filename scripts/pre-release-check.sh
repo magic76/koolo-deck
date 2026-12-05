@@ -46,11 +46,11 @@ else
 fi
 
 # 4. no debug code residue (console.log, __debug, debug endpoints)
-DEBUG_HITS=$(grep -rn "console\.log\['__i18n\|__debug\|overlay-debug\|/region?debug" app/main.ts app/renderer/i18n/ app/renderer/i18n-apply.ts 2>/dev/null | grep -v node_modules | wc -l | tr -d ' ')
+DEBUG_HITS=$(grep -rn "console\.log\['__i18n\|__debug\|overlay-debug\|/region?debug" app/renderer/i18n/ app/renderer/i18n-apply.ts 2>/dev/null | grep -v node_modules | wc -l | tr -d ' ')
 if [ "$DEBUG_HITS" = "0" ]; then
   ok "no debug residue"
 else
-  warn "debug code found ($DEBUG_HITS hits):\n$(grep -rn "console\.log\['__i18n\|__debug\|overlay-debug\|/region?debug" app/main.ts app/renderer/i18n/ app/renderer/i18n-apply.ts 2>/dev/null | grep -v node_modules | head -3)"
+  warn "debug code found ($DEBUG_HITS hits):\n$(grep -rn "console\.log\['__i18n\|__debug\|overlay-debug\|/region?debug" app/renderer/i18n/ app/renderer/i18n-apply.ts 2>/dev/null | grep -v node_modules | head -3)"
 fi
 
 # 5. key files exist

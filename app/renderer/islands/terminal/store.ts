@@ -44,7 +44,7 @@ export async function openFindBar(): Promise<void> {
     return;
   }
   // Lazy import to avoid pulling terminal.ts into the store's eager
-  // dependency graph and creating a cycle.
+  // dep graph and creating a circular dependency.
   const mod = await import('../../terminal.js');
   const target = mod.getActiveTerminal()?.termEl ?? mod.terminalContainer;
   if (target && mount.parentElement !== target) target.appendChild(mount);
@@ -177,6 +177,7 @@ interface AgentUpdateMsg {
   transcriptSizeBytes?: number;
   claudeTranscriptPath?: string;
   codexRolloutPath?: string | null;
+  claudeSessionId?: string | null;
   codexSessionId?: string | null;
   openCodeSessionId?: string | null;
   activeSubagents?: Array<{ id: string; description: string; startedAt: number | null }>;

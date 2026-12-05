@@ -96,7 +96,7 @@ export function initLiteMode() {
 
   // Start Claude button
   btnStartClaude?.addEventListener('click', () => {
-  const cmd = startCmdInput?.value.trim() || 'claude';
+    const cmd = startCmdInput?.value.trim() || 'claude';
     sendRaw(cmd + '\r');
     liteInput?.focus();
   });

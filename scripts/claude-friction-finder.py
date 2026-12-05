@@ -149,8 +149,8 @@ def extract_assistant_text(rec: dict) -> str:
 
 
 def normalise_for_match(text: str) -> str:
-    # Strip leading message framing tags so they don't push the corrective
-    # word past the 80-char window.
+    # Strip leading framing tags like "[from user | id:N]" so they don't push
+    # the corrective word past the 80-char window.
     return re.sub(r"^\[[^\]]+\]\s*", "", text or "").strip()
 
 

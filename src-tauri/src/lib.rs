@@ -1,13 +1,18 @@
-use tauri::{DragDropEvent, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 mod annotate;
 mod app_shell;
+pub mod cards;
+mod commands_audio;
+mod commands_facts;
 mod commands_fs;
 mod commands_mem;
 mod commands_misc;
 mod commands_net;
 mod commands_spawn;
+mod crew_cli;
 mod commands_stub;
+mod native_term;
 pub mod ws_hub;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -23,6 +28,16 @@ pub fn run() {
             }
 
             spawn_ws_hub();
+
+            // Register the crew MCP into claude / codex / opencode so a fresh
+            // install works without manual setup. Idempotent; self-heals the
+            // mcp_proxy path each launch. Best-effort — never blocks boot.
+            commands_fs::register_all_mcp_on_startup(&app.handle().clone());
+
+            // Same idea for the shell-side `crew` CLI: the panes' PATH already
+            // points at ~/.koolo-deck/bin, so this is what puts a current binary
+            // there. Best-effort too.
+            crew_cli::install();
 
             // Start annotate HTTP server on :18382 (pty-server queries
             // /card and /region). Also handles card:show event emission
@@ -44,41 +59,75 @@ pub fn run() {
                     )
                 })
                 .unwrap_or_else(|| WebviewUrl::App("sidepanel.html".into()));
-            let main_window =
-                WebviewWindowBuilder::new(app, "main", webview_url)
-                    .title("Crew Deck")
-                    .inner_size(1200.0, 800.0)
-                    // wry's native drag-drop handler intercepts NSView
-                    // draggingEntered/drop, killing in-page HTML5 DnD
-                    // (sidebar/team/grid reordering). Disable it so
-                    // WKWebView routes dragover/drop to JS. Finder file
-                    // drop is sacrificed — re-add via HTML5 drop + Tauri
-                    // file API if needed later.
-                    .disable_drag_drop_handler()
-                    .initialization_script(&seed_script)
-                    .initialization_script(INIT_SCRIPT)
-                    .build()?;
-            let file_drop_window = main_window.clone();
-            main_window.on_window_event(move |event| {
-                if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
-                    let dropped_paths = paths
-                        .iter()
-                        .map(|path| path.to_string_lossy().into_owned())
-                        .collect::<Vec<_>>();
-                    if !dropped_paths.is_empty() {
-                        let _ = file_drop_window
-                            .emit("file-drop", serde_json::json!({ "paths": dropped_paths }));
-                    }
-                }
-            });
+            // `disable_drag_drop_handler` keeps wry from intercepting NSView
+            // drags so in-page HTML5 DnD (sidebar/team/grid reordering)
+            // reaches JS. Finder file drops are handled in the renderer via
+            // the HTML5 `drop` event (text/uri-list / public.file-url) with
+            // resolve_drop_file_paths as the NSDragPboard fallback — see
+            // terminal.ts.
+            // Only hand the window an alpha channel if the saved opacity
+            // actually asks for one — see window_wants_transparency. The
+            // renderer needs the same answer to tell the user when a slider
+            // move is waiting on a relaunch, and it cannot re-derive it: the
+            // window is already built by the time any script runs.
+            let transparent = window_wants_transparency();
+            WebviewWindowBuilder::new(app, "main", webview_url)
+                .title("Koolo Deck")
+                .inner_size(1200.0, 800.0)
+                .transparent(transparent)
+                .disable_drag_drop_handler()
+                .initialization_script(&format!(
+                    "window.__CREW_WINDOW_TRANSPARENT__={transparent};"
+                ))
+                .initialization_script(&seed_script)
+                .initialization_script(INIT_SCRIPT)
+                .build()?;
             Ok(())
         })
-        .on_window_event(|_window, _event| {})
+        .on_window_event(|window, event| {
+            // macOS moving a window between displays with different scale
+            // factors can change the backing scale without a DOM `resize`,
+            // leaving xterm canvases sized for the old DPR. Signal the
+            // renderer to refit every terminal. Plain resizes are handled by
+            // the renderer's own window `resize` listener, so don't emit on
+            // Resized (it fires continuously while dragging).
+            if matches!(event, WindowEvent::ScaleFactorChanged { .. }) {
+                let _ = window.emit("window-repaint", ());
+            }
+            // Cmd+W (the default menu's Close Window) and the red button close
+            // the main window, which stops every terminal and agent in it —
+            // too easy to hit by accident. Ask first. The dialog runs from
+            // run_on_main_thread rather than inside this handler so its modal
+            // loop does not nest in the event loop's dispatch.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let win = window.clone();
+                    let _ = window.app_handle().run_on_main_thread(move || {
+                        // Cancel is first so Return keeps the window open.
+                        let choice = rfd::MessageDialog::new()
+                            .set_level(rfd::MessageLevel::Warning)
+                            .set_title("Close Koolo Deck?")
+                            .set_description("Every terminal and agent in this window will stop.")
+                            .set_buttons(rfd::MessageButtons::OkCancelCustom(
+                                "Cancel".into(),
+                                "Close".into(),
+                            ))
+                            .show();
+                        if choice == rfd::MessageDialogResult::Custom("Close".into()) {
+                            let _ = win.destroy();
+                        }
+                    });
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            renderer_log,
             save_state,
             load_state,
             read_file,
             write_file,
+            save_shot_to_paste,
             pick_directory,
             window_wiggle,
             capture_terminal,
@@ -93,6 +142,8 @@ pub fn run() {
             commands_fs::memory_delete,
             commands_fs::msglog_read_spill,
             commands_fs::msglog_load_history,
+            commands_fs::claude_session_tail,
+            commands_fs::read_role_conversation,
             commands_fs::msglog_clear_history,
             commands_fs::msglog_prune,
             commands_fs::workflows_list,
@@ -144,6 +195,7 @@ pub fn run() {
             commands_net::user_pages_run,
             commands_net::user_pages_stop,
             commands_net::user_pages_delete,
+            commands_facts::pane_facts,
             commands_misc::settings_patch_state,
             commands_misc::settings_get_notify_sound_enabled,
             commands_misc::settings_set_notify_sound_enabled,
@@ -151,6 +203,7 @@ pub fn run() {
             commands_misc::helper_bootstrap,
             commands_misc::mirror_role_system_context,
             commands_misc::telegram_whoami,
+            commands_misc::presence_activity,
             commands_misc::open_file,
             commands_misc::open_directory,
             commands_misc::open_external,
@@ -162,6 +215,7 @@ pub fn run() {
             commands_mem::memory_role_view,
             commands_mem::workflows_load_default,
             commands_mem::workflows_load_all_defaults,
+            commands_stub::list_opencode_models,
             commands_stub::extension_path,
             commands_stub::extension_reveal,
             commands_stub::extension_copy_to,
@@ -170,19 +224,38 @@ pub fn run() {
             annotate::annotate_stop,
             annotate::annotate_cancel,
             annotate::annotate_toggle,
-            commands_stub::crew_ai_ask,
-            commands_stub::crew_ai_ask_stream,
+            annotate::annotate_capture,
             resolve_drop_file_paths,
+            type_text,
+            check_accessibility,
+            open_accessibility_settings,
+            get_frontmost_app,
+            press_enter,
+            commands_audio::start_microphone,
+            commands_audio::stop_microphone,
+            native_term::native_term_show,
+            native_term::native_term_set_rect,
+            native_term::native_term_hide,
+            native_term::native_term_set_font,
+            native_term::native_term_set_opacity,
+            native_term::native_term_set_hud,
+            cards::cards_list,
+            cards::card_get,
+            cards::card_delete,
+            cards::card_open_window,
+            native_term::native_term_focus,
+            native_term::native_term_destroy,
+            native_term::native_term_detach,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
 fn state_path() -> Option<std::path::PathBuf> {
-    dirs::home_dir().map(|h| h.join(".crew-deck/state.json"))
+    dirs::home_dir().map(|h| h.join(".koolo-deck/state.json"))
 }
 
-// Merge a single key→value into ~/.crew-deck/state.json without losing
+// Merge a single key→value into ~/.koolo-deck/state.json without losing
 // other keys. Called by the chrome.storage.local.set shim via debounce.
 // Covers agentRoles, terminalState, projectRoot, terminalCmd, etc. —
 // every chrome.storage.local.set call in the renderer.
@@ -222,7 +295,7 @@ fn save_state(args: serde_json::Value) -> Result<(), String> {
     // seed race, debounced save_state lag), and writing agentRoles: [] over
     // 29 real roles nukes the app. This is the "state.json silent-wipe" bug
     // documented in CLAUDE.md's gotchas.
-    const GUARDED_ARRAYS: &[&str] = &["agentRoles", "terminalState", "teamGroups", "tagLeaders"];
+    const GUARDED_ARRAYS: &[&str] = &["agentRoles", "terminalState", "teamGroups", "tagLeaders", "teamProjects"];
     if GUARDED_ARRAYS.contains(&key.as_str()) {
         let incoming_empty = value.as_array().is_some_and(|a| a.is_empty());
         let existing_nonempty = obj
@@ -271,6 +344,33 @@ fn write_file(args: serde_json::Value) -> Result<(), String> {
         let _ = std::fs::create_dir_all(parent);
     }
     std::fs::write(path, content).map_err(|e| e.to_string())
+}
+
+// Decode a base64 JPEG (e.g. a region screenshot from the voice call) to a file
+// under ~/.koolo-deck/paste and return its path, so it can be handed to a CLI
+// agent by typing the path into its terminal. Mirrors paste_image_as_path's
+// output dir + naming so agents get images the same way regardless of source.
+#[tauri::command]
+fn save_shot_to_paste(args: serde_json::Value) -> Result<serde_json::Value, String> {
+    let data = args.get("data").and_then(|v| v.as_str()).unwrap_or("");
+    if data.is_empty() {
+        return Err("save_shot_to_paste: missing data".into());
+    }
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .map_err(|e| e.to_string())?;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let dir = dirs::home_dir()
+        .unwrap_or_else(|| std::path::PathBuf::from("/tmp"))
+        .join(".koolo-deck/paste");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("voice-{ts}.jpg"));
+    std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "ok": true, "path": path.to_string_lossy() }))
 }
 
 #[tauri::command]
@@ -446,7 +546,15 @@ fn read_file_base64(args: serde_json::Value) -> Result<String, String> {
         .get("path")
         .and_then(|v| v.as_str())
         .ok_or_else(|| "read_file_base64: missing path".to_string())?;
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    // Expand a leading ~ so callers can pass home-relative paths instead of
+    // hardcoding an absolute home dir (which breaks on other users' machines).
+    let resolved = match path.strip_prefix("~/") {
+        Some(rest) => dirs::home_dir()
+            .ok_or_else(|| "no $HOME".to_string())?
+            .join(rest),
+        None => std::path::PathBuf::from(path),
+    };
+    let bytes = std::fs::read(&resolved).map_err(|e| e.to_string())?;
     use base64::Engine as _;
     Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
 }
@@ -466,7 +574,7 @@ fn confirm_dialog(args: serde_json::Value) -> Result<bool, String> {
     let result = rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Info)
         .set_buttons(rfd::MessageButtons::YesNo)
-        .set_title("Crew Deck")
+        .set_title("Koolo Deck")
         .set_description(message)
         .show();
     Ok(matches!(result, rfd::MessageDialogResult::Yes))
@@ -481,6 +589,24 @@ fn confirm_dialog(args: serde_json::Value) -> Result<bool, String> {
 // non-UTF-8 bytes (or even empty stdout) for CJK clipboard content, and
 // String::from_utf8_lossy then drops the glyphs. Force a UTF-8 locale on
 // the child so pbpaste always emits UTF-8.
+/// Renderer-side errors, forwarded into the app log.
+///
+/// A Tauri webview has no console anyone can reach: there is no devtools in a
+/// release build and no terminal for it in a dev one, so an exception during
+/// boot shows up only as a window that renders its static HTML and nothing
+/// else. That is a long way to travel to learn one stack trace.
+#[tauri::command]
+fn renderer_log(args: serde_json::Value) -> Result<(), String> {
+    let msg = args
+        .get("message")
+        .and_then(|v| v.as_str())
+        .unwrap_or("(no message)");
+    let where_ = args.get("where").and_then(|v| v.as_str()).unwrap_or("");
+    let stack = args.get("stack").and_then(|v| v.as_str()).unwrap_or("");
+    log::warn!("[renderer] {where_} {msg}{}", if stack.is_empty() { String::new() } else { format!("\n{stack}") });
+    Ok(())
+}
+
 #[tauri::command]
 fn read_clipboard() -> Result<String, String> {
     let output = std::process::Command::new("pbpaste")
@@ -491,14 +617,42 @@ fn read_clipboard() -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-// Pre-seed localStorage with ~/.crew-deck/state.json so the renderer's
+// Pre-seed localStorage with ~/.koolo-deck/state.json so the renderer's
 // chrome.storage.local.get() shim sees real agentRoles/terminalState on boot.
+/// Whether the window should be built with an alpha channel.
+///
+/// This is decided once, here, because macOS decides `NSWindow.isOpaque` when
+/// the window is created and Tauri exposes no way to flip it afterwards. An
+/// alpha window costs the compositor its opaque fast path on every frame, so a
+/// deck that is never see-through should not be paying for one — but a deck
+/// that *is* cannot be made see-through later either, which is why changing the
+/// slider across 100% only takes full effect on the next launch.
+///
+/// Reads the persisted value directly rather than waiting for the renderer: by
+/// the time the renderer could tell us, the window already exists. Anything
+/// missing or unparseable means 100%, i.e. opaque.
+fn window_wants_transparency() -> bool {
+    let Some(home) = dirs::home_dir() else {
+        return false;
+    };
+    let Ok(contents) = std::fs::read_to_string(home.join(".koolo-deck/state.json")) else {
+        return false;
+    };
+    let Ok(state) = serde_json::from_str::<serde_json::Value>(&contents) else {
+        return false;
+    };
+    state
+        .get("terminalOpacity")
+        .and_then(|v| v.as_f64())
+        .is_some_and(|op| op < 1.0)
+}
+
 fn build_state_seed_script() -> String {
     let home = match dirs::home_dir() {
         Some(h) => h,
         None => return "".into(),
     };
-    let state_path = home.join(".crew-deck/state.json");
+    let state_path = home.join(".koolo-deck/state.json");
     let contents = match std::fs::read_to_string(&state_path) {
         Ok(c) => c,
         Err(_) => return "".into(),
@@ -628,6 +782,201 @@ fn resolve_drop_file_paths() -> Result<Vec<String>, String> {
     Ok(Vec::new())
 }
 
+// ─── Voice "type into another app" ──────────────────────────────────────────
+// The live-voice typing mode pastes AI-composed text into whatever app is
+// frontmost, via the clipboard + a synthetic Cmd+V. We save and restore the
+// user's clipboard so their copied content survives. The keystroke needs macOS
+// Accessibility permission.
+
+#[cfg(target_os = "macos")]
+async fn pbpaste_read() -> String {
+    tokio::process::Command::new("pbpaste")
+        .output()
+        .await
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default()
+}
+
+#[cfg(target_os = "macos")]
+async fn pbcopy_write(text: &str) -> Result<(), String> {
+    use tokio::io::AsyncWriteExt;
+    let mut child = tokio::process::Command::new("pbcopy")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(text.as_bytes()).await.map_err(|e| e.to_string())?;
+        stdin.shutdown().await.ok();
+    }
+    child.wait().await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn type_text(args: serde_json::Value) -> Result<serde_json::Value, String> {
+    let payload = args.get("args").unwrap_or(&args);
+    let text = payload.get("text").and_then(|v| v.as_str()).unwrap_or("");
+    if text.is_empty() {
+        return Err("type_text: empty text".into());
+    }
+    // Optional target: the app process to bring frontmost before pasting, so the
+    // paste lands in the field the user last focused even while they were
+    // looking at Crew Deck.
+    let target = payload
+        .get("target")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty());
+    let saved = pbpaste_read().await;
+    pbcopy_write(text).await?;
+    if let Some(app) = target {
+        let script = format!(
+            "tell application \"System Events\" to set frontmost of process \"{}\" to true",
+            app.replace('"', "")
+        );
+        let _ = tokio::process::Command::new("osascript")
+            .args(["-e", &script])
+            .output()
+            .await;
+        // Let the app come forward and restore its focused field.
+        tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+    }
+    let out = tokio::process::Command::new("osascript")
+        .args([
+            "-e",
+            "tell application \"System Events\" to keystroke \"v\" using command down",
+        ])
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
+    // Let the frontmost app read the pasteboard before we restore it.
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    let _ = pbcopy_write(&saved).await;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        if err.contains("assistive") || err.contains("-1719") || err.contains("not allowed") {
+            return Err("accessibility-denied".into());
+        }
+        return Err(format!("paste failed: {}", err.trim()));
+    }
+    Ok(serde_json::json!({ "ok": true }))
+}
+
+/// Whether the app has Accessibility permission. A harmless System Events query
+/// that triggers the system prompt on first denial.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn check_accessibility() -> Result<bool, String> {
+    let out = tokio::process::Command::new("osascript")
+        .args([
+            "-e",
+            "tell application \"System Events\" to get name of first process",
+        ])
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(out.status.success())
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn open_accessibility_settings() -> Result<(), String> {
+    std::process::Command::new("open")
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Press Return in the target app — a separate step from type_text so the user
+/// can read what was typed and only then say "send". Brings the target app
+/// frontmost first, same as type_text.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn press_enter(args: serde_json::Value) -> Result<serde_json::Value, String> {
+    let target = args
+        .get("args")
+        .unwrap_or(&args)
+        .get("target")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty());
+    if let Some(app) = target {
+        let script = format!(
+            "tell application \"System Events\" to set frontmost of process \"{}\" to true",
+            app.replace('"', "")
+        );
+        let _ = tokio::process::Command::new("osascript")
+            .args(["-e", &script])
+            .output()
+            .await;
+        tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+    }
+    let out = tokio::process::Command::new("osascript")
+        .args(["-e", "tell application \"System Events\" to key code 36"])
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        if err.contains("assistive") || err.contains("-1719") || err.contains("not allowed") {
+            return Err("accessibility-denied".into());
+        }
+        return Err(format!("enter failed: {}", err.trim()));
+    }
+    Ok(serde_json::json!({ "ok": true }))
+}
+
+/// Name of the frontmost app's process, so the typing mode can remember the
+/// user's last non-Crew-Deck app as the paste target.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn get_frontmost_app() -> Result<Option<String>, String> {
+    let out = tokio::process::Command::new("osascript")
+        .args([
+            "-e",
+            "tell application \"System Events\" to name of first process whose frontmost is true",
+        ])
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Ok(None);
+    }
+    let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    Ok(if name.is_empty() { None } else { Some(name) })
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+async fn type_text(_args: serde_json::Value) -> Result<serde_json::Value, String> {
+    Err("type_text: macOS only".into())
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+async fn check_accessibility() -> Result<bool, String> {
+    Ok(true)
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+fn open_accessibility_settings() -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+async fn get_frontmost_app() -> Result<Option<String>, String> {
+    Ok(None)
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+async fn press_enter(_args: serde_json::Value) -> Result<serde_json::Value, String> {
+    Err("press_enter: macOS only".into())
+}
+
 const INIT_SCRIPT: &str = r#"
 window.__crewDeckPort = 18316;
 window.__crewDeckIsTauri = true;
@@ -741,14 +1090,25 @@ function __crewScheduleSave() {
       var stateKeys = ['agentRoles','terminalState','termLayoutMode','panelMode',
         'terminalCmd','projectRoot','startCmd','petEnabled','notchHelperEnabled',
         'appLang','sidebarWidth','sidebarCollapsed','officeOpen','showOfficeButton',
-        'teamGroups','tagLeaders','gridSlotRoles','gridColFrs','gridRowFrs',
-        'termOrder','inGridTerminalIds','recentTermIds','roleFreshStart',
+        'teamGroups','tagLeaders','teamProjects','gridSlotRoles','gridColFrs','gridRowFrs',
+        'gridLayoutSpec','termOrder','inGridTerminalIds','recentTermIds','roleFreshStart',
         'notifySoundEnabled','welcomeDismissed','memoryPrimerSeen',
         'roleClaudeSessions','roleCodexSessions','roleOpencodeSessions',
-        'sharedRoles','modelList','opencodeModelList',
+        'sharedRoles','modelList','modelTiers','opencodeModelList','opencodeModelTiers',
         'modelListInitialized','helperBootstrapped','appMode',
         'teamsTagMigrationDone','teamsTagMigrationV2Done',
-        'browserCallOrigins','p2pPeers','p2pRelay'];
+        'browserCallOrigins','p2pPeers','p2pRelay',
+        'terminalFontSize','terminalOpacity','sidebarMode','memoryScanFolders','extensionInstallPath',
+        'rolePresets','workerStartCmd','contextPollerEnabled',
+        'crew_deck_gemini_api_key','crew_deck_live_voice','crew_deck_live_model',
+        'crew_deck_live_style','crew_deck_live_can_interrupt','crew_deck_live_ai_muted',
+        'crew_deck_live_type_mode',
+        // UI state written straight to localStorage (never via
+        // chrome.storage) — the Storage.setItem wrapper below is what
+        // makes these reach state.json now.
+        'crewPanelState','officeRoom','crewDeck.theme','crew-deck.plans.collapsed',
+        'msglog.kindFilter','msglog.typeFilter','msglog.hideAcks','chatInput.stickyRole',
+        'userPages.collapsed','crew-deck.sidebar.groups.collapsed'];
       stateKeys.forEach(function(k) {
         var raw = localStorage.getItem(k);
         if (raw == null) return;
@@ -761,76 +1121,94 @@ function __crewScheduleSave() {
   }, 800);
 }
 
-if (!window.chrome) {
-  window.chrome = {
-    storage: {
-      local: {
-        get: function(keys, cb) {
-          var result = {};
-          if (typeof keys === 'string') {
-            try { result[keys] = JSON.parse(localStorage.getItem(keys)); } catch(e) { result[keys] = null; }
-          } else if (Array.isArray(keys)) {
-            keys.forEach(function(k) { try { result[k] = JSON.parse(localStorage.getItem(k)); } catch(e) { result[k] = null; } });
-          } else if (keys && typeof keys === 'object') {
-            Object.keys(keys).forEach(function(k) { try { result[k] = JSON.parse(localStorage.getItem(k)); } catch(e) { result[k] = keys[k]; } });
-          }
-          if (cb) cb(result);
-          return Promise.resolve(result);
-        },
-        set: function(items, cb) {
-          Object.keys(items).forEach(function(k) { localStorage.setItem(k, JSON.stringify(items[k])); });
-          __crewScheduleSave();
-          if (cb) cb();
-          return Promise.resolve();
-        },
+// chrome.storage shim. localStorage is the backing store. Electron fired
+// onChanged in the writing context too, so listeners (teams.ts cross-panel
+// sync) get the same behaviour here.
+var __crewStorageListeners = [];
+window.chrome = window.chrome || {};
+if (!window.chrome.storage) {
+  window.chrome.storage = {
+    local: {
+      get: function(keys, cb) {
+        var result = {};
+        if (typeof keys === 'string') {
+          try { result[keys] = JSON.parse(localStorage.getItem(keys)); } catch(e) { result[keys] = null; }
+        } else if (Array.isArray(keys)) {
+          keys.forEach(function(k) { try { result[k] = JSON.parse(localStorage.getItem(k)); } catch(e) { result[k] = null; } });
+        } else if (keys && typeof keys === 'object') {
+          Object.keys(keys).forEach(function(k) { try { result[k] = JSON.parse(localStorage.getItem(k)); } catch(e) { result[k] = keys[k]; } });
+        }
+        if (cb) cb(result);
+        return Promise.resolve(result);
       },
-      onChanged: { addListener: function() {}, removeListener: function() {} },
+      set: function(items, cb) {
+        Object.keys(items).forEach(function(k) { localStorage.setItem(k, JSON.stringify(items[k])); });
+        if (cb) cb();
+        return Promise.resolve();
+      },
+    },
+    onChanged: {
+      addListener: function(fn) {
+        if (typeof fn === 'function' && __crewStorageListeners.indexOf(fn) < 0) __crewStorageListeners.push(fn);
+      },
+      removeListener: function(fn) {
+        var i = __crewStorageListeners.indexOf(fn);
+        if (i >= 0) __crewStorageListeners.splice(i, 1);
+      },
     },
   };
 }
+
+// Wrap Storage.prototype.setItem so EVERY localStorage write — not just
+// chrome.storage.local.set — schedules a debounced state.json save and
+// fires onChanged. persisted()/theme/office/crew-panel write localStorage
+// directly and were silently never persisted before this.
+(function() {
+  try {
+    var proto = window.Storage && window.Storage.prototype;
+    if (!proto || proto.__crewDeckWrapped) return;
+    var origSet = proto.setItem;
+    proto.setItem = function(k, v) {
+      var isLocal = false;
+      try { isLocal = (this === window.localStorage); } catch(e) {}
+      var oldRaw = null;
+      if (isLocal) { try { oldRaw = this.getItem(k); } catch(e) {} }
+      var r = origSet.call(this, String(k), String(v));
+      if (isLocal) {
+        var nv, ov = null;
+        try { nv = JSON.parse(String(v)); } catch(e) { nv = String(v); }
+        if (oldRaw != null) { try { ov = JSON.parse(oldRaw); } catch(e) { ov = oldRaw; } }
+        var changes = {};
+        changes[String(k)] = { oldValue: ov, newValue: nv };
+        for (var i = 0; i < __crewStorageListeners.length; i++) {
+          try { __crewStorageListeners[i](changes, 'local'); } catch(e) {}
+        }
+        try { __crewScheduleSave(); } catch(e) {}
+      }
+      return r;
+    };
+    proto.__crewDeckWrapped = true;
+  } catch(e) {}
+})();
 window.crewDeckAPI = window.crewDeckAPI || new Proxy({}, {
   get(t, p) {
     if (t[p]) return t[p];
     var name = String(p);
     if (name === 'getPathForFile') {
-      return function() { return ''; };
-    }
-    if (name.startsWith('crewAiOn')) {
-      // crewAiOnChunk → slice(8) = 'Chunk' (crewAiOn is 8 chars: c-r-e-w-A-i-O-n).
-      // slice(7) wrongly leaves the trailing 'n' → 'nChunk' → 'crew-ai-nChunk' ≠ 'crew-ai-chunk'.
-      var suffix = name.slice(8);
-      var evName = 'crew-ai-' + suffix.charAt(0).toLowerCase() + suffix.slice(1);
-      var events = [evName];
-      return function(cb) {
-        var listeners = [];
-        var invoke = window.__TAURI__?.event?.listen;
-        if (!invoke) return function(){};
-        events.forEach(function(ev) {
-          try {
-            var p = window.__TAURI__.event.listen(ev, function(event) {
-              try {
-                var payload = event.payload || event.data || {};
-                if (ev === 'crew-ai-done') cb(payload.session || '');
-                else if (ev === 'crew-ai-error') cb(payload.error || '', payload.session || '');
-                else cb(payload.chunk || payload.activity || '', payload.session || '');
-              } catch(e) { console.warn('[crewAPI] ' + ev + ' handler error:', e); }
-            });
-            if (p && p.then) listeners.push(p);
-          } catch(e) {}
-        });
-        return function() {
-          listeners.forEach(function(p) {
-            if (p && p.then) p.then(function(un) { try { un(); } catch(e) {} }).catch(function(){});
-          });
-        };
-      };
+      // Electron's webUtils.getPathForFile is synchronous and has no Tauri
+      // equivalent (a dropped File carries no path in WKWebView). Return
+      // file.path if the engine happens to expose it; callers must fall
+      // back to the HTML5 text/uri-list or resolve_drop_file_paths path,
+      // which is how terminal.ts's drop handler recovers real paths.
+      return function(file) { return (file && file.path) || ''; };
     }
     if (name.startsWith('on')) {
       // Event listener: onXxxYyy → listen for Tauri event.
-      // Mapping: onCardShow → 'card:show', onAnnotateMonitoring → 'annotate:monitoring',
-      // onWindowRepaint → 'window:repaint', onNotifyUser → 'notify-user', etc.
-      // Most events use ':' separator, some use '-' (notify-user:flash, focus-role).
-      // We try both — Tauri emit uses whatever string the Rust side emits.
+      // Mapping: onCardShow → 'card:show' (colon), onWindowRepaint →
+      // 'window-repaint' (dash), onFocusRole → 'focus-role' (dash), etc.
+      // We subscribe to both separators — Tauri emits whatever the Rust
+      // side chose. Emitted names must match one of the two or the listener
+      // never fires (e.g. an underscore emitter will not match).
       var base = name.slice(2); // strip 'on'
       var events = [];
       // camelCase → kebab + try both ':' and '-' separators
@@ -843,25 +1221,13 @@ window.crewDeckAPI = window.crewDeckAPI || new Proxy({}, {
         var listeners = [];
         var invoke = window.__TAURI__?.event?.listen || window.__TAURI_INTERNALS__?.invoke;
         if (!invoke) return function(){};
-        // crew-ai events carry { chunk|activity|error, session }; the
-        // renderer's crewAiOn* callbacks expect (value, session) positional
-        // args, so spread the payload for these. Other events pass the
-        // whole payload object as one arg (legacy handler shape).
-        var spread = ['crew-ai-chunk','crew-ai-activity','crew-ai-done','crew-ai-error'].indexOf(events[0]) >= 0;
         // Tauri 2.x event.listen returns a promise<unlisten>
         events.forEach(function(ev) {
           try {
             var p = window.__TAURI__.event.listen(ev, function(event) {
               try {
                 var payload = event.payload || event.data || {};
-                if (spread) {
-                  // crew-ai-done has no value, just session.
-                  if (ev === 'crew-ai-done') cb(payload.session || '');
-                  else if (ev === 'crew-ai-error') cb(payload.error || '', payload.session || '');
-                  else cb(payload.chunk || payload.activity || '', payload.session || '');
-                } else {
-                  cb(payload);
-                }
+                cb(payload);
               } catch(e) { console.warn('[crewAPI] ' + ev + ' handler error:', e); }
             });
             if (p && p.then) listeners.push(p);
@@ -878,17 +1244,8 @@ window.crewDeckAPI = window.crewDeckAPI || new Proxy({}, {
     var channel = name.replace(/([A-Z])/g, function(m, c, i) {
       return (i > 0 ? '-' : '') + c.toLowerCase();
     });
-    // crewAiAskStream / crewAiAsk take (prompt, session) but the generic
-    // wrapper only forwards arguments[0]. The Rust command expects
-    // { prompt, session }, so wrap both args for crew-ai methods.
-    var isCrewAi = name === 'crewAiAsk' || name === 'crewAiAskStream';
     return function() {
-      var args;
-      if (isCrewAi) {
-        args = { prompt: arguments.length > 0 ? arguments[0] : '', session: arguments.length > 1 ? arguments[1] : '' };
-      } else {
-        args = arguments.length > 0 ? arguments[0] : null;
-      }
+      var args = arguments.length > 0 ? arguments[0] : null;
       return window.ipcRenderer.invoke(channel, args);
     };
   }

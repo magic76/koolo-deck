@@ -2,10 +2,11 @@ import '@xterm/xterm/css/xterm.css';
 import {
   createTerminal, switchTerminal, terminals, setTermCallbacks,
   applyTermLayout, applyTermGridLayout, focusGridTerminal,
-  initTerminalUI, termLayoutMode, getActiveTerminal, activeTermId,
+  initTerminalUI, termLayoutMode, activeTermId,
   restoreTerminalState,
   toggleGridZoom,
   openFindBar, isTerminalFocused, focusRoleTerminal,
+  adjustTerminalFontSize,
 } from './terminal.js';
 import { subscribe as subscribeWs } from './stores/ws.js';
 import { initGridToolbar, restoreGridSpec } from './terminal-grid.js';
@@ -31,20 +32,21 @@ import { initCrewPanel } from './crew.js';
 import { initDiagnostics } from './diagnostics.js';
 import { initNewPlanModal } from './new-plan.js';
 import { initDigest } from './digest.js';
+import { initPresenceHeartbeat } from './presence.js';
 import { initTasks } from './tasks.js';
-import { initNotify } from './notify.js';
 import { initChatMode } from './chat-mode.js';
 import { mount } from 'svelte';
 import SettingsPanel from './islands/settings/SettingsPanel.svelte';
 import MyPagesSidebar from './islands/my-pages/MyPagesSidebar.svelte';
 import MyPageView from './islands/my-pages/MyPageView.svelte';
+import LiveVoice from './islands/live-voice/LiveVoice.svelte';
+import { interruptAi } from './islands/live-voice/live-voice.js';
 import FindBar from './islands/terminal/FindBar.svelte';
 import AgentSidebar from './islands/terminal/AgentSidebar.svelte';
-import CrewAi from './islands/crew-ai/CrewAi.svelte';
 import TaskCard from './islands/task-card/TaskCard.svelte';
 import CardModal from './islands/card-modal/CardModal.svelte';
-import BottomRoleBar from './islands/bottom-role-bar/BottomRoleBar.svelte';
 import PresetFab from './islands/preset-fab/PresetFab.svelte';
+import RunningAgents from './islands/running-agents/RunningAgents.svelte';
 import { initMemoryViewer } from './memory-viewer.js';
 import { initWelcome } from './welcome.js';
 import { initI18nDom } from './i18n-apply.js';
@@ -157,14 +159,26 @@ pendingCount.subscribe((count) => {
 initNewPlanModal();
 initDigest();
 initTasks();
-initNotify();
 
-(window as any).crewDeckAPI?.onWindowRepaint?.(() => {
-  window.dispatchEvent(new Event('resize'));
+// Refit + repaint every *visible* terminal. Hidden terminals (display:none
+// in single-view mode) have a zero box; fitting them would write garbage
+// cols/rows, so skip anything that isn't laid out.
+function repaintAllTerminals(): void {
   for (const inst of terminals.values()) {
+    const el = inst.termEl;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+    }
     try { inst.fitAddon?.fit(); } catch (e) { console.warn('[repaint] fit failed:', e); }
-    try { inst.term.refresh(0, inst.term.rows - 1); } catch (e) { console.warn('[repaint] refresh failed:', e); }
+    try { const t = inst.term; if (t) t.refresh(0, t.rows - 1); } catch (e) { console.warn('[repaint] refresh failed:', e); }
   }
+}
+
+// Rust emits this on display-scale changes (macOS moving the window between
+// HiDPI and non-HiDPI displays), which don't always surface as DOM `resize`.
+(window as any).crewDeckAPI?.onWindowRepaint?.(() => {
+  repaintAllTerminals();
 });
 
 // External focus endpoint (main's HTTP server on :18382) → jump to a role's
@@ -205,7 +219,7 @@ document.getElementById('btn-annotate-monitor')?.addEventListener('click', async
   const active = getActiveTerminal();
   const role = active?.role || '';
   if (!role) return;
-  focusRoleTerminal(role, t().annotate.monitorPrompt, false);
+  focusRoleTerminal(role, t().annotate.monitorPrompt);
 });
 // My Pages — Svelte island (feat/renderer-svelte, s5). Two mounts
 // sharing the same store: sidebar section + main-view container.
@@ -222,6 +236,14 @@ document.getElementById('btn-annotate-monitor')?.addEventListener('click', async
     catch (e) { console.error('[sidepanel] MyPageView mount failed:', e); }
   }
 }
+// Live Voice — Svelte island (Gemini Live voice chat with task assign)
+{
+  const target = document.getElementById('live-voice-mount');
+  if (target) {
+    try { mount(LiveVoice, { target }); }
+    catch (e) { console.error('[sidepanel] LiveVoice mount failed:', e); }
+  }
+}
 // WorkflowsEditor island (s4) is now rendered INSIDE the Settings
 // Svelte tree (islands/settings/WorkflowsPane.svelte imports it). The
 // old external mount-by-id pattern is no longer needed — removing the
@@ -229,20 +251,6 @@ document.getElementById('btn-annotate-monitor')?.addEventListener('click', async
 // only existed inside the conditionally-rendered Workflows pane.
 initMemoryViewer();
 initWelcome();
-let crewAiRef: { openPanel?: () => void; closePanel?: () => void } | null = null;
-{
-  const aiTarget = document.getElementById('crew-ai-panel-mount');
-  if (aiTarget) {
-    try {
-      const mounted = mount(CrewAi, { target: aiTarget });
-      crewAiRef = mounted as unknown as typeof crewAiRef;
-    } catch (e) { console.error('[sidepanel] CrewAi mount failed:', e); }
-  }
-}
-{
-  const btn = document.getElementById('btn-crew-ai');
-  if (btn) btn.addEventListener('click', () => crewAiRef?.openPanel?.());
-}
 {
   const btn = document.getElementById('btn-feature-guide');
   const modal = document.getElementById('feature-guide-modal');
@@ -276,10 +284,10 @@ let crewAiRef: { openPanel?: () => void; closePanel?: () => void } | null = null
     try { mount(CardModal, { target: cmTarget }); }
     catch (e) { console.error('[sidepanel] CardModal mount failed:', e); }
   }
-  const brbTarget = document.getElementById('bottom-role-bar-mount');
-  if (brbTarget) {
-    try { mount(BottomRoleBar, { target: brbTarget }); }
-    catch (e) { console.error('[sidepanel] BottomRoleBar mount failed:', e); }
+  const raTarget = document.getElementById('running-agents-mount');
+  if (raTarget) {
+    try { mount(RunningAgents, { target: raTarget }); }
+    catch (e) { console.error('[sidepanel] RunningAgents mount failed:', e); }
   }
   const pfTarget = document.getElementById('preset-fab-mount');
   if (pfTarget) {
@@ -321,6 +329,7 @@ document.getElementById('shortcuts-backdrop')?.addEventListener('click', () => {
     }
   }
   initCrewPanel();
+  initPresenceHeartbeat();
 }
 
 // Apply persisted theme before first paint — read from the same
@@ -372,6 +381,17 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  // Cmd+Shift+Space — cut the live-voice AI off mid-sentence and take the
+  // floor. A key rather than only the panel's ✋ button because interrupting is
+  // something you do while it is already talking, and reaching for the mouse
+  // is most of the delay. No-ops when no call is running.
+  if (mod && e.shiftKey && e.code === 'Space') {
+    e.preventDefault();
+    e.stopPropagation();
+    interruptAi();
+    return;
+  }
+
   // Cmd+F — focus sidebar search when focused outside a terminal, else
   // open the xterm find-in-scrollback overlay. Lets users hit the same
   // key to search regardless of which pane their cursor is in.
@@ -382,6 +402,29 @@ window.addEventListener('keydown', (e) => {
       openFindBar();
     }
     return;
+  }
+
+  // Cmd + '=' / '+' — zoom terminal text in; Cmd + '-' — zoom out;
+  // Cmd + '0' — reset. '+'/'=' share a physical key, so accept both.
+  if (mod && !e.altKey) {
+    if (e.key === '=' || e.key === '+') {
+      e.preventDefault();
+      e.stopPropagation();
+      adjustTerminalFontSize(1);
+      return;
+    }
+    if (e.key === '-' || e.key === '_') {
+      e.preventDefault();
+      e.stopPropagation();
+      adjustTerminalFontSize(-1);
+      return;
+    }
+    if (e.key === '0') {
+      e.preventDefault();
+      e.stopPropagation();
+      adjustTerminalFontSize(0);
+      return;
+    }
   }
 
   // Cmd+1..9 — switch to Nth visible terminal.
@@ -441,8 +484,13 @@ window.addEventListener('keydown', (e) => {
 // this point and the overlay would open with blank/generic content,
 // then be overwritten a tick later.
 
-// Re-fit terminal when side panel resizes
-window.addEventListener('resize', () => getActiveTerminal()?.fitAddon?.fit());
+// Re-fit terminals when the window resizes. rAF-debounced: a drag fires
+// resize continuously and refitting every terminal isn't free.
+let repaintRaf = 0;
+window.addEventListener('resize', () => {
+  if (repaintRaf) return;
+  repaintRaf = requestAnimationFrame(() => { repaintRaf = 0; repaintAllTerminals(); });
+});
 
 
 // Chat mode removed — terminal is the only view.

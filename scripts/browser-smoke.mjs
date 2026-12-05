@@ -351,7 +351,7 @@ try {
 
   // Force a real filesystem open failure in the isolated HOME, even as root.
   // A regular file in place of the log directory is guaranteed to fail.
-  await write('testa', 'mv "$HOME/.crew-deck/messages" "$HOME/.crew-deck/messages.smoke-backup" && : > "$HOME/.crew-deck/messages" && printf "%s%s\\n" HISTORY_ BLOCKED');
+  await write('testa', 'mv "$HOME/.koolo-deck/messages" "$HOME/.koolo-deck/messages.smoke-backup" && : > "$HOME/.koolo-deck/messages" && printf "%s%s\\n" HISTORY_ BLOCKED');
   await until(async () => (await screen('testa')).includes('HISTORY_BLOCKED'), 'history fault installed');
   // A real shell otherwise echoes the printf command and its output.
   // Disable echo before counting actual deliveries (not command echoes).
@@ -362,7 +362,7 @@ try {
   await until(async () => (await screen('testb')).includes('HISTORY_FAULT_DELIVERY'), 'delivered despite history failure');
   await expectMcp('testa', 'handoff', faultArgs, {label:'HISTORY_DEDUP',deduplicated:true});
   assert.equal((await screen('testb')).split('HISTORY_FAULT_DELIVERY').length - 1, 1, 'history failure must not duplicate PTY delivery');
-  await write('testa', 'rm "$HOME/.crew-deck/messages" && mv "$HOME/.crew-deck/messages.smoke-backup" "$HOME/.crew-deck/messages" && printf "%s%s\\n" HISTORY_ RESTORED');
+  await write('testa', 'rm "$HOME/.koolo-deck/messages" && mv "$HOME/.koolo-deck/messages.smoke-backup" "$HOME/.koolo-deck/messages" && printf "%s%s\\n" HISTORY_ RESTORED');
   await until(async () => (await screen('testa')).includes('HISTORY_RESTORED'), 'history restored');
 
   await page.locator('.crew-tab[data-tab="tasks"]').click();

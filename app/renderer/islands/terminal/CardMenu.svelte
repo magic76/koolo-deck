@@ -19,11 +19,15 @@
   import { titleOf } from '../../mood';
   import { domPrompt } from '../../dom-prompt';
 
-  let state = $state($menuState);
-  menuState.subscribe((v) => (state = v));
+  // Named `menu` (not `state`) — a local `state` collides with Svelte's
+  // `$state` rune and makes `$state(...)` resolve to a store subscription.
+  let menu = $state($menuState);
+  menuState.subscribe((v) => {
+    menu = v;
+  });
 
-  const open = $derived(state.kind === 'card' && state.inst !== null);
-  const inst = $derived(state.inst);
+  const open = $derived(menu.kind === 'card' && menu.inst !== null);
+  const inst = $derived(menu.inst);
   const cfg = $derived(inst?.role ? availableRoles.find((r) => r.role === inst.role) : undefined);
 
   const currentTitle = $derived(inst?.role ? titleOf(inst.role) : '');
@@ -154,7 +158,7 @@
 
 </script>
 
-<ContextMenu x={state.x} y={state.y} {open} onClose={closeMenu}>
+<ContextMenu x={menu.x} y={menu.y} {open} onClose={closeMenu}>
   <button type="button" class="item" onclick={onKillCli}>
     <div class="label">Kill CLI (restart shell)</div>
     <div class="hint">Server-side: kills the stuck Claude/Codex process; shell auto-respawns</div>
