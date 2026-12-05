@@ -8,14 +8,26 @@ command -v node >/dev/null || { echo "Node is required" >&2; exit 1; }
 command -v npm >/dev/null || { echo "npm is required" >&2; exit 1; }
 # Fail before launching anything if either dedicated port is in use.
 node -e 'const net=require("node:net"); (async()=>{for(const port of [5174,18318]) await new Promise((ok,no)=>{const s=net.createServer();s.once("error",no);s.listen(port,"127.0.0.1",()=>s.close(ok))})})().catch(e=>{console.error(e.message);process.exit(1)})'
-# Both independent npm projects are required (renderer imports app dependencies).
-npm --prefix app ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
-npm --prefix app/renderer ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
-# Real frontendDist, with packaging-only sidecar checks disabled for this build.
-npm --prefix app run build:app-ui
+# Only the smoke runner reuses binaries it built earlier in the same run.
 TARGET_DIR="$ROOT/src-tauri/target/browser-test"
-TAURI_CONFIG='{"bundle":{"active":false,"externalBin":[]}}' CARGO_TARGET_DIR="$TARGET_DIR" \
-  cargo build --locked --manifest-path src-tauri/Cargo.toml --features dev-tools --bin ws_hub_smoke --bin mcp_proxy
+case "${1:-}" in
+  "")
+    # Both independent npm projects are required (renderer imports app dependencies).
+    npm --prefix app ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
+    npm --prefix app/renderer ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
+    # Real frontendDist, with packaging-only sidecar checks disabled for this build.
+    npm --prefix app run build:app-ui
+    TAURI_CONFIG='{"bundle":{"active":false,"externalBin":[]}}' CARGO_TARGET_DIR="$TARGET_DIR" \
+      cargo build --locked --manifest-path src-tauri/Cargo.toml --features dev-tools --bin ws_hub_smoke --bin mcp_proxy
+    ;;
+  --reuse-build)
+    [[ -x "$TARGET_DIR/debug/ws_hub_smoke" && -x "$TARGET_DIR/debug/mcp_proxy" && -x app/renderer/node_modules/.bin/vite && -d app/node_modules ]] || {
+      echo "Browser test build is missing; run without --reuse-build first" >&2
+      exit 1
+    }
+    ;;
+  *) echo "Usage: bash scripts/browser-test.sh [--reuse-build]" >&2; exit 2 ;;
+esac
 TEST_HOME="$(mktemp -d "${TMPDIR:-/tmp}/deck-browser-test.XXXXXXXX")"
 HUB_PID=""; UI_PID=""
 cleanup() {

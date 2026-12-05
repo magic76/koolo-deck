@@ -1,7 +1,7 @@
 <!--
   Filter bar — type chips (All / Reply / Handoff / Broadcast) + team
   dropdown + inline search + clear button. Writes to typeFilter, teamFilter,
-  participantFilter, and kindFilter (reset-only) stores; the `visible`
+  participantFilter stores; the `visible`
   derived store recomputes automatically.
 -->
 <script lang="ts">
@@ -9,8 +9,8 @@
   import { teamGroups } from '../../teams';
   import {
     participantFilter, teamFilter, roleCache,
-    kindFilter, typeFilter,
-    type MsgKind, type TypeFilter,
+    typeFilter,
+    type TypeFilter,
   } from './store';
   import { effectiveLocale } from '../../i18n/locale';
   import { t, strings } from '../../i18n/strings';
@@ -55,7 +55,6 @@
     searchText = '';
     participantFilter.set([]);
     teamFilter.set('');
-    kindFilter.set(['message', 'handoff', 'report']);
     typeFilter.set('all');
   }
 

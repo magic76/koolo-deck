@@ -38,13 +38,6 @@ export interface AgentMessage {
   taskId?: string | null;
 }
 
-// Type chip filter — Set of enabled kinds. Default = show everything
-// (empty Set sentinel that matchesFilter treats as "no filter applied").
-// Persisted across sessions so user's preference sticks.
-export type MsgKind = 'message' | 'handoff' | 'report';
-const KIND_DEFAULTS: MsgKind[] = ['message', 'handoff', 'report'];
-export const kindFilter = persisted<MsgKind[]>('msglog.kindFilter', KIND_DEFAULTS);
-
 export type MsgType = 'reply' | 'handoff' | 'broadcast';
 export type TypeFilter = 'all' | MsgType;
 export const typeFilter = persisted<TypeFilter>('msglog.typeFilter', 'all');
@@ -141,18 +134,10 @@ function matchesFilter(
   team: string,
   tokens: string[],
   roles: RoleConfigLite[],
-  kinds: MsgKind[],
   type: TypeFilter,
 ): boolean {
   if (hide && isAckNoise(m)) return false;
   if (type !== 'all' && classifyType(m) !== type) return false;
-  // Kind chip filter — empty array means "no kinds selected" so nothing
-  // matches; full default array contains all kinds. Treat undefined kind
-  // as 'message' for backward compat with pre-feature log entries.
-  if (kinds.length < KIND_DEFAULTS.length) {
-    const k = (m.kind || 'message') as MsgKind;
-    if (!kinds.includes(k)) return false;
-  }
   if (team) {
     if (team.startsWith('team:')) {
       const id = team.slice(5);
@@ -174,8 +159,8 @@ function matchesFilter(
 // Derived visible list — recomputes when any filter dim or the buffer
 // changes. Components subscribe via `$visible`.
 export const visible = derived(
-  [messages, hideAcks, teamFilter, participantFilter, roleCache, kindFilter, typeFilter],
-  ([$m, $h, $t, $p, $r, $k, $tf]) => $m.filter((x) => matchesFilter(x, $h, $t, $p, $r, $k, $tf)),
+  [messages, hideAcks, teamFilter, participantFilter, roleCache, typeFilter],
+  ([$m, $h, $t, $p, $r, $tf]) => $m.filter((x) => matchesFilter(x, $h, $t, $p, $r, $tf)),
 );
 
 // ---- Mutations --------------------------------------------------------

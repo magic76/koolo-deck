@@ -656,16 +656,6 @@ async fn handle_get_progress(params: &Value, store: &SessionStore) -> Result<Val
     Ok(json!({ "role": role, "progressLog": log, "lastProgressAt": last }))
 }
 
-async fn resolve_caller_role(caller_session: &str, store: &SessionStore) -> String {
-    if caller_session.is_empty() {
-        return String::new();
-    }
-    match store.find(caller_session).await {
-        Some(r) => r.role.lock().await.clone(),
-        None => String::new(),
-    }
-}
-
 async fn idle_gated_write(
     rec: &crate::ws_hub::session::TerminalRecord,
     text: &str,

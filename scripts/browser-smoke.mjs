@@ -10,7 +10,8 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.DECK_PLAYWRIGHT_MODULE || 'playwright');
 const url = 'http://127.0.0.1:5174/sidepanel.html';
-const service = spawn('bash', ['scripts/browser-test.sh'], { cwd: root, stdio: 'inherit', detached: true });
+async function runRound(round) {
+const service = spawn('bash', ['scripts/browser-test.sh', ...(round === 1 ? [] : ['--reuse-build'])], { cwd: root, stdio: 'inherit', detached: true });
 let exited = false;
 service.on('exit', () => { exited = true; });
 let browser;
@@ -37,6 +38,26 @@ try {
   page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.on('pageerror', e => console.error('[pageerror]', e.message));
   page.on('console', msg => { if (msg.type() === 'error') console.error('[browser]', msg.text()); });
+  // Deliberately hold the first testa role-binding WS frame. The real
+  // shell + proxy run before the hub learns its role. No request retry
+  // is performed by the test, so an immediate sender error fails the run.
+  let heldBinding;
+  let releasedBinding = false;
+  await page.routeWebSocket(/^ws:\/\/127\.0\.0\.1:18318(?:\/|$)/, ws => {
+    const server = ws.connectToServer();
+    ws.onMessage(message => {
+      if (typeof message === 'string' && !releasedBinding) {
+        try {
+          const value = JSON.parse(message);
+          if (value.type === 'set_terminal_role' && value.role === 'testa') {
+            heldBinding = { server, message };
+            return;
+          }
+        } catch { /* raw terminal data */ }
+      }
+      server.send(message);
+    });
+  });
   await page.goto(url);
   await page.locator('#msglog-panel-inline').waitFor({ state: 'attached', timeout: 30000 });
   // Use the same role settings and spawn functions used by the GUI;
@@ -79,14 +100,38 @@ try {
 
   // Real MCP handoff from A, report_done from B. The markers originate
   // in the destination PTY; the UI must show exactly one row per event.
+  await until(() => !!heldBinding, 'testa binding intercepted');
   await write('testa', mcp('handoff', {to:'testb',summary:'HANDOFF_FROM_A',context:'Linux smoke'}));
+  await until(async () => (await screen('testa')).includes('WS connected'), 'MCP proxy connected before sender binding', 10000);
+  await sleep(400);
+  assert.ok(!(await screen('testa')).includes('DECK_MCP_ERROR'), 'handoff must wait rather than reject an unbound sender');
+  assert.ok(!(await screen('testb')).includes('HANDOFF_FROM_A'), 'handoff must not guess an unbound sender identity');
+  releasedBinding = true;
+  heldBinding.server.send(heldBinding.message);
   await until(async () => (await screen('testa')).includes('DECK_MCP_OK_HANDOFF') && (await screen('testb')).includes('HANDOFF_FROM_A'), 'A MCP handoff delivered to B');
-  await write('testb', mcp('report_done', {role:'testb',summary:'REPORT_BACK_TO_A'}));
+  const firstHandoff = page.locator('#msglog-list .msglog-entry[data-msg-kind="handoff"]');
+  await firstHandoff.waitFor({state:'visible'});
+  const taskId = await firstHandoff.getAttribute('data-task-id');
+  assert.ok(taskId, 'handoff history contains task ID');
+  await write('testb', mcp('report_done', {role:'testb',taskId,summary:'REPORT_BACK_TO_A'}));
   await until(async () => (await screen('testb')).includes('DECK_MCP_OK_REPORT_DONE') && (await screen('testa')).includes('[report from testb] REPORT_BACK_TO_A'), 'B report returned to A');
   const rows = page.locator('#msglog-list .msglog-entry');
   await until(async () => await rows.count() === 2, 'two unique handoff/report rows');
   assert.match(await rows.nth(0).innerText(), /testa[\s\S]*testb[\s\S]*HANDOFF_FROM_A/);
   assert.match(await rows.nth(1).innerText(), /testb[\s\S]*testa[\s\S]*REPORT_BACK_TO_A/);
+  async function assertHandoffFilter(expected) {
+    await page.locator('.msglog-type-chip.chip-handoff').click();
+    await until(async () => await rows.count() === expected, 'handoff filter contains dispatch + report only');
+    const handoffs = rows.filter({hasText:'HANDOFF_FROM_A'});
+    const reports = rows.filter({hasText:'REPORT_BACK_TO_A'});
+    assert.equal(await handoffs.count(), 1);
+    assert.equal(await reports.count(), 1);
+    assert.equal(await handoffs.first().getAttribute('data-msg-kind'), 'handoff');
+    assert.equal(await reports.first().getAttribute('data-msg-kind'), 'report');
+    assert.equal(await reports.first().getAttribute('data-task-id'), taskId);
+    await page.locator('.msglog-type-chip.chip-all').click();
+  }
+  await assertHandoffFilter(2);
 
   // Exercise the second MCP routing path, then real panel input.
   await write('testa', mcp('send_message', {to:'testb',content:'MCP_DIRECT_MESSAGE'}));
@@ -103,9 +148,19 @@ try {
   await page.locator('#msglog-panel-inline').waitFor({state:'attached'});
   await page.locator('.crew-tab[data-tab="convos"]').click();
   await until(async () => await rows.count() === 4, 'persisted history after reload');
+  await assertHandoffFilter(2);
+  // Reconnected (adopted) terminals must still receive real broadcasts.
+  await write('testa', mcp('handoff', {to:'testb',summary:'HANDOFF_AFTER_RELOAD'}));
+  const secondHandoff = rows.filter({hasText:'HANDOFF_AFTER_RELOAD'});
+  await secondHandoff.waitFor({state:'visible'});
+  const secondId = await secondHandoff.getAttribute('data-task-id');
+  assert.ok(secondId && secondId !== taskId);
+  await write('testb', mcp('report_done', {role:'testb',taskId:secondId,summary:'REPORT_AFTER_RELOAD'}));
+  await until(async () => await rows.count() === 6 && (await screen('testa')).includes('REPORT_AFTER_RELOAD'), 'post-reconnect report broadcast');
+  await assertHandoffFilter(4);
   await page.locator('.crew-tab[data-tab="tasks"]').click();
   await until(async () => (await page.locator('#tasks-body').innerText()).includes('not supported in browser verification mode'), 'honest Activity fallback');
-  console.log('DECK_BROWSER_SMOKE_PASS');
+  console.log('DECK_BROWSER_SMOKE_PASS round ' + round);
 } catch (error) {
   if (page) {
     console.error('A screen:', await page.evaluate(() => window.__getScreenText?.('testa', 200)).catch(() => 'unavailable'));
@@ -121,3 +176,13 @@ try {
     await until(() => exited, 'test service exit', 10000).catch(() => { try { process.kill(-service.pid, 'SIGKILL'); } catch {} });
   }
 }
+}
+
+// Every round uses a fresh hub, temporary HOME and Chromium context.
+const rounds = Number(process.env.DECK_SMOKE_ROUNDS || '10');
+if (!Number.isSafeInteger(rounds) || rounds < 1 || rounds > 100) throw new Error('DECK_SMOKE_ROUNDS must be 1–100');
+for (let round = 1; round <= rounds; round++) {
+  console.log('Browser smoke round ' + round + '/' + rounds);
+  await runRound(round);
+}
+console.log('DECK_BROWSER_SMOKE_ALL_PASS ' + rounds + '/' + rounds);

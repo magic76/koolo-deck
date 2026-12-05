@@ -222,3 +222,5 @@ Office, Desktop Pet, Dynamic Island and Deck-specific permission approval are re
 ## Local-only distribution
 
 No hosted updater, usage telemetry or remote configuration sharing is bundled. Build with `./pack.sh` on Apple Silicon macOS and manually install the resulting app. Workspace settings can still be exported and imported locally in Settings.
+
+Browser regression: `node scripts/browser-smoke.mjs` runs ten fresh isolated rounds by default (set `DECK_SMOKE_ROUNDS=1` for a quick local run). The first round builds dependencies and binaries, subsequent rounds reuse that build but recreate HOME, hub and browser context. Each round delays the first sender binding, exercises real MCP handoff/report, checks the Handoff filter and history after reload, and repeats dispatch after WebSocket adoption. Any failed round fails the run; no retries.
