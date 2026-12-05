@@ -58,10 +58,10 @@ fn append_message_log(msg: &Value) -> Result<(), String> {
     let _guard = WRITER.lock().map_err(|_| "message log lock poisoned".to_string())?;
     let path = messages_log_path();
     let mut f = fs::OpenOptions::new().create(true).append(true).open(&path)
-        .map_err(|e| format!("message delivery occurred but history could not be opened: {e}"))?;
+        .map_err(|e| format!("message history could not be opened: {e}"))?;
     let mut line = serde_json::to_vec(msg).map_err(|e| e.to_string())?;
     line.push(b'\n');
-    f.write_all(&line).map_err(|e| format!("message delivery occurred but history write failed: {e}"))?;
+    f.write_all(&line).map_err(|e| format!("message history write failed: {e}"))?;
     Ok(())
 }
 

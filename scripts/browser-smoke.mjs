@@ -183,6 +183,10 @@ try {
   // A regular file in place of the log directory is guaranteed to fail.
   await write('testa', 'mv "$HOME/.crew-deck/messages" "$HOME/.crew-deck/messages.smoke-backup" && : > "$HOME/.crew-deck/messages" && printf "%s%s\\n" HISTORY_ BLOCKED');
   await until(async () => (await screen('testa')).includes('HISTORY_BLOCKED'), 'history fault installed');
+  // A real shell otherwise echoes the printf command and its output.
+  // Disable echo before counting actual deliveries (not command echoes).
+  await write('testb', "stty -echo; printf '%s%s\\n' 'NO_ECHO_' 'READY'");
+  await until(async () => (await screen('testb')).includes('NO_ECHO_READY'), 'recipient echo disabled');
   const faultArgs = {to:'testb',summary:'HISTORY_FAULT_DELIVERY'};
   await expectMcp('testa', 'handoff', faultArgs, {label:'HISTORY_WARNING',warning:true});
   await until(async () => (await screen('testb')).includes('HISTORY_FAULT_DELIVERY'), 'delivered despite history failure');
