@@ -82,7 +82,7 @@ pub fn start(addr: SocketAddr) {
     });
 }
 
-async fn run(addr: SocketAddr) -> anyhow::Result<()> {
+pub async fn run(addr: SocketAddr) -> anyhow::Result<()> {
     // rustls 0.23 requires explicit CryptoProvider install.
     let _ = rustls::crypto::ring::default_provider().install_default();
     let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -104,7 +104,10 @@ async fn run(addr: SocketAddr) -> anyhow::Result<()> {
     dispatch_persist::load_persisted(&store).await;
     // P3 Layer 2: transcript poller. Layer 1 (PTY scan) is in spawn_pump.
     tokio::spawn(context::start_context_poller(store.clone()));
-    tokio::spawn(hook::start_hook_receiver(store.clone()));
+    // The browser harness uses a separate home and must not bind the desktop hook port.
+    if std::env::var_os("CREW_DECK_BROWSER_TEST").is_none() {
+        tokio::spawn(hook::start_hook_receiver(store.clone()));
+    }
     tokio::spawn(stuck_detector_loop(store.clone()));
     tokio::spawn(spawn_registry_gc_loop());
     tokio::spawn(observer_broadcast_loop(store.clone()));
@@ -316,7 +319,23 @@ async fn send_raw(sink: &Arc<Mutex<Option<WsSink>>>, text: String) {
 }
 
 async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result<()> {
-    let ws = tokio_tungstenite::accept_async(raw).await?;
+    let ws = if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() {
+        use tokio_tungstenite::tungstenite::handshake::server::{Request, Response, ErrorResponse};
+        use tokio_tungstenite::tungstenite::http::StatusCode;
+        tokio_tungstenite::accept_hdr_async(raw, |request: &Request, response: Response| {
+            // Only the loopback test UI or local non-browser clients (MCP) may connect.
+            if let Some(origin) = request.headers().get("origin") {
+                if origin.as_bytes() != b"http://127.0.0.1:5174" {
+                    let mut error = ErrorResponse::new(Some("Browser test origin rejected".to_string()));
+                    *error.status_mut() = StatusCode::FORBIDDEN;
+                    return Err(error);
+                }
+            }
+            Ok(response)
+        }).await?
+    } else {
+        tokio_tungstenite::accept_async(raw).await?
+    };
     let (sink, mut stream_rx) = ws.split();
     let ws_sink: Arc<Mutex<Option<WsSink>>> = Arc::new(Mutex::new(Some(sink)));
     store.register_broadcast_sink(ws_sink.clone()).await;

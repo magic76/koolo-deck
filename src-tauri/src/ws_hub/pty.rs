@@ -54,10 +54,11 @@ impl Pty {
 
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
         let mut cmd = CommandBuilder::new(&shell);
-        cmd.arg("-l");
+        let browser_test = std::env::var_os("CREW_DECK_BROWSER_TEST").is_some();
+        if !browser_test { cmd.arg("-l"); }
         cmd.arg("-i");
 
-        let resolved_cwd = if cwd.is_empty() {
+        let resolved_cwd = if browser_test || cwd.is_empty() {
             dirs::home_dir()
                 .map(|h| h.display().to_string())
                 .unwrap_or_default()
@@ -111,8 +112,9 @@ impl Pty {
         // fall back to the old hardcoded 9316 default and can't reach the
         // current pty-server on 18316. Both vars are set because different
         // bridges read different ones (CREW_DECK_WS_URL takes priority).
-        cmd.env("CREW_DECK_PORT", "18316");
-        cmd.env("CREW_DECK_WS_URL", "ws://127.0.0.1:18316");
+        let port = if browser_test { "18318" } else { "18316" };
+        cmd.env("CREW_DECK_PORT", port);
+        cmd.env("CREW_DECK_WS_URL", format!("ws://127.0.0.1:{port}"));
 
         let child = pair.slave.spawn_command(cmd)?;
         drop(pair.slave);

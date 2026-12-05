@@ -206,7 +206,7 @@ export function getApi(): SettingsApi | null {
     // wiring bug the dev tools will surface via the null-guard paths.
     const mode = document.body?.dataset?.mode;
     if (mode === 'full') {
-      console.warn('[settings] crewDeckAPI missing in full mode — wiring bug?');
+      if (!(window as unknown as { __crewDeckBrowserTest?: boolean }).__crewDeckBrowserTest) console.warn('[settings] crewDeckAPI missing in full mode — wiring bug?');
     }
   }
   return api ?? null;

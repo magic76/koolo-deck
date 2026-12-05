@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Trusted, loopback-only browser verification; never uses the desktop HOME.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+if [[ ! -x app/renderer/node_modules/.bin/vite ]]; then
+  echo "Install dependencies first: bash install.sh" >&2; exit 1
+fi
+command -v cargo >/dev/null || { echo "Rust cargo is required" >&2; exit 1; }
+command -v node >/dev/null || { echo "Node is required" >&2; exit 1; }
+# Fail before launching anything if either dedicated port is in use.
+node -e 'const net=require("node:net"); (async()=>{for(const port of [5174,18318]) await new Promise((ok,no)=>{const s=net.createServer();s.once("error",no);s.listen(port,"127.0.0.1",()=>s.close(ok))})})().catch(e=>{console.error(e.message);process.exit(1)})'
+# Build with the real development toolchain; only the runtime gets an isolated home.
+cargo build --manifest-path src-tauri/Cargo.toml --features dev-tools --bin ws_hub_smoke --bin mcp_proxy
+TEST_HOME="$(mktemp -d "${TMPDIR:-/tmp}/deck-browser-test.XXXXXXXX")"
+HUB_PID=""; UI_PID=""
+cleanup() {
+  [[ -z "$UI_PID" ]] || { kill "$UI_PID" 2>/dev/null || true; wait "$UI_PID" 2>/dev/null || true; }
+  [[ -z "$HUB_PID" ]] || { kill "$HUB_PID" 2>/dev/null || true; wait "$HUB_PID" 2>/dev/null || true; }
+  rm -rf -- "$TEST_HOME"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+mkdir -p "$TEST_HOME/.crew-deck" "$TEST_HOME/tmp"
+STATE="$TEST_HOME/.crew-deck/state.json"
+printf '%s\n' '{"welcomeDismissed":true,"helperRoleSeeded":true,"agentRoles":[],"terminalCmd":"/bin/sh","startCmd":"/bin/sh"}' > "$STATE"
+# Strip inherited credentials; the test shell can use the built MCP proxy on PATH.
+env -i HOME="$TEST_HOME" TMPDIR="$TEST_HOME/tmp" PATH="$ROOT/src-tauri/target/debug:$PATH" SHELL=/bin/sh LANG=en_US.UTF-8 CREW_DECK_BROWSER_TEST=1 "$ROOT/src-tauri/target/debug/ws_hub_smoke" &
+HUB_PID=$!
+# Wait for the real listener (and fail if the child dies).
+for i in {1..100}; do
+  kill -0 "$HUB_PID" 2>/dev/null || { echo "Test hub exited" >&2; exit 1; }
+  if node -e 'const s=require("node:net").connect(18318,"127.0.0.1",()=>{s.destroy();process.exit(0)});s.on("error",()=>process.exit(1));setTimeout(()=>process.exit(1),200)' 2>/dev/null; then break; fi
+  if [[ "$i" == 100 ]]; then echo "Test hub did not become ready" >&2; exit 1; fi
+  sleep .1
+done
+(
+  cd "$ROOT/app/renderer"
+  exec env -i HOME="$TEST_HOME" TMPDIR="$TEST_HOME/tmp" PATH="$PATH" CREW_DECK_BROWSER_TEST_STATE="$STATE" ./node_modules/.bin/vite --mode browser-test --host 127.0.0.1 --port 5174 --strictPort
+) &
+UI_PID=$!
+echo "Browser verification: http://127.0.0.1:5174/sidepanel.html (fresh browser context)"
+while kill -0 "$UI_PID" 2>/dev/null && kill -0 "$HUB_PID" 2>/dev/null; do sleep 1; done
+echo "Browser verification service exited" >&2
+exit 1

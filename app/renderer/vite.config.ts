@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { resolve } from 'path';
 import { cpSync, createReadStream, statSync } from 'fs';
+import { browserTestPlugin } from './browser-test/vite-plugin';
 
 function copyStaticAssets() {
   return {
@@ -48,7 +49,7 @@ function serveRendererAssetsDev() {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: './',
   server: {
     port: 5173,
@@ -67,6 +68,6 @@ export default defineConfig({
     minify: false,
     sourcemap: true,
   },
-  plugins: [svelte(), copyStaticAssets(), serveRendererAssetsDev()],
+  plugins: [svelte(), copyStaticAssets(), serveRendererAssetsDev(), ...(mode === 'browser-test' ? [browserTestPlugin()] : [])],
   resolve: { alias: { '@': resolve(__dirname) } },
-});
+}));
