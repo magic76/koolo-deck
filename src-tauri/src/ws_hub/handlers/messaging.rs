@@ -96,11 +96,6 @@ pub async fn handle_send_message(
     send_from_role(params, from_role, store, None).await
 }
 
-// Local UI uses the connection's assigned role, not a client-supplied identity.
-pub(super) async fn send_from_panel(params: &Value, sender: String, store: &SessionStore) -> Result<Value, String> {
-    send_from_role(params, sender, store, None).await
-}
-
 // Only the in-process Telegram receiver can use the authenticated user sender.
 pub(in crate::ws_hub) async fn send_from_telegram(
     role: &str, content: &str, store: &SessionStore, authorization: &crate::ws_hub::telegram::Config,

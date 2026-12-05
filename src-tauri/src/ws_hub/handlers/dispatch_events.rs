@@ -227,26 +227,6 @@ pub async fn handle_dispatch_event(
             }
         }
         "hot_reload" => {}
-        "user_chat" => {
-            let request_id = parsed.get("requestId").and_then(Value::as_str).unwrap_or("");
-            let to = parsed.get("to").and_then(Value::as_str).unwrap_or("");
-            let content = parsed.get("content").and_then(Value::as_str).unwrap_or("");
-            let from = parsed.get("from").and_then(Value::as_str).unwrap_or("user");
-            let sender = if from == "user" { "user".to_string() }
-                else if let Some(rec) = rec_arc { rec.role.lock().await.clone() }
-                else { String::new() };
-            let result = if sender != from || sender.is_empty() || to.is_empty() || content.trim().is_empty()
-                || to == "user" || to == "*" || to.starts_with("tag:") || store.find_by_role(to).await.is_none() {
-                Err("Select a live sender and recipient".to_string())
-            } else {
-                super::messaging::send_from_panel(&json!({"to":to,"content":content}), sender, store).await
-            };
-            let response = match result {
-                Ok(data) => json!({"type":"user_chat_result","requestId":request_id,"ok":data["delivered"].as_u64().unwrap_or(0)>0,"deduplicated":data["deduplicated"],"data":data}),
-                Err(error) => json!({"type":"user_chat_result","requestId":request_id,"ok":false,"error":error}),
-            };
-            send_json(ws_sink, response).await;
-        }
         "browser_test_history" if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() => {
             let result = crate::commands_fs::msglog_load_history(None);
             let response = match result {

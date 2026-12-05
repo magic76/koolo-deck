@@ -198,10 +198,6 @@ interface MsglogStrings {
   typeHandoff: string;
   typeBroadcast: string;
   filterByTypeTitle: (type: string) => string;
-  targetRoleTitle: string;
-  inputPlaceholder: (role: string) => string;
-  sendTitle: string;
-  reply: string;
   copy: string;
   copied: string;
   broadcastLabel: string;
@@ -954,11 +950,7 @@ const en: Strings = {
     typeHandoff: 'Handoff',
     typeBroadcast: 'Broadcast',
     filterByTypeTitle: (type) => `Filter by ${type} messages`,
-    targetRoleTitle: 'Default target role for bare messages — overridden per-message by `to <role>` prefix',
-    inputPlaceholder: (role) => `Message ${role}…  (or "to <role> <msg>"; Enter to send, Shift+Enter for newline; paste image to attach)`,
-    sendTitle: 'Send (Enter)',
-    reply: '↩ Reply',
-    copy: '📋 Copy',
+    copy: 'Copy',
     copied: '✓',
     broadcastLabel: '* broadcast',
     jumpToParentTitle: (id) => `Jump to parent #${id}`,
@@ -1472,11 +1464,7 @@ const zhTW: Strings = {
     typeHandoff: '交接',
     typeBroadcast: '廣播',
     filterByTypeTitle: (type) => `依 ${type} 訊息篩選`,
-    targetRoleTitle: '裸訊息的預設目標 role — 可用 `to <role>` 前綴逐則覆寫',
-    inputPlaceholder: (role) => `訊息 ${role}… （或 "to <role> <msg>"；Enter 傳送，Shift+Enter 換行；貼上圖片附加）`,
-    sendTitle: '傳送 (Enter)',
-    reply: '↩ 回覆',
-    copy: '📋 複製',
+    copy: '複製',
     copied: '✓',
     broadcastLabel: '* 廣播',
     jumpToParentTitle: (id) => `跳到父訊息 #${id}`,
@@ -1990,11 +1978,7 @@ const vn: Strings = {
     typeHandoff: 'Bàn giao',
     typeBroadcast: 'Phát rộng',
     filterByTypeTitle: (type) => `Lọc theo tin ${type}`,
-    targetRoleTitle: 'Role mục tiêu mặc định cho tin nhắn trần — bị ghi đè mỗi tin bởi tiền tố `to <role>`',
-    inputPlaceholder: (role) => `Tin nhắn ${role}… (hoặc "to <role> <msg>"; Enter để gửi, Shift+Enter để xuống dòng; dán ảnh để đính kèm)`,
-    sendTitle: 'Gửi (Enter)',
-    reply: '↩ Trả lời',
-    copy: '📋 Sao chép',
+    copy: 'Sao chép',
     copied: '✓',
     broadcastLabel: '* phát rộng',
     jumpToParentTitle: (id) => `Nhảy đến tin cha #${id}`,
@@ -2508,11 +2492,7 @@ const zhCN: Strings = {
     typeHandoff: '交接',
     typeBroadcast: '广播',
     filterByTypeTitle: (type) => `依 ${type} 消息筛选`,
-    targetRoleTitle: '裸消息的预设目标 role — 可用 `to <role>` 前缀逐则覆盖',
-    inputPlaceholder: (role) => `消息 ${role}… （或 "to <role> <msg>"；Enter 传送，Shift+Enter 换行；贴上图片附加）`,
-    sendTitle: '传送 (Enter)',
-    reply: '↩ 回复',
-    copy: '📋 复制',
+    copy: '复制',
     copied: '✓',
     broadcastLabel: '* 广播',
     jumpToParentTitle: (id) => `跳到父消息 #${id}`,

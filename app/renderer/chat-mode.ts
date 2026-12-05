@@ -4,8 +4,7 @@
 // above both surfaces so it never needs to be reparented.
 //
 // Peek mode — temporarily exits chat mode to show one role's terminal
-// without persisting the mode change. Triggered by `check <role>` in
-// the chat input. While peeking, a "← 回 chat (Esc)" pill is shown so
+// without persisting the mode change. Triggered by clicking a message avatar. While peeking, a "← 回 chat (Esc)" pill is shown so
 // the user knows how to come back; Esc or pill-click restores chat
 // mode at the same scroll position.
 //
@@ -41,13 +40,6 @@ function applyMode(mode: AppMode): void {
     const convosTab = document.querySelector<HTMLButtonElement>('.crew-tab[data-tab="convos"]');
     convosTab?.click();
     document.body.classList.remove('crew-panel-collapsed');
-    // Focus the chat input so user can start typing immediately. The
-    // textarea is inside MsglogPanel — wait a frame for the tab switch
-    // to materialize the panel before reaching for it.
-    requestAnimationFrame(() => {
-      const ta = document.querySelector<HTMLTextAreaElement>('.chat-input-textarea');
-      ta?.focus();
-    });
   }
 }
 
@@ -85,20 +77,12 @@ export function enterPeek(role: string): { ok: boolean; reason?: string } {
   return { ok: true };
 }
 
-/** Exit peek mode: re-enter chat without persisting. Refocus the chat
- *  input so the user can keep typing without re-clicking. */
+/** Exit peek mode: re-enter the message view without persisting. */
 export function exitPeek(): void {
   if (!peekActive) return;
   peekActive = false;
   document.body.classList.remove(PEEK_CLASS);
   applyMode('chat');
-  // Microtask + rAF: applyMode flips classes synchronously but the
-  // crew-panel layout settles a frame later. Without the rAF the
-  // textarea is still display:none-ish at focus time.
-  requestAnimationFrame(() => {
-    const ta = document.querySelector<HTMLTextAreaElement>('.chat-input-textarea');
-    ta?.focus();
-  });
 }
 
 export async function initChatMode(): Promise<void> {
@@ -131,19 +115,4 @@ export async function initChatMode(): Promise<void> {
     exitPeek();
   }, true);
 
-  // In chat mode, Enter from anywhere outside the input should focus
-  // the input — Slack-style. Without this the user has to click the
-  // textarea before they can type.
-  window.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (!document.body.classList.contains(BODY_CLASS)) return;
-    if (peekActive) return;
-    const t = e.target as HTMLElement | null;
-    if (!t) return;
-    const tag = t.tagName;
-    if (tag === 'TEXTAREA' || tag === 'INPUT' || t.isContentEditable) return;
-    e.preventDefault();
-    const ta = document.querySelector<HTMLTextAreaElement>('.chat-input-textarea');
-    ta?.focus();
-  });
 }

@@ -94,9 +94,10 @@ try {
   assert.ok(!(await screen('testb')).includes('ALPHA_ONLY'));
   assert.ok(!(await screen('testb')).includes('DECK_SMOKE_OK'));
   await page.locator('.crew-tab[data-tab="convos"]').click();
-  const recipient = page.getByLabel('Recipient role');
-  await until(async () => (await recipient.locator('option').allTextContents()).includes('testb'), 'live role dropdown');
-  assert.equal(await recipient.inputValue(), 'testa');
+  const panel = page.locator('#msglog-panel-inline');
+  assert.equal(await panel.locator('textarea, .chat-send-btn, #msglog-chat-input').count(), 0);
+  assert.equal(await panel.getByLabel('Sender role').count(), 0);
+  assert.equal(await panel.getByLabel('Recipient role').count(), 0);
 
   // Real MCP handoff from A, report_done from B. The markers originate
   // in the destination PTY; the UI must show exactly one row per event.
@@ -133,21 +134,33 @@ try {
   }
   await assertHandoffFilter(2);
 
-  // Exercise the second MCP routing path, then real panel input.
+  // Both directions use the real MCP proxy; Messages is a read-only log.
   await write('testa', mcp('send_message', {to:'testb',content:'MCP_DIRECT_MESSAGE'}));
-  await until(async () => (await screen('testa')).includes('DECK_MCP_OK_SEND_MESSAGE') && (await screen('testb')).includes('MCP_DIRECT_MESSAGE'), 'MCP send_message');
-  await page.getByLabel('Sender role').selectOption('testb');
-  await recipient.selectOption('testa');
-  await page.locator('.chat-input-textarea').fill('PANEL_REPLY_FROM_B');
-  await page.locator('.chat-send-btn').click();
-  await until(async () => (await screen('testa')).includes('PANEL_REPLY_FROM_B') && await rows.count() === 4, 'panel message and history');
-  assert.equal(await page.locator('.thinking-row').count(), 0);
-  assert.equal(await page.locator('.chat-error').count(), 0);
+  await until(async () => (await screen('testa')).includes('DECK_MCP_OK_SEND_MESSAGE') && (await screen('testb')).includes('MCP_DIRECT_MESSAGE') && await rows.count() === 3, 'MCP send_message');
+  await write('testb', mcp('send_message', {to:'testa',content:'MCP_REPLY_FROM_B'}));
+  await until(async () => (await screen('testb')).includes('DECK_MCP_OK_SEND_MESSAGE') && (await screen('testa')).includes('MCP_REPLY_FROM_B') && await rows.count() === 4, 'MCP reply and history');
+  assert.match(await rows.nth(3).innerText(), /testb[\s\S]*testa[\s\S]*MCP_REPLY_FROM_B/);
+  assert.equal(await rows.locator('.msg-meta .msg-time').count(), 4);
+  assert.equal(await rows.locator('.msg-footer, .msg-actions, .act-btn').count(), 0);
+  const lastRow = rows.nth(3);
+  const copy = lastRow.locator('button.msg-copy[aria-label]');
+  assert.equal(await copy.count(), 1);
+  await page.locator('#msglog-header').hover();
+  await until(async () => await copy.evaluate(el => getComputedStyle(el).opacity === '0'), 'copy hidden at rest');
+  await lastRow.hover();
+  await until(async () => await copy.evaluate(el => getComputedStyle(el).opacity === '1'), 'copy shown on hover');
+  await page.locator('#msglog-header').hover();
+  await copy.focus();
+  await until(async () => await copy.evaluate(el => getComputedStyle(el).opacity === '1' && document.activeElement === el), 'copy available on keyboard focus');
+  await copy.evaluate(el => el.blur());
   // Reload reads the real JSONL from the isolated home, not synthetic rows.
   await page.reload();
   await page.locator('#msglog-panel-inline').waitFor({state:'attached'});
   await page.locator('.crew-tab[data-tab="convos"]').click();
   await until(async () => await rows.count() === 4, 'persisted history after reload');
+  assert.equal(await rows.locator('.msg-meta .msg-time').count(), 4);
+  assert.equal(await rows.filter({hasText:'MCP_REPLY_FROM_B'}).count(), 1);
+  assert.equal(await panel.locator('#msglog-chat-input').count(), 0);
   await assertHandoffFilter(2);
   // Reconnected (adopted) terminals must still receive real broadcasts.
   await write('testa', mcp('handoff', {to:'testb',summary:'HANDOFF_AFTER_RELOAD'}));

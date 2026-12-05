@@ -186,70 +186,12 @@ subscribeWs('agent_message', (msg) => {
   if (typeof m.id !== 'number' || isSeenAgentMessage(m.id)) return;
   pushMessage(m);
   incrementUnreadBadges(m.to, m.from);
-  // Agent replied — clear its thinking indicator if active.
-  if (m.from && m.from !== 'user') {
-    thinkingEntries.update((map) => {
-      if (map.has(m.from)) { map.delete(m.from); }
-      return map;
-    });
-  }
 });
 
-// --- Thinking indicators (transient "xxx is thinking…" entries) ---
-//
-// Pure frontend: set when user sends a message from the chat input,
-// cleared when agent_update shows the role's Stop hook fired (lastStopAt
-// updated) or when the role sends an agent_message back. No backend
-// involvement — progress is derived from local agent events.
-
-export interface ThinkingEntry {
-  role: string;
-  content: string;
-  timestamp: number;
-}
-
-export const thinkingEntries = writable<Map<string, ThinkingEntry>>(new Map());
-
-// Clear thinking on agent_update with lastStopAt (role finished its turn).
+// Browser verification loads the actual persisted history through the hub.
 subscribeWs('browser_test_history_result', (msg) => {
   if (Array.isArray(msg.messages)) mergeHistory(msg.messages as AgentMessage[]);
 });
-
-subscribeWs('agent_update', (msg: any) => {
-  const role = msg.role as string;
-  if (!role) return;
-  if (msg.lastStopAt != null) {
-    thinkingEntries.update((m) => {
-      if (m.has(role)) m.delete(role);
-      return m;
-    });
-  }
-});
-
-// Update thinking content with live tool calls from backend.
-subscribeWs('agent_thinking', (msg: any) => {
-  const role = msg.role as string;
-  if (!role) return;
-  thinkingEntries.update((m) => {
-    const existing = m.get(role);
-    if (existing) {
-      existing.content = msg.content || existing.content;
-      existing.timestamp = msg.timestamp || Date.now();
-    }
-    return m;
-  });
-});
-
-// Safety: clear after 120s even if no Stop fires (agent crashed, etc.)
-setInterval(() => {
-  const now = Date.now();
-  thinkingEntries.update((m) => {
-    for (const [role, entry] of m) {
-      if (now - entry.timestamp > 120_000) m.delete(role);
-    }
-    return m;
-  });
-}, 10_000);
 
 export function clearAll(): void {
   messages.set([]);
@@ -296,16 +238,4 @@ export function roleHue(role: string): number {
   let h = 0;
   for (let i = 0; i < role.length; i++) h = (h * 31 + role.charCodeAt(i)) >>> 0;
   return h % 360;
-}
-
-// Head-merge window — consecutive msgs with same (from, to) within 60s
-// collapse their header into the previous entry for tighter threads.
-const MERGE_WINDOW_MS = 60_000;
-export function canMergeHead(prev: AgentMessage | null, curr: AgentMessage): boolean {
-  if (!prev) return false;
-  if (prev.from !== curr.from) return false;
-  if (prev.to !== curr.to) return false;
-  if (curr.timestamp - prev.timestamp > MERGE_WINDOW_MS) return false;
-  if (curr.priority !== prev.priority) return false;
-  return true;
 }
