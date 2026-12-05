@@ -56,7 +56,7 @@ export {
 // from './terminal.js' during the migration. Direct imports from
 // './stores/terminals' are preferred for new code.
 
-const PTY_WS_URL = `ws://localhost:${(window as any).__crewDeckPort || 18316}`;
+const PTY_WS_URL = `ws://${(window as any).__crewDeckBrowserTest ? "127.0.0.1" : "localhost"}:${(window as any).__crewDeckPort || 18316}`;
 
 export interface TerminalInstance {
   id: number;

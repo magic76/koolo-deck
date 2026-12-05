@@ -20,7 +20,8 @@ export function setProjectRoot(root: string): void {
   if (!root) return;
   try {
     const port = (window as any).__crewDeckPort || 18316;
-    const ws = new WebSocket(`ws://localhost:${port}`);
+    const host = (window as any).__crewDeckBrowserTest ? "127.0.0.1" : "localhost";
+    const ws = new WebSocket(`ws://${host}:${port}`);
     ws.onopen = () => {
       ws.send(JSON.stringify({ type: 'set_project_root', root }));
       ws.close();

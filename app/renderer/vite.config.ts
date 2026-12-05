@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { resolve } from 'path';
+import { resolve, sep } from 'path';
 import { cpSync, createReadStream, statSync } from 'fs';
 import { browserTestPlugin } from './browser-test/vite-plugin';
 
@@ -33,7 +33,9 @@ function serveRendererAssetsDev() {
       server.middlewares.use((req: any, res: any, next: any) => {
         if (req.url && req.url.startsWith('/assets/')) {
           const sub = req.url.slice('/assets/'.length).split('?')[0];
-          const filePath = resolve(__dirname, '..', 'renderer-assets', sub);
+          const assetsRoot = resolve(__dirname, '..', 'renderer-assets');
+          const filePath = resolve(assetsRoot, sub);
+          if (!filePath.startsWith(assetsRoot + sep)) return next();
           try {
             if (statSync(filePath).isFile()) {
               const ext = filePath.split('.').pop()?.toLowerCase() || '';
@@ -52,9 +54,10 @@ function serveRendererAssetsDev() {
 export default defineConfig(({ mode }) => ({
   base: './',
   server: {
-    port: 5173,
+    host: mode === 'browser-test' ? '127.0.0.1' : undefined,
+    port: mode === 'browser-test' ? 5174 : 5173,
     strictPort: true,
-    fs: { strict: false },
+    fs: mode === 'browser-test' ? { strict: true, allow: [resolve(__dirname, '../..')] } : { strict: false },
     watch: { usePolling: true, interval: 300 },
   },
   build: {

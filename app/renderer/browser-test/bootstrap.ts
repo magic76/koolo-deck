@@ -14,7 +14,7 @@ async function boot() {
   const w = window as unknown as { chrome?: Record<string, unknown>; __crewDeckPort: number; __crewDeckBrowserTest: boolean };
   w.__crewDeckPort = 18318;
   w.__crewDeckBrowserTest = true;
-  w.chrome = w.chrome || {};
+  if (!w.chrome) w.chrome = {};
   w.chrome.storage = storage;
   document.title = 'Crew Deck — Browser verification';
   const notice = document.createElement('div');

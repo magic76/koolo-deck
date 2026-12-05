@@ -23,7 +23,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 mkdir -p "$TEST_HOME/.crew-deck" "$TEST_HOME/tmp"
 STATE="$TEST_HOME/.crew-deck/state.json"
-printf '%s\n' '{"welcomeDismissed":true,"helperRoleSeeded":true,"agentRoles":[],"terminalCmd":"/bin/sh","startCmd":"/bin/sh"}' > "$STATE"
+printf '%s\n' '{"welcomeDismissed":true,"helperBootstrapped":true,"agentRoles":[],"terminalCmd":"/bin/sh","startCmd":"/bin/sh"}' > "$STATE"
 # Strip inherited credentials; the test shell can use the built MCP proxy on PATH.
 env -i HOME="$TEST_HOME" TMPDIR="$TEST_HOME/tmp" PATH="$ROOT/src-tauri/target/debug:$PATH" SHELL=/bin/sh LANG=en_US.UTF-8 CREW_DECK_BROWSER_TEST=1 "$ROOT/src-tauri/target/debug/ws_hub_smoke" &
 HUB_PID=$!
