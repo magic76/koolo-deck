@@ -180,6 +180,7 @@ export const visible = derived(
 
 export function pushMessage(m: AgentMessage): void {
   messages.update((arr) => {
+    if (arr.some(existing => existing.id === m.id && existing.timestamp === m.timestamp)) return arr;
     arr.push(m);
     if (arr.length > MAX_IN_MEMORY) arr.splice(0, arr.length - MAX_IN_MEMORY);
     return arr;
