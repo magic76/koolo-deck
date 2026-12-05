@@ -350,15 +350,21 @@ impl SessionStore {
         }).await.map_err(|_| format!("sender role binding timed out ({}ms); verify the session is live", timeout.as_millis()))
     }
 
+    pub async fn bound_live_role(&self, role: &str) -> Option<Arc<TerminalRecord>> {
+        let rec = self.find_by_role(role).await?;
+        let matches = rec.role.lock().await.as_str() == role
+            && self.by_role.lock().await.get(role).map(String::as_str) == Some(rec.session_id.as_str());
+        matches.then_some(rec)
+    }
+
     pub async fn wait_for_live_role(&self, role: &str) -> Result<Arc<TerminalRecord>, String> {
         if role.is_empty() { return Err("recipient role is required".into()); }
         // A fresh budget begins here, independently of the sender wait.
         let timeout = role_bind_timeout();
         tokio::time::timeout(timeout, async {
             loop {
-                if let Some(rec) = self.find_by_role(role).await {
-                    let matches = rec.role.lock().await.as_str() == role;
-                    if matches { return rec; }
+                if let Some(rec) = self.bound_live_role(role).await {
+                    return rec;
                 }
                 tokio::time::sleep(ROLE_BIND_POLL).await;
             }

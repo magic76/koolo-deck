@@ -17,6 +17,10 @@ pub struct Pty {
     pub child: Arc<Mutex<Box<dyn portable_pty::Child + Send + Sync>>>,
     pub master: Mutex<Box<dyn portable_pty::MasterPty + Send>>,
     pub pid: Option<u32>,
+    session_id: String,
+    // Browser-test only: raw output from this exact PTY, independent of
+    // renderer layout, WebSocket adoption or the hub's output buffer.
+    test_output: Option<tokio::sync::watch::Receiver<Vec<u8>>>,
 }
 
 fn home_bin_prefix() -> Option<String> {
@@ -123,6 +127,12 @@ impl Pty {
         let writer = pair.master.take_writer()?;
         let master = pair.master;
         let pid = child.process_id();
+        let (test_tx, test_output) = if browser_test {
+            let (tx, rx) = tokio::sync::watch::channel(Vec::<u8>::new());
+            (Some(tx), Some(rx))
+        } else {
+            (None, None)
+        };
 
         // Blocking reader on a dedicated thread. Accumulates incomplete
         // UTF-8 across chunks (mirrors TS StringDecoder) so multi-byte glyphs
@@ -135,6 +145,13 @@ impl Pty {
                 match reader.read(&mut buf) {
                     Ok(0) => break,
                     Ok(n) => {
+                        if let Some(tx) = &test_tx {
+                            tx.send_modify(|tail| {
+                                tail.extend_from_slice(&buf[..n]);
+                                let excess = tail.len().saturating_sub(16 * 1024);
+                                if excess > 0 { tail.drain(..excess); }
+                            });
+                        }
                         pending.extend_from_slice(&buf[..n]);
                         let mut idx = 0;
                         loop {
@@ -180,6 +197,8 @@ impl Pty {
                 child: Arc::new(Mutex::new(child)),
                 master: Mutex::new(master),
                 pid,
+                session_id: session_id.to_string(),
+                test_output,
             },
             rx,
         ))
@@ -218,12 +237,33 @@ impl Pty {
         { false }
     }
 
-    /// Test shells are not AI CLIs. Print incoming messages as literal text.
-    /// POSIX single-quote escaping prevents interpreting message text as commands.
+    /// Test shells are not AI CLIs. Print the message as literal text,
+    /// then acknowledge successful stdout output from the actual shell.
+    /// The nonce and session ID are assembled by printf, so echoed input
+    /// cannot satisfy the receipt. Never resend on a missing receipt.
     pub async fn write_test_message(&self, text: &str) -> std::io::Result<()> {
+        let mut output = self.test_output.clone().ok_or_else(||
+            std::io::Error::new(std::io::ErrorKind::Unsupported, "not a browser-test PTY"))?;
         let clean: String = text.chars().filter(|c| !c.is_control() || *c == '\n' || *c == '\t').collect();
         let quoted = clean.replace('\'', "'\\''");
-        self.write(&format!("printf '%s\\n' '{quoted}'\r")).await
+        let nonce = uuid::Uuid::new_v4().simple().to_string();
+        let receipt = format!("DECK_PTY_ACK_{nonce}:{}", self.session_id);
+        let command = format!("printf '\\n%s\\n' '{quoted}' && printf '%s%s:%s\\n' 'DECK_PTY_ACK_' '{nonce}' \"$CREW_DECK_SESSION_ID\"\r");
+        self.write(&command).await?;
+        let result = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if output.borrow_and_update().windows(receipt.len()).any(|part| part == receipt.as_bytes()) {
+                    return Ok(());
+                }
+                output.changed().await.map_err(|_| std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe, format!("PTY session {} exited before delivery receipt", self.session_id)))?;
+            }
+        }).await;
+        match result {
+            Ok(result) => result,
+            Err(_) => Err(std::io::Error::new(std::io::ErrorKind::TimedOut,
+                format!("PTY session {} did not acknowledge message output", self.session_id))),
+        }
     }
 
     pub async fn write(&self, data: &str) -> std::io::Result<()> {

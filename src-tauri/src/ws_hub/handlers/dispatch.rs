@@ -118,8 +118,10 @@ async fn handle_handoff(
         .trim();
     let meta = params.get("meta").and_then(Value::as_object);
 
-    // Validate the configured destination before waiting for either binding.
-    if crate::ws_hub::role_config(to_role).is_none() {
+    // A live binding also counts: renderer persistence can lag behind
+    // role assignment, and ad-hoc roles may never be persisted.
+    if crate::ws_hub::role_config(to_role).is_none()
+        && store.bound_live_role(to_role).await.is_none() {
         return Err(format!("recipient role '{to_role}' is not configured"));
     }
     let from_role = store.wait_for_bound_role(caller_session).await?;
@@ -205,34 +207,28 @@ async fn handle_handoff(
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-    let dedup_key = format!("handoff|{to_role}|{}", stable_hash(&payload_text));
+    let dedup_key = format!("handoff|{from_role}|{to_role}|{}|{}", target_rec.session_id, stable_hash(&payload_text));
     if store.msg_state.check_dedup(&dedup_key).await {
         let echoed_task_id = latest_dispatch_task(&from_role, to_role, store).await;
+        if echoed_task_id.is_null() {
+            return Err(format!("handoff to '{to_role}' session '{}' is still pending", target_rec.session_id));
+        }
         return Ok(
             json!({ "ok": true, "deduplicated": true, "to": to_role, "from": from_role, "taskId": echoed_task_id, "bytes": text.len() }),
         );
     }
 
-    let pre_chunks =
-        *target_rec.output_start_chunk.lock().await + target_rec.output_buffer.lock().await.len();
-    idle_gated_write(&target_rec, &text).await?;
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    let post_chunks =
-        *target_rec.output_start_chunk.lock().await + target_rec.output_buffer.lock().await.len();
-    let mut retried = false;
-    if post_chunks <= pre_chunks && std::env::var_os("CREW_DECK_BROWSER_TEST").is_none() {
-        retried = true;
-        let paste = format!("{PASTE_BEGIN}{text}{PASTE_END}");
-        let _ = target_rec.pty.write("\r").await;
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        target_rec
-            .pty
-            .write(&paste)
-            .await
-            .map_err(|e| e.to_string())?;
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        let _ = target_rec.pty.write("\r").await;
+    let session_id = target_rec.session_id.clone();
+    eprintln!("[handoff] writing role={to_role} session={session_id}");
+    if let Err(error) = idle_gated_write(store, &target_rec, to_role, &text).await {
+        // Failed delivery must not poison the dedup window.
+        store.msg_state.recent_sends.lock().await.remove(&dedup_key);
+        eprintln!("[handoff] delivery failed role={to_role} session={session_id}: {error}");
+        return Err(format!("handoff to '{to_role}' session '{session_id}' failed: {error}"));
     }
+    eprintln!("[handoff] wrote role={to_role} session={session_id}");
+    // No speculative resend based on unrelated/no output: the original
+    // write may have succeeded. Browser mode additionally verifies receipt.
 
     let task_id = format!("handoff-{}-{:04}", now_ms(), rand_suffix());
     let task_preview: String = text.chars().take(80).collect();
@@ -304,7 +300,7 @@ async fn handle_handoff(
 
     Ok(
         super::messaging::with_history_warning(
-            json!({ "ok": true, "to": to_role, "from": from_role, "taskId": task_id, "bytes": text.len(), "retried": retried }),
+            json!({ "ok": true, "to": to_role, "from": from_role, "taskId": task_id, "bytes": text.len(), "retried": false, "targetSessionId": session_id }),
             history_warning,
         ),
     )
@@ -685,7 +681,9 @@ async fn handle_get_progress(params: &Value, store: &SessionStore) -> Result<Val
 }
 
 async fn idle_gated_write(
-    rec: &crate::ws_hub::session::TerminalRecord,
+    store: &SessionStore,
+    rec: &std::sync::Arc<crate::ws_hub::session::TerminalRecord>,
+    role: &str,
     text: &str,
 ) -> Result<(), String> {
     let start = now_ms();
@@ -702,13 +700,24 @@ async fn idle_gated_write(
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     *rec.last_input_at.lock().await = now_ms();
+    // Recheck after the idle gate, not only when the target is resolved.
+    // Keep role/index/live stable across the actual write (the test receipt
+    // is read directly from the PTY reader, not the hub pump).
+    let actual_role = rec.role.lock().await;
+    let index = store.by_role.lock().await;
+    let live = store.live.lock().await;
+    if actual_role.as_str() != role
+        || index.get(role).map(String::as_str) != Some(rec.session_id.as_str())
+        || !live.get(&rec.session_id).is_some_and(|current| std::sync::Arc::ptr_eq(current, rec)) {
+        return Err("recipient binding changed before PTY write".into());
+    }
     if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() {
         return rec.pty.write_test_message(text).await.map_err(|e| e.to_string());
     }
     let paste = format!("{PASTE_BEGIN}{text}{PASTE_END}");
     rec.pty.write(&paste).await.map_err(|e| e.to_string())?;
     tokio::time::sleep(Duration::from_millis(150)).await;
-    let _ = rec.pty.write("\r").await;
+    rec.pty.write("\r").await.map_err(|e| e.to_string())?;
     Ok(())
 }
 

@@ -10,8 +10,12 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.DECK_PLAYWRIGHT_MODULE || 'playwright');
 const url = 'http://127.0.0.1:5174/sidepanel.html';
-async function runRound(round) {
-const service = spawn('bash', ['scripts/browser-test.sh', ...(round === 1 ? [] : ['--reuse-build'])], { cwd: root, stdio: 'inherit', detached: true });
+const bindTimeoutMs = 4000;
+async function runRound(round, reuseBuild) {
+const service = spawn('bash', ['scripts/browser-test.sh', ...(reuseBuild ? ['--reuse-build'] : [])], {
+  cwd: root, stdio: 'inherit', detached: true,
+  env: {...process.env, CREW_DECK_ROLE_BIND_TIMEOUT_MS: String(bindTimeoutMs)},
+});
 let exited = false;
 service.on('exit', () => { exited = true; });
 let browser;
@@ -38,19 +42,18 @@ try {
   page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.on('pageerror', e => console.error('[pageerror]', e.message));
   page.on('console', msg => { if (msg.type() === 'error') console.error('[browser]', msg.text()); });
-  // Deliberately hold the first testa role-binding WS frame. The real
-  // shell + proxy run before the hub learns its role. No request retry
-  // is performed by the test, so an immediate sender error fails the run.
-  let heldBinding;
-  let releasedBinding = false;
+  // Hold both bindings independently. Shells exist, but the hub must
+  // wait for each actual role. Never retry a failed request in the test.
+  const heldBindings = new Map();
+  const releasedBindings = new Set();
   await page.routeWebSocket(/^ws:\/\/127\.0\.0\.1:18318(?:\/|$)/, ws => {
     const server = ws.connectToServer();
     ws.onMessage(message => {
-      if (typeof message === 'string' && !releasedBinding) {
+      if (typeof message === 'string') {
         try {
           const value = JSON.parse(message);
-          if (value.type === 'set_terminal_role' && value.role === 'testa') {
-            heldBinding = { server, message };
+          if (value.type === 'set_terminal_role' && ['testa','testb'].includes(value.role) && !releasedBindings.has(value.role)) {
+            heldBindings.set(value.role, { server, message });
             return;
           }
         } catch { /* raw terminal data */ }
@@ -65,7 +68,7 @@ try {
   await page.evaluate(async () => {
     const settings = await import('/islands/settings/store.ts');
     const { handleMcpRequest } = await import('/mcp.ts');
-    await settings.saveAgentRoles(['testa','testb'].map(role => ({
+    await settings.saveAgentRoles(['testa','testb','testc'].map(role => ({
       role, title:role, cwd:'~', startCommand:'/bin/sh', systemContext:'',
       claudeFlags:'', avatar:'', tag:'worker',
     })));
@@ -74,22 +77,53 @@ try {
       if (!r.ok) throw new Error('Spawn failed: ' + roleName);
     }
   });
-  const screen = role => page.evaluate(r => window.__getScreenText(r, 300) || '', role);
+  // Reconstruct logical xterm lines: a long message can wrap exactly
+  // inside a marker depending on font/viewport. This still checks the
+  // actual rendered PTY buffer, not the Messages log or a mocked sink.
+  const screen = role => page.evaluate(async role => {
+    const { terminals } = await import('/terminal.ts');
+    const t = [...terminals.values()].find(t => t.role === role);
+    if (!t?.term) return '';
+    const buffer = t.term.buffer.active;
+    const lines = [];
+    for (let i = Math.max(0, buffer.length - 300); i < buffer.length; i++) {
+      const line = buffer.getLine(i);
+      if (!line) continue;
+      const text = line.translateToString(!buffer.getLine(i+1)?.isWrapped);
+      if (line.isWrapped && lines.length) lines[lines.length-1] += text;
+      else lines.push(text);
+    }
+    return lines.join('\n');
+  }, role);
   const write = (role, command) => page.evaluate(async ({role, command}) => {
     const { terminals } = await import('/terminal.ts');
     const t = [...terminals.values()].find(t => t.role === role);
     if (!t?.ws || t.ws.readyState !== WebSocket.OPEN) throw new Error('No live terminal ' + role);
     t.ws.send(command + '\r');
   }, {role, command});
+  async function expectMcp(role, tool, args, expectation) {
+    await write(role, mcp(tool, args, expectation));
+    await until(async () => {
+      const output = await screen(role);
+      assert.ok(!output.includes('DECK_EXPECT_FAIL_' + expectation.label), 'MCP assertion failed: ' + expectation.label);
+      return output.includes('DECK_EXPECT_PASS_' + expectation.label);
+    }, 'MCP assertion ' + expectation.label, 15000);
+  }
+  function releaseBinding(role) {
+    const held = heldBindings.get(role);
+    assert.ok(held, 'missing held binding for ' + role);
+    releasedBindings.add(role);
+    held.server.send(held.message);
+  }
   // Wait for actual shell prompt/output, not just WebSocket open.
   await until(async () => (await screen('testa')).length > 0 && (await screen('testb')).length > 0, 'two real shell prompts');
   // Split tokens so the full expected marker cannot be satisfied by command echo.
-  await write('testa', "export DECK_SMOKE_ROLE=alpha; printf '%s%s\\n' 'ALPHA_' 'ONLY'");
-  await write('testb', "export DECK_SMOKE_ROLE=beta; printf '%s%s\\n' 'BETA_' 'ONLY'");
+  await write('testa', "stty -echo; export DECK_SMOKE_ROLE=alpha; printf '%s%s\\n' 'ALPHA_' 'ONLY'");
+  await write('testb', "stty -echo; export DECK_SMOKE_ROLE=beta; printf '%s%s\\n' 'BETA_' 'ONLY'");
   await until(async () => (await screen('testa')).includes('ALPHA_ONLY') && (await screen('testb')).includes('BETA_ONLY'), 'per-shell echo');
   await write('testa', "printf '%s%s\\n' 'DECK_SMOKE_' 'OK'; printf '%s\\n' \"$DECK_SMOKE_ROLE\"");
-  await write('testb', "printf '%s\\n' \"$DECK_SMOKE_ROLE\"");
-  await until(async () => (await screen('testa')).includes('DECK_SMOKE_OK') && (await screen('testb')).includes('beta'), 'isolated terminal state');
+  await write('testb', "printf '%s%s\\n' 'BETA_STATE_' \"$DECK_SMOKE_ROLE\"");
+  await until(async () => (await screen('testa')).includes('DECK_SMOKE_OK') && (await screen('testb')).includes('BETA_STATE_beta'), 'isolated terminal state');
   assert.ok(!(await screen('testa')).includes('BETA_ONLY'));
   assert.ok(!(await screen('testb')).includes('ALPHA_ONLY'));
   assert.ok(!(await screen('testb')).includes('DECK_SMOKE_OK'));
@@ -99,17 +133,33 @@ try {
   assert.equal(await panel.getByLabel('Sender role').count(), 0);
   assert.equal(await panel.getByLabel('Recipient role').count(), 0);
 
-  // Real MCP handoff from A, report_done from B. The markers originate
-  // in the destination PTY; the UI must show exactly one row per event.
-  await until(() => !!heldBinding, 'testa binding intercepted');
-  await write('testa', mcp('handoff', {to:'testb',summary:'HANDOFF_FROM_A',context:'Linux smoke'}));
-  await until(async () => (await screen('testa')).includes('WS connected'), 'MCP proxy connected before sender binding', 10000);
-  await sleep(400);
-  assert.ok(!(await screen('testa')).includes('DECK_MCP_ERROR'), 'handoff must wait rather than reject an unbound sender');
-  assert.ok(!(await screen('testb')).includes('HANDOFF_FROM_A'), 'handoff must not guess an unbound sender identity');
-  releasedBinding = true;
-  heldBinding.server.send(heldBinding.message);
-  await until(async () => (await screen('testa')).includes('DECK_MCP_OK_HANDOFF') && (await screen('testb')).includes('HANDOFF_FROM_A'), 'A MCP handoff delivered to B');
+  // Verify the override in the actual isolated hub, not only a unit test.
+  await until(() => heldBindings.has('testa') && heldBindings.has('testb'), 'both bindings intercepted');
+  await expectMcp('testa', 'handoff', {to:'testb',summary:'SENDER_TIMEOUT_ONLY'}, {
+    label:'SENDER_TIMEOUT',error:'sender role binding timed out (4000ms)',minMs:3800,maxMs:6500,
+  });
+  assert.equal(await page.locator('#msglog-list .msglog-entry').count(), 0);
+  assert.ok(!(await screen('testb')).includes('SENDER_TIMEOUT_ONLY'));
+
+  // Both waits must have their own budget: each delay is below 4s,
+  // but the total is above 4s. Only release the recipient after the sender.
+  const targetSessionId = await page.evaluate(async () => {
+    const { terminals } = await import('/terminal.ts');
+    return [...terminals.values()].find(t => t.role === 'testb').sessionId;
+  });
+  const dualWait = {label:'DUAL_WAIT',targetSessionId,minMs:4000};
+  await write('testa', mcp('handoff', {to:'testb',summary:'HANDOFF_FROM_A',context:'Linux smoke'}, dualWait));
+  await until(async () => (await screen('testa')).includes('DECK_MCP_STARTED_DUAL_WAIT'), 'MCP request started');
+  await sleep(2300);
+  assert.ok(!(await screen('testa')).includes('DECK_EXPECT_FAIL_DUAL_WAIT'));
+  assert.ok(!(await screen('testb')).includes('HANDOFF_FROM_A'), 'unbound sender cannot deliver');
+  releaseBinding('testa');
+  await sleep(2300);
+  assert.ok(!(await screen('testa')).includes('DECK_EXPECT_FAIL_DUAL_WAIT'));
+  assert.ok(!(await screen('testb')).includes('HANDOFF_FROM_A'), 'unbound recipient cannot receive');
+  releaseBinding('testb');
+  await until(async () => (await screen('testa')).includes('DECK_EXPECT_PASS_DUAL_WAIT') && (await screen('testb')).includes('HANDOFF_FROM_A'), 'A MCP handoff delivered to B');
+  assert.equal((await screen('testb')).split('HANDOFF_FROM_A').length - 1, 1, 'one actual PTY delivery');
   const firstHandoff = page.locator('#msglog-list .msglog-entry[data-msg-kind="handoff"]');
   await firstHandoff.waitFor({state:'visible'});
   const taskId = await firstHandoff.getAttribute('data-task-id');
@@ -173,14 +223,9 @@ try {
   await assertHandoffFilter(4);
 
   // Error responses must be fast, explicit and side-effect free.
-  async function expectMcp(role, tool, args, expectation) {
-    await write(role, mcp(tool, args, expectation));
-    await until(async () => {
-      const output = await screen(role);
-      assert.ok(!output.includes('DECK_EXPECT_FAIL_' + expectation.label), 'MCP assertion failed: ' + expectation.label);
-      return output.includes('DECK_EXPECT_PASS_' + expectation.label);
-    }, 'MCP assertion ' + expectation.label, 15000);
-  }
+  await expectMcp('testa', 'handoff', {to:'testc',summary:'RECIPIENT_TIMEOUT_ONLY'}, {
+    label:'RECIPIENT_TIMEOUT',error:"recipient role 'testc' binding timed out (4000ms)",minMs:3800,maxMs:6500,
+  });
   await expectMcp('testa', 'handoff', {to:'nobody',summary:'NO_SUCH_ROLE'}, {
     label:'UNKNOWN_ROLE',error:"recipient role 'nobody' is not configured",maxMs:1000,
   });
@@ -192,6 +237,17 @@ try {
   });
   assert.equal(await rows.count(), 6, 'rejected calls do not create history rows');
 
+  // A live role may not yet be persisted (or may be ad-hoc). Remove
+  // just its configuration, keeping the actual bound PTY intact.
+  await page.evaluate(async () => {
+    const { loadAgentRoles, saveAgentRoles } = await import('/islands/settings/store.ts');
+    await saveAgentRoles((await loadAgentRoles()).filter(r => r.role !== 'testb'));
+  });
+  await until(async () => {
+    const response = await page.request.get('http://127.0.0.1:5174/__deck_test/state');
+    return response.ok() && !(await response.json()).agentRoles.some(r => r.role === 'testb');
+  }, 'testb live but absent from saved settings');
+
   // Force a real filesystem open failure in the isolated HOME, even as root.
   // A regular file in place of the log directory is guaranteed to fail.
   await write('testa', 'mv "$HOME/.crew-deck/messages" "$HOME/.crew-deck/messages.smoke-backup" && : > "$HOME/.crew-deck/messages" && printf "%s%s\\n" HISTORY_ BLOCKED');
@@ -201,7 +257,7 @@ try {
   await write('testb', "stty -echo; printf '%s%s\\n' 'NO_ECHO_' 'READY'");
   await until(async () => (await screen('testb')).includes('NO_ECHO_READY'), 'recipient echo disabled');
   const faultArgs = {to:'testb',summary:'HISTORY_FAULT_DELIVERY'};
-  await expectMcp('testa', 'handoff', faultArgs, {label:'HISTORY_WARNING',warning:true});
+  await expectMcp('testa', 'handoff', faultArgs, {label:'HISTORY_WARNING',warning:true,targetSessionId});
   await until(async () => (await screen('testb')).includes('HISTORY_FAULT_DELIVERY'), 'delivered despite history failure');
   await expectMcp('testa', 'handoff', faultArgs, {label:'HISTORY_DEDUP',deduplicated:true});
   assert.equal((await screen('testb')).split('HISTORY_FAULT_DELIVERY').length - 1, 1, 'history failure must not duplicate PTY delivery');
@@ -251,8 +307,14 @@ try {
 // Every round uses a fresh hub, temporary HOME and Chromium context.
 const rounds = Number(process.env.DECK_SMOKE_ROUNDS || '10');
 if (!Number.isSafeInteger(rounds) || rounds < 1 || rounds > 100) throw new Error('DECK_SMOKE_ROUNDS must be 1–100');
-for (let round = 1; round <= rounds; round++) {
-  console.log('Browser smoke round ' + round + '/' + rounds);
-  await runRound(round);
+const batches = Number(process.env.DECK_SMOKE_BATCHES || '1');
+if (!Number.isSafeInteger(batches) || batches < 1 || batches > 10) throw new Error('DECK_SMOKE_BATCHES must be 1–10');
+for (let batch = 1; batch <= batches; batch++) {
+  console.log('Browser smoke batch ' + batch + '/' + batches);
+  for (let round = 1; round <= rounds; round++) {
+    console.log('Browser smoke round ' + round + '/' + rounds);
+    await runRound(round, batch !== 1 || round !== 1);
+  }
+  console.log('DECK_BROWSER_SMOKE_ALL_PASS ' + rounds + '/' + rounds + ' batch ' + batch + '/' + batches);
 }
-console.log('DECK_BROWSER_SMOKE_ALL_PASS ' + rounds + '/' + rounds);
+console.log('DECK_BROWSER_SMOKE_BATCHES_PASS ' + batches + '/' + batches);

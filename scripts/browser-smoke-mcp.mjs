@@ -21,6 +21,7 @@ lines.on('line', line => {
   const response = JSON.parse(line);
   if (response.id === 1) {
     requestedAt = performance.now();
+    if (expectation) console.log('DECK_MCP_STARTED_' + expectation.label);
     child.stdin.write(JSON.stringify({jsonrpc:'2.0',id:2,method:'tools/call',params:{name:tool,arguments:JSON.parse(rawArgs)}}) + '\n');
   } else if (response.id === 2) {
     if (expectation) {
@@ -34,9 +35,11 @@ lines.on('line', line => {
         const value = JSON.parse(resultText);
         passed = (!expectation.warning || (value.ok === true && typeof value.historyWarning === 'string'))
           && (!expectation.deduplicated || value.deduplicated === true)
+          && (!expectation.targetSessionId || (value.ok === true && value.targetSessionId === expectation.targetSessionId))
           && (!expectation.absentSummary || (Array.isArray(value.events) && !value.events.some(e => e.summary === expectation.absentSummary)));
       }
       if (expectation.maxMs != null) passed &&= elapsed < expectation.maxMs;
+      if (expectation.minMs != null) passed &&= elapsed >= expectation.minMs;
       if (passed) console.log('DECK_EXPECT_PASS_' + expectation.label);
       else {
         console.error('DECK_EXPECT_FAIL_' + expectation.label, Math.round(elapsed), JSON.stringify(response));
