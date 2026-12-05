@@ -603,7 +603,7 @@ const en: Strings = {
     step3Desc: 'A few things to try next:',
     step3Items: [
       'Click <b>+</b> in the agent sidebar to spawn a terminal, then <b>Start</b> to launch your CLI.',
-      'Open <b>Manage Roles</b> to create a <i>manager</i> role that dispatches to workers. Pre-built templates (Frontend, Backend, Security, Growth, …) are a click away.',
+      'Open <b>Manage Roles</b> to create a <i>manager</i> role that dispatches to workers. Pre-built templates (Frontend, Backend, Security, …) are a click away.',
       'Check the ☑ box on any card to add it to the tile grid; drag card order in the sidebar to rearrange. <b>Shift+Cmd+Enter</b> zooms the focused pane.',
       'When you need to audit agent memory, open <b>Settings → Memory</b>.',
     ],
@@ -1119,7 +1119,7 @@ const zhTW: Strings = {
     step3Desc: '接下來可以試試：',
     step3Items: [
       '在 agent 側欄點 <b>+</b> 開 terminal，再按 <b>Start</b> 啟動 CLI。',
-      '打開 <b>Manage Roles</b> 建一個 <i>manager</i> role 來派工給 worker。預設模板（Frontend、Backend、Security、Growth…）一鍵即用。',
+      '打開 <b>Manage Roles</b> 建一個 <i>manager</i> role 來派工給 worker。預設模板（Frontend、Backend、Security…）一鍵即用。',
       '勾任何卡片的 ☑ 加入 tile grid；在側欄拖曳卡片排序。<b>Shift+Cmd+Enter</b> 放大聚焦的 pane。',
       '需要查看 agent 記憶時，打開 <b>Settings → Memory</b>。',
     ],
@@ -1634,7 +1634,7 @@ const vn: Strings = {
     step3Desc: 'Vài việc để thử tiếp theo:',
     step3Items: [
       'Nhấn <b>+</b> trong sidebar agent để mở terminal, rồi <b>Start</b> để khởi chạy CLI.',
-      'Mở <b>Manage Roles</b> để tạo role <i>manager</i> giao việc cho worker. Mẫu sẵn (Frontend, Backend, Security, Growth, …) chỉ một click.',
+      'Mở <b>Manage Roles</b> để tạo role <i>manager</i> giao việc cho worker. Mẫu sẵn (Frontend, Backend, Security, …) chỉ một click.',
       'Đánh dấu ☑ trên bất kỳ thẻ để thêm vào tile grid; kéo thẻ trong sidebar để sắp xếp. <b>Shift+Cmd+Enter</b> phóng to pane đang focus.',
       'Khi cần xem bộ nhớ agent, mở <b>Settings → Memory</b>.',
     ],
@@ -2151,7 +2151,7 @@ const zhCN: Strings = {
     step3Desc: '接下来可以试试：',
     step3Items: [
       '在 agent 侧栏点 <b>+</b> 开 terminal，再按 <b>Start</b> 启动 CLI。',
-      '打开 <b>Manage Roles</b> 建一个 <i>manager</i> role 来派工给 worker。预设模板（Frontend、Backend、Security、Growth…）一键即用。',
+      '打开 <b>Manage Roles</b> 建一个 <i>manager</i> role 来派工给 worker。预设模板（Frontend、Backend、Security…）一键即用。',
       '勾任何卡片的 ☑ 加入 tile grid；在侧栏拖曳卡片排序。<b>Shift+Cmd+Enter</b> 放大聚焦的 pane。',
       '需要查看 agent 记忆时，打开 <b>Settings → Memory</b>。',
     ],

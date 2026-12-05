@@ -104,7 +104,7 @@ def process_single_sophia_sprite(raw_path, out_path):
     final_sheet.save(out_path)
     print(f"Processed {os.path.basename(raw_path)} -> {os.path.basename(out_path)} (sophia-style 192x128)")
 
-# 10 sprites (excluding growth-mkt and analyst)
+# 10 sprites (excluding analyst)
 raw_files = [
     ('dba_anime_v3_raw_1785399621389.jpg', 'dba.png'),
     ('sre_wrench_anime_v3_raw_1785399681328.jpg', 'sre-wrench.png'),
