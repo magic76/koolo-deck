@@ -322,10 +322,10 @@ async fn capture_terminal(_args: serde_json::Value, app: tauri::AppHandle) -> Re
 
     if full_window {
         let win = app.get_webview_window("main");
-        let window_id: i32 = win
+        #[cfg(target_os = "macos")]
+        let native_window_id: Option<i32> = win
             .as_ref()
             .and_then(|w| {
-                use objc2::rc::Retained;
                 use objc2_app_kit::NSWindow;
                 let ns_window_ptr = w.ns_window().ok()?;
                 if ns_window_ptr.is_null() {
@@ -333,8 +333,10 @@ async fn capture_terminal(_args: serde_json::Value, app: tauri::AppHandle) -> Re
                 }
                 let ns_window: &NSWindow = unsafe { &*(ns_window_ptr as *const NSWindow) };
                 Some(ns_window.windowNumber() as i32)
-            })
-            .unwrap_or(-1);
+            });
+        #[cfg(not(target_os = "macos"))]
+        let native_window_id: Option<i32> = None;
+        let window_id = native_window_id.unwrap_or(-1);
 
         if window_id > 0 {
             let tmp_path = std::env::temp_dir().join(format!(

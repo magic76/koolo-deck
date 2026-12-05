@@ -3,15 +3,19 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-if [[ ! -x app/renderer/node_modules/.bin/vite ]]; then
-  echo "Install dependencies first: bash install.sh" >&2; exit 1
-fi
 command -v cargo >/dev/null || { echo "Rust cargo is required" >&2; exit 1; }
 command -v node >/dev/null || { echo "Node is required" >&2; exit 1; }
+command -v npm >/dev/null || { echo "npm is required" >&2; exit 1; }
 # Fail before launching anything if either dedicated port is in use.
 node -e 'const net=require("node:net"); (async()=>{for(const port of [5174,18318]) await new Promise((ok,no)=>{const s=net.createServer();s.once("error",no);s.listen(port,"127.0.0.1",()=>s.close(ok))})})().catch(e=>{console.error(e.message);process.exit(1)})'
-# Build with the real development toolchain; only the runtime gets an isolated home.
-cargo build --manifest-path src-tauri/Cargo.toml --features dev-tools --bin ws_hub_smoke --bin mcp_proxy
+# Both independent npm projects are required (renderer imports app dependencies).
+npm --prefix app ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
+npm --prefix app/renderer ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
+# Real frontendDist, with packaging-only sidecar checks disabled for this build.
+npm --prefix app run build:app-ui
+TARGET_DIR="$ROOT/src-tauri/target/browser-test"
+TAURI_CONFIG='{"bundle":{"active":false,"externalBin":[]}}' CARGO_TARGET_DIR="$TARGET_DIR" \
+  cargo build --locked --manifest-path src-tauri/Cargo.toml --features dev-tools --bin ws_hub_smoke --bin mcp_proxy
 TEST_HOME="$(mktemp -d "${TMPDIR:-/tmp}/deck-browser-test.XXXXXXXX")"
 HUB_PID=""; UI_PID=""
 cleanup() {
@@ -25,7 +29,7 @@ mkdir -p "$TEST_HOME/.crew-deck" "$TEST_HOME/tmp"
 STATE="$TEST_HOME/.crew-deck/state.json"
 printf '%s\n' '{"welcomeDismissed":true,"helperBootstrapped":true,"agentRoles":[],"terminalCmd":"/bin/sh","startCmd":"/bin/sh"}' > "$STATE"
 # Strip inherited credentials; the test shell can use the built MCP proxy on PATH.
-env -i HOME="$TEST_HOME" TMPDIR="$TEST_HOME/tmp" PATH="$ROOT/src-tauri/target/debug:$PATH" SHELL=/bin/sh LANG=en_US.UTF-8 CREW_DECK_BROWSER_TEST=1 "$ROOT/src-tauri/target/debug/ws_hub_smoke" &
+env -i HOME="$TEST_HOME" TMPDIR="$TEST_HOME/tmp" PATH="$TARGET_DIR/debug:$PATH" SHELL=/bin/sh LANG=en_US.UTF-8 CREW_DECK_BROWSER_TEST=1 "$TARGET_DIR/debug/ws_hub_smoke" &
 HUB_PID=$!
 # Wait for the real listener (and fail if the child dies).
 for i in {1..100}; do
