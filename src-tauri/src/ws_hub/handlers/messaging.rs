@@ -69,6 +69,11 @@ pub async fn handle_send_message(
     send_from_role(params, from_role, store, None).await
 }
 
+// Local UI uses the connection's assigned role, not a client-supplied identity.
+pub(super) async fn send_from_panel(params: &Value, sender: String, store: &SessionStore) -> Result<Value, String> {
+    send_from_role(params, sender, store, None).await
+}
+
 // Only the in-process Telegram receiver can use the authenticated user sender.
 pub(in crate::ws_hub) async fn send_from_telegram(
     role: &str, content: &str, store: &SessionStore, authorization: &crate::ws_hub::telegram::Config,
@@ -285,7 +290,10 @@ async fn send_from_role(params: &Value, from_role: String, store: &SessionStore,
             }
             if !authorization.is_current() { return Err("Remote control was disabled or changed".into()); }
         }
-        if rec.pty.write(&paste).await.is_ok() {
+        if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() && !telegram {
+            rec.pty.write_test_message(&framed).await.map_err(|e| e.to_string())?;
+            delivered += 1;
+        } else if rec.pty.write(&paste).await.is_ok() {
             tokio::time::sleep(Duration::from_millis(150)).await;
             if let Some(authorization) = remote {
                 if !authorization.is_current() || !rec.pty.has_foreground_agent().await {

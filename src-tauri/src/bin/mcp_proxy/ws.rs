@@ -100,13 +100,19 @@ impl WsClient {
             }
         }
 
+        // Wait briefly for the first asynchronous mcp_init handshake.
+        for _ in 0..100 {
+            if self.write.lock().await.is_some() { break; }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         {
             let mut w_guard = self.write.lock().await;
             match w_guard.as_mut() {
                 Some(w) => {
-                    w.send(Message::Text(env.to_string()))
-                        .await
-                        .map_err(|e| format!("ws send: {e}"))?;
+                    if let Err(e) = w.send(Message::Text(env.to_string())).await {
+                        self.pending.lock().await.remove(&id);
+                        return Err(format!("ws send: {e}"));
+                    }
                 }
                 None => {
                     drop(w_guard);

@@ -193,7 +193,8 @@ export function pushMessage(m: AgentMessage): void {
 // legacy branch; splitting it out lets terminal.ts drop the branch
 // entirely and fan everything through the dispatcher.
 subscribeWs('agent_message', (msg) => {
-  const m = msg as unknown as AgentMessage;
+  // Rust hub broadcasts {type:"agent_message", message:{...}}.
+  const m = (msg.message ?? msg) as unknown as AgentMessage;
   if (typeof m.id !== 'number' || isSeenAgentMessage(m.id)) return;
   pushMessage(m);
   incrementUnreadBadges(m.to, m.from);
@@ -222,6 +223,10 @@ export interface ThinkingEntry {
 export const thinkingEntries = writable<Map<string, ThinkingEntry>>(new Map());
 
 // Clear thinking on agent_update with lastStopAt (role finished its turn).
+subscribeWs('browser_test_history_result', (msg) => {
+  if (Array.isArray(msg.messages)) mergeHistory(msg.messages as AgentMessage[]);
+});
+
 subscribeWs('agent_update', (msg: any) => {
   const role = msg.role as string;
   if (!role) return;

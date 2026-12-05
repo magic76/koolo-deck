@@ -119,11 +119,12 @@ async fn handle_handoff(
     let meta = params.get("meta").and_then(Value::as_object);
 
     let from_role = resolve_caller_role(caller_session, store).await;
-    let from_role = if from_role.is_empty() {
-        "unknown".into()
-    } else {
-        from_role
-    };
+    if from_role.is_empty() {
+        return Err("sender has no live role assigned".into());
+    }
+    if from_role == to_role {
+        return Err("cannot handoff to yourself".into());
+    }
 
     let target_rec = store
         .find_by_role(to_role)
@@ -221,7 +222,7 @@ async fn handle_handoff(
     let post_chunks =
         *target_rec.output_start_chunk.lock().await + target_rec.output_buffer.lock().await.len();
     let mut retried = false;
-    if post_chunks <= pre_chunks {
+    if post_chunks <= pre_chunks && std::env::var_os("CREW_DECK_BROWSER_TEST").is_none() {
         retried = true;
         let paste = format!("{PASTE_BEGIN}{text}{PASTE_END}");
         let _ = target_rec.pty.write("\r").await;
@@ -236,7 +237,7 @@ async fn handle_handoff(
     }
 
     let task_id = format!("handoff-{}-{:04}", now_ms(), rand_suffix());
-    let task_preview = if text.len() > 80 { &text[..80] } else { &text };
+    let task_preview: String = text.chars().take(80).collect();
     *target_rec.last_task.lock().await = task_preview.to_string();
     *target_rec.current_task_id.lock().await = task_id.clone();
     *target_rec.dispatch_status.lock().await = "dispatched".into();
@@ -504,10 +505,16 @@ async fn handle_report_done(
         "taskId": if resolved_task_id.is_empty() { Value::Null } else { json!(resolved_task_id) },
     });
     store.msg_state.inbox.lock().await.push(event.clone());
+    let dispatcher = dispatcher_for_task(store, &resolved_task_id).await.unwrap_or_else(|| "crew".to_string());
+    // Deliver the report to the real dispatcher test PTY as well as the inbox/log.
+    if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() {
+        let target = store.find_by_role(&dispatcher).await.ok_or("report dispatcher has no live terminal")?;
+        target.pty.write_test_message(&format!("[report from {role}] {summary}")).await.map_err(|e| e.to_string())?;
+    }
     let report_msg = json!({
         "id": store.msg_state.next_id().await,
         "from": role,
-        "to": dispatcher_for_task(store, &resolved_task_id).await.unwrap_or_else(|| "crew".to_string()),
+        "to": dispatcher,
         "content": if summary.is_empty() { "(no summary)" } else { &summary },
         "rawContent": if error.is_empty() { summary.clone() } else { format!("{summary}\n\n{error}") },
         "priority": "normal",
@@ -686,8 +693,11 @@ async fn idle_gated_write(
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    let paste = format!("{PASTE_BEGIN}{text}{PASTE_END}");
     *rec.last_input_at.lock().await = now_ms();
+    if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() {
+        return rec.pty.write_test_message(text).await.map_err(|e| e.to_string());
+    }
+    let paste = format!("{PASTE_BEGIN}{text}{PASTE_END}");
     rec.pty.write(&paste).await.map_err(|e| e.to_string())?;
     tokio::time::sleep(Duration::from_millis(150)).await;
     let _ = rec.pty.write("\r").await;
