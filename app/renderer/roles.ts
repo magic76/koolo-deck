@@ -755,7 +755,8 @@ function renderRoleDetail() {
   nameInput.type = 'text';
   nameInput.className = 'roles-name-input';
   nameInput.value = r.role;
-  nameInput.placeholder = 'role name (e.g. client)';
+  nameInput.placeholder = 'role name (lowercase, e.g. client)';
+  nameInput.title = 'Role names are normalized to lowercase (a-z, 0-9, _ and -) for routing.';
   const nameErr = document.createElement('div');
   nameErr.className = 'roles-name-err';
   nameErr.hidden = true;
@@ -776,6 +777,7 @@ function renderRoleDetail() {
       return;
     } else {
       r.role = raw;
+      nameInput.value = raw;
       nameErr.hidden = true;
     }
     save();

@@ -218,6 +218,14 @@ impl Pty {
         { false }
     }
 
+    /// Test shells are not AI CLIs. Print incoming messages as literal text.
+    /// POSIX single-quote escaping prevents interpreting message text as commands.
+    pub async fn write_test_message(&self, text: &str) -> std::io::Result<()> {
+        let clean: String = text.chars().filter(|c| !c.is_control() || *c == '\n' || *c == '\t').collect();
+        let quoted = clean.replace('\'', "'\\''");
+        self.write(&format!("printf '%s\\n' '{quoted}'\r")).await
+    }
+
     pub async fn write(&self, data: &str) -> std::io::Result<()> {
         use std::io::Write;
         let mut w = self.writer.lock().await;

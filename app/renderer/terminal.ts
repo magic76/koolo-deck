@@ -591,6 +591,8 @@ async function autoLaunchTerminal(inst: TerminalInstance): Promise<void> {
     cmd = (stored.terminalCmd || "").trim();
   }
   if (!cmd) return;
+  // The test hub has already spawned an interactive /bin/sh.
+  if ((window as any).__crewDeckBrowserTest && /^(?:\/bin\/)?sh$/.test(cmd)) { inst.hasLaunchedCli = true; refreshLaunchButton(inst); return; }
   // Fresh start: skip ALL resume injection (claude/codex/opencode) and strip
   // any resume flags baked into the startCommand, so the respawn starts clean.
   if (freshStart) {
@@ -1024,6 +1026,7 @@ function connectTerminalWs(inst: TerminalInstance) {
         const msg = JSON.parse(data);
         const adopted = msg.type === "shell_adopted";
         _onShellStatus?.(adopted);
+        if ((window as any).__crewDeckBrowserTest) inst.ws?.send(JSON.stringify({ type: 'browser_test_history' }));
         // After orphan adoption, the server has just replayed the hot buffer.
         // Force a viewport refresh so xterm recalculates the scrollable area
         // (WebGL renderer can miss it when chunks arrive before layout settles).

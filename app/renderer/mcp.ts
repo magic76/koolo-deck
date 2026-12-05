@@ -225,6 +225,17 @@ export async function handleMcpRequest(req: any): Promise<any> {
       // it blank, default to `claude`. Global terminalCmd/startCmd are only
       // used by plain (unroled) shells, not by role spawns.
       let baseCmd = (config.startCommand?.trim() || 'claude').trim();
+      if ((window as any).__crewDeckBrowserTest && !overrideCommand && /^(?:\/bin\/)?sh$/.test(baseCmd)) {
+        // The hub already creates an interactive /bin/sh; do not launch
+        // nested shells or wait for an AI-specific readiness banner.
+        const inst = Array.from(terminals.values()).find(t => t.role === roleName)
+          || createTerminal({ role: roleName });
+        switchTerminal(inst.id);
+        const start = Date.now();
+        while (!inst.wsConnected && Date.now() - start < 10000) await new Promise(r => setTimeout(r, 50));
+        if (!inst.wsConnected) throw new Error('Test terminal connection timed out');
+        return { ok: true, role: roleName, terminalId: inst.id, command: baseCmd };
+      }
       const freshStart = !!req.freshStart;
 
       // Fresh start: strip any resume flags from startCommand.
