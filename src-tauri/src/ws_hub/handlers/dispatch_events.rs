@@ -253,7 +253,10 @@ pub async fn handle_dispatch_event(
                 Ok(data) => json!({"type":"browser_test_history_result","messages":data["messages"]}),
                 Err(error) => json!({"type":"browser_test_history_result","error":error}),
             };
-            send_json(ws_sink, response).await;
+            // On reload, terminal adoption transfers the connection sink to
+            // the restored record. The original connection sink is then empty.
+            let reply_sink = rec_arc.as_ref().map(|rec| &rec.ws_sink).unwrap_or(ws_sink);
+            send_json(reply_sink, response).await;
         }
         "observer_init" => {
             store.register_observer(ws_sink.clone()).await;
