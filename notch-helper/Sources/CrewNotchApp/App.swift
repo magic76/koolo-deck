@@ -15,7 +15,6 @@ struct CrewNotchApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusBarController: StatusBarController?
-    private var desktopPet: DesktopPetController?
     private var wsClient: PtyServerClient?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -23,11 +22,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let stateUrl = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".crew-deck/state.json")
-        var petEnabled = true
         var notchEnabled = true
         if let data = try? Data(contentsOf: stateUrl),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            petEnabled = json["petEnabled"] as? Bool ?? true
             notchEnabled = json["notchHelperEnabled"] as? Bool ?? true
         }
 
@@ -50,9 +47,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         wsClient?.connect()
-
-        if petEnabled {
-            desktopPet = DesktopPetController(viewModel: statusBarController!.getViewModel())
-        }
     }
 }

@@ -17,10 +17,9 @@ import { setProjectRoot } from './project-root.js';
 import CmdkPalette from './islands/cmdk/Palette.svelte';
 import { togglePalette as toggleCmdkPalette } from './islands/cmdk/store';
 import { showQuickCommand } from './quick-command';
-import { initSettings, applyInitialOfficeButtonVisibility } from './settings.js';
+import { initSettings } from './settings.js';
 import { initRoles, openRolesView } from './roles.js';
 import { initTeamDocs } from './team-docs.js';
-import { initOffice } from './office.js';
 import { ensureClaudeIntegrationsInstalled } from './helper-bootstrap.js';
 import { migrateRoleMemoryMirror } from './islands/settings/store.js';
 import MsglogPanel from './islands/msglog/MsglogPanel.svelte';
@@ -166,9 +165,6 @@ pendingCount.subscribe((count) => {
 initNewPlanModal();
 initDigest();
 initTasks();
-// Honour the stored "Show Office button" preference (default off) before
-// the user opens Settings, otherwise the 🏠 button flashes visible on boot.
-applyInitialOfficeButtonVisibility();
 initNotify();
 
 (window as any).crewDeckAPI?.onWindowRepaint?.(() => {
@@ -322,7 +318,6 @@ document.getElementById('shortcuts-backdrop')?.addEventListener('click', () => {
   void migrateRoleMemoryMirror().catch((e) => console.warn('[role-mirror] boot migration failed:', e));
   initRoles();
   initTeamDocs();
-  initOffice();
   // Msglog — Svelte island (feat/renderer-svelte, s6). Crash-isolated per
   // CONVENTION.md §Incremental mount pattern. The thin msglog.ts shim
   // still re-exports pushMessage for terminal.ts (un-migrated) to import.

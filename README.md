@@ -73,9 +73,7 @@ terminal.
 
 **Teams** — group roles into explicit `TeamGroup`s (e.g. *Alpha Squad =
 manager + dev + reviewer*) with a named leader, or rely on the default
-tag-based grouping. Teams drive both sidebar headers and the pixel-art
-*office view* — each team gets its own room so the scene doesn't get
-crowded.
+tag-based grouping. Teams drive sidebar headers and role grouping.
 
 **Agent roles** — configured in Settings → Agent Roles. Each role has a
 cwd, system context, startup command, and optional tags/leader flag.
@@ -171,7 +169,7 @@ Chrome extension (optional)    │      Electron main process
                                │      │  MCP relay + memory  │
 Electron renderer ─ws:18316─────┘      └──────────────────────┘
  (terminals, sidebar, msglog,
-  office view, annotator)
+  annotator)
 ```
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for data-flow diagrams, module

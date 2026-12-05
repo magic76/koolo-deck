@@ -39,10 +39,6 @@
       "filter": ["**/*.js"]
     },
     {
-      "from": "renderer/pet.html",
-      "to": "app/renderer/pet.html"
-    },
-    {
       "from": "assets/default-workflows",
       "to": "app/assets/default-workflows",
       "filter": ["**/*.md"]

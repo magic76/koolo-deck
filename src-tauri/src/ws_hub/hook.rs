@@ -500,17 +500,12 @@ async fn handle_permission_decide(
     (200, json!({ "ok": true, "decision": decision }))
 }
 
-fn read_notch_component_state(home: Option<&std::path::Path>) -> (bool, bool) {
-    let mut pet_enabled = true;
+fn read_notch_component_state(home: Option<&std::path::Path>) -> bool {
     let mut notch_enabled = true;
     if let Some(home) = home {
         let state_path = home.join(".crew-deck/state.json");
         if let Ok(data) = std::fs::read(state_path) {
             if let Ok(json) = serde_json::from_slice::<Value>(&data) {
-                pet_enabled = json
-                    .get("petEnabled")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(true);
                 notch_enabled = json
                     .get("notchHelperEnabled")
                     .and_then(Value::as_bool)
@@ -518,7 +513,7 @@ fn read_notch_component_state(home: Option<&std::path::Path>) -> (bool, bool) {
             }
         }
     }
-    (pet_enabled, notch_enabled)
+    notch_enabled
 }
 
 /// Kill existing CrewNotch, then spawn a new detached instance.
@@ -532,18 +527,10 @@ pub async fn handle_enable_notch() -> (u16, Value) {
         .await;
 
     let home = dirs::home_dir();
-    let (pet_enabled, notch_enabled) = read_notch_component_state(home.as_deref());
-    if !pet_enabled && !notch_enabled {
+    let notch_enabled = read_notch_component_state(home.as_deref());
+    if !notch_enabled {
         log::info!("[hook] CrewNotch disabled by component state");
         return (200, json!({ "ok": true, "status": "disabled" }));
-    }
-
-    let mut launch_args = Vec::new();
-    if !pet_enabled {
-        launch_args.push("--no-pet");
-    }
-    if !notch_enabled {
-        launch_args.push("--no-notch");
     }
 
     let candidates: Vec<std::path::PathBuf> = {
@@ -569,7 +556,7 @@ pub async fn handle_enable_notch() -> (u16, Value) {
 
     let bin_path = bin.to_path_buf();
     let result = tokio::process::Command::new(&bin_path)
-        .args(&launch_args)
+        .arg("--no-pet")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

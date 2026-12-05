@@ -103,7 +103,7 @@ The user is the developer of crew-deck, a desktop multi-agent terminal workspace
 - `send_message(to:\"user\")` records the message in the app and sends it through Telegram when configured. Telegram is outbound-only.\n\
 - Chrome companion extension: browser tools (inspect_source, take_screenshot,\n\
   mock_api, evaluate_script) forwarded to the active agent.\n\
-- CrewNotch (Swift): macOS dynamic island + 桌寵 showing agent state.\n\
+- CrewNotch (Swift): macOS dynamic island showing agent state and permission reminders.\n\
 - Auto-update: version_check + auto_download + update_apply_swap.\n\
 \n\
 ## Architecture\n\

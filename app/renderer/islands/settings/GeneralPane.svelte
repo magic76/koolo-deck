@@ -15,7 +15,6 @@
 
   let terminalCmd = $state('claude --model sonnet');
   let projectRoot = $state('');
-  let petEnabled = $state(false);
   let notchHelperEnabled = $state(true);
   let curLang = $state<LocalePref>('auto');
 
@@ -23,8 +22,7 @@
   void $effectiveLocale;
 
   onMount(() => {
-    chrome.storage.local.get(['terminalCmd', 'startCmd', 'projectRoot', 'petEnabled', 'notchHelperEnabled', 'appLang'], (r) => {
-      petEnabled = r.petEnabled === true;
+    chrome.storage.local.get(['terminalCmd', 'startCmd', 'projectRoot', 'notchHelperEnabled', 'appLang'], (r) => {
       notchHelperEnabled = r.notchHelperEnabled !== false;
       terminalCmd = (r.startCmd as string) || (r.terminalCmd as string) || 'claude --model sonnet';
       projectRoot = (r.projectRoot as string) || '';
@@ -67,13 +65,6 @@
     window.dispatchEvent(new CustomEvent('welcome-show-walkthrough'));
   }
 
-  function onPetToggle(): void {
-    chrome.storage.local.set({ petEnabled });
-    const w = window as unknown as { crewDeckAPI?: { settingsPatchState?(p: Record<string, unknown>): void } };
-    w.crewDeckAPI?.settingsPatchState?.({ petEnabled });
-    restartCrewNotch();
-  }
-
   function onNotchHelperToggle(): void {
     chrome.storage.local.set({ notchHelperEnabled });
     const w = window as unknown as { crewDeckAPI?: { settingsPatchState?(p: Record<string, unknown>): void } };
@@ -82,7 +73,7 @@
   }
 
   function restartCrewNotch(): void {
-    const anyEnabled = notchHelperEnabled || petEnabled;
+    const anyEnabled = notchHelperEnabled;
     if (anyEnabled) {
       fetch('http://127.0.0.1:18317/enable', { method: 'POST' }).catch(() => {});
     } else {
@@ -159,20 +150,6 @@
       </label>
       <div class="settings-hint">
         {s.pane.general.dynamicIslandHint}
-      </div>
-    </div>
-  </div>
-
-  <div class="settings-section pane-section">
-    <h3>{s.pane.general.desktopPetTitle}</h3>
-    <div class="settings-row">
-      <label class="toggle-switch">
-        <input type="checkbox" bind:checked={petEnabled} onchange={onPetToggle} />
-        <span class="toggle-track"><span class="toggle-knob"></span></span>
-        <span class="toggle-label">{s.pane.general.desktopPetToggle}</span>
-      </label>
-      <div class="settings-hint">
-        {s.pane.general.desktopPetHint}
       </div>
     </div>
   </div>

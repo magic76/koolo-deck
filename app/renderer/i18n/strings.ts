@@ -62,7 +62,6 @@ interface TooltipStrings {
   manageRoles: string;
   browseMemory: string;
   dailyDigest: string;
-  watchOffice: string;
   sendFeedback: string;
   chatMode: string;
   askCrewAi: string;
@@ -98,7 +97,6 @@ interface SidebarStrings {
   roles: string;
   memory: string;
   digest: string;
-  office: string;
   export: string;
   import: string;
   newTeam: string;
@@ -354,9 +352,6 @@ interface PaneStrings {
     dynamicIslandTitle: string;
     dynamicIslandToggle: string;
     dynamicIslandHint: string;
-    desktopPetTitle: string;
-    desktopPetToggle: string;
-    desktopPetHint: string;
     helpTitle: string;
     showOnboardingBtn: string;
     helpHint: string;
@@ -567,7 +562,6 @@ const en: Strings = {
       { label: 'Plans', desc: 'Manager splits work into steps, dispatches to multiple workers, tracks progress.<br>Each step can carry a `verify` hook running `npm test` to catch self-report blind spots.<br>e.g. a 5-step migration fanned out to 3 workers in parallel — see who\'s stuck at a glance.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Plans' },
       { label: 'Cmd+K palette', desc: 'Quick role switch or message dispatch.<br>Cmd+K opens it, type to filter by role / tag / cwd; Send mode uses `to <role> <msg>` without switching focus.<br>e.g. ask worker-B about progress while watching worker-A, no need to switch over.' },
       { label: 'switch_model', desc: 'Swap model mid-session without losing conversation history.<br>Use the sidebar switcher or the agent\'s `switch_model` tool.<br>e.g. explore on Sonnet to save cost, switch to Opus to wrap up with precision.' },
-      { label: 'Desktop pet / CrewNotch', desc: 'A menu-bar pet mirroring every role\'s live status.<br>Enable at Settings → General → Desktop pet — a Swift menu-bar app.<br>e.g. running another app fullscreen, glance at the notch to see which agent is stuck.' },
       { label: 'Chrome Extension', desc: 'Lets an agent drive the browser and inspect the page you\'re looking at.<br>`inspect_react` reads props/hooks, `mock_api` intercepts fetch, draw a box to get `file:line`.<br>e.g. say "this button is too small", draw a box, the agent edits the source directly.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Chrome-Extension' },
       { label: 'Auto-update', desc: 'Checks for new versions and downloads in the background.<br>Checks on boot + every 4h; `Restart now` swaps the bundle in one click.<br>e.g. no manual reinstall — the new build arrives on its own, one click to switch.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Auto-Update' },
       { label: 'Config Sync', desc: 'Push your role/team config to a GHE Pages viewer you can share.<br>Run `bash ~/koolo-deck/scripts/push-config.sh`.<br>e.g. teammates copy your setup from the viewer in one go, or back it up when changing machines.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Config-Sync' },
@@ -665,7 +659,6 @@ const en: Strings = {
     manageRoles: 'Manage agent roles',
     browseMemory: 'Browse agent memory files',
     dailyDigest: "Daily digest (today's team activity)",
-    watchOffice: 'Watch agents in the office',
     sendFeedback: 'Send feedback / report a bug',
     chatMode: 'Chat mode (hide terminals, focus on messages)',
   askCrewAi: 'Ask Crew Deck AI',
@@ -700,7 +693,6 @@ const en: Strings = {
     roles: 'Roles',
     memory: 'Memory',
     digest: 'Digest',
-    office: 'Office',
     export: 'Export',
     import: 'Import',
     newTeam: 'New',
@@ -784,9 +776,6 @@ const en: Strings = {
       dynamicIslandTitle: 'Dynamic Island',
       dynamicIslandToggle: 'Show dynamic island in menu bar',
       dynamicIslandHint: 'Displays crew status in the macOS menu bar with a hover panel showing active roles.',
-      desktopPetTitle: 'Desktop Pet',
-      desktopPetToggle: 'Show desktop pet',
-      desktopPetHint: 'A small animated character floats on your desktop with a chat panel for quick messaging.',
       helpTitle: 'Help',
       showOnboardingBtn: 'Show onboarding →',
       helpHint: 'Re-run the welcome checklist — useful after re-installing or when something seems off.',
@@ -1119,7 +1108,6 @@ const zhTW: Strings = {
       { label: 'Plans', desc: 'manager 拆工作成步驟、派給多個 worker、追蹤進度。<br>每步驟可帶 `verify` hook 跑 `npm test`，防 worker 自評盲點。<br>例：一次遷移拆 5 步給 3 個 worker 並行，誰卡住一眼看到。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Plans' },
       { label: 'Cmd+K palette', desc: '快速切 role 或傳訊。<br>Cmd+K 開、打字過濾 role / tag / cwd，Send mode 用 `to <role> <msg>` 不切 focus 直接傳。<br>例：盯 worker-A 時想問 worker-B 進度，不用切過去。' },
       { label: 'switch_model', desc: 'session 中換 model，不丟對話 history。<br>側欄切換器或 agent `switch_model` 都行。<br>例：探索階段用 Sonnet 省錢、收尾用 Opus 補精度。' },
-      { label: 'Desktop pet / CrewNotch', desc: 'menu-bar 小寵，鏡像所有 role 的即時狀態。<br>Settings → General → Desktop pet 開啟，Swift 寫的 menu-bar app。<br>例：全螢幕跑別的 app 時，瞄一眼 notch 就知道哪個 agent 卡住。' },
       { label: 'Chrome Extension', desc: '讓 agent 操作瀏覽器、查改你正在看的頁面。<br>`inspect_react` 讀 props/hooks、`mock_api` 攔 fetch、畫框拿 `file:line`。<br>例：你說「這按鈕太小」畫個框，agent 直接改到源碼。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Chrome-Extension' },
       { label: 'Auto-update', desc: '自動檢查新版、背景下載。<br>boot + 每 4h 檢查，`Restart now` 一鍵換版。<br>例：你不用手動重裝，新版自己到、點一下就切過去。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Auto-Update' },
       { label: 'Config Sync', desc: '把角色/團隊設定推到 GHE Pages，生成可分享 viewer。<br>跑 `bash ~/koolo-deck/scripts/push-config.sh`。<br>例：團隊成員照 viewer 一鍵複製你的設定，或換機器時備份。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Config-Sync' },
@@ -1216,7 +1204,6 @@ const zhTW: Strings = {
     manageRoles: '管理 agent roles',
     browseMemory: '瀏覽 agent 記憶檔',
     dailyDigest: '每日摘要（今日團隊動態）',
-    watchOffice: '看 agent 在辦公室',
     sendFeedback: '回報問題 / 送 feedback',
     chatMode: 'Chat 模式（隱藏 terminal，專注訊息）',
   askCrewAi: '問 Crew Deck AI',
@@ -1251,7 +1238,6 @@ const zhTW: Strings = {
     roles: '角色',
     memory: '記憶',
     digest: '摘要',
-    office: '辦公室',
     export: '匯出',
     import: '匯入',
     newTeam: '新增',
@@ -1335,9 +1321,6 @@ const zhTW: Strings = {
       dynamicIslandTitle: '動態島',
       dynamicIslandToggle: '在選單列顯示動態島',
       dynamicIslandHint: '在 macOS 選單列顯示 crew 狀態，滑鼠移上去會顯示活躍 role 的面板。',
-      desktopPetTitle: '桌面寵物',
-      desktopPetToggle: '顯示桌面寵物',
-      desktopPetHint: '一個小動畫角色浮在你的桌面上，附帶聊天面板方便快速傳訊。',
       helpTitle: '說明',
       showOnboardingBtn: '顯示 onboarding →',
       helpHint: '重跑歡迎檢查清單 — 重新安裝後或覺得哪裡怪怪的時很有用。',
@@ -1669,7 +1652,6 @@ const vn: Strings = {
       { label: 'Plans', desc: 'Manager chia việc thành bước, giao cho nhiều worker, theo dõi tiến độ.<br>Mỗi bước có thể gắn `verify` hook chạy `npm test` để chặn tự báo cáo sai.<br>vd: một migration 5 bước chia 3 worker song song — nhìn một cái biết ai kẹt.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Plans' },
       { label: 'Cmd+K palette', desc: 'Chuyển role hoặc gửi tin nhanh.<br>Cmd+K mở, gõ lọc role / tag / cwd; Send mode dùng `to <role> <msg>` không chuyển focus.<br>vd: hỏi worker-B tiến độ khi đang theo dõi worker-A, không cần chuyển qua.' },
       { label: 'switch_model', desc: 'Đổi model giữa session mà không mất lịch sử trò chuyện.<br>Dùng bộ chuyển sidebar hoặc `switch_model` của agent.<br>vd: khám phá bằng Sonnet tiết kiệm, đổi sang Opus khi hoàn tất cho chính xác.' },
-      { label: 'Desktop pet / CrewNotch', desc: 'Thú cưng menu-bar phản chiếu trạng thái live của mọi role.<br>Bật ở Settings → General → Desktop pet — app Swift trên menu-bar.<br>vd: chạy app khác toàn màn hình, liếc notch biết agent nào kẹt.' },
       { label: 'Chrome Extension', desc: 'Cho agent điều khiển trình duyệt, xem/sửa trang bạn đang mở.<br>`inspect_react` đọc props/hooks, `mock_api` chặn fetch, vẽ khung lấy `file:line`.<br>vd: nói "nút này nhỏ quá", vẽ khung, agent sửa luôn ở mã nguồn.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Chrome-Extension' },
       { label: 'Auto-update', desc: 'Tự kiểm tra bản mới, tải nền.<br>Kiểm tra khi mở + mỗi 4h; `Restart now` đổi bundle một click.<br>vd: không cần cài lại thủ công — bản mới tự đến, một click là chuyển.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Auto-Update' },
       { label: 'Config Sync', desc: 'Đẩy cấu hình role/team lên GHE Pages thành viewer có thể chia sẻ.<br>Chạy `bash ~/koolo-deck/scripts/push-config.sh`.<br>vd: đồng nghiệp copy thiết lập của bạn từ viewer một lần, hoặc sao lưu khi đổi máy.', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Config-Sync' },
@@ -1766,7 +1748,6 @@ const vn: Strings = {
     manageRoles: 'Quản lý agent roles',
     browseMemory: 'Duyệt file bộ nhớ agent',
     dailyDigest: 'Tóm tắt hàng ngày (hoạt động team hôm nay)',
-    watchOffice: 'Xem agent trong văn phòng',
     sendFeedback: 'Gửi phản hồi / báo lỗi',
     chatMode: 'Chế độ chat (ẩn terminal, tập trung tin nhắn)',
   askCrewAi: 'Hỏi Crew Deck AI',
@@ -1801,7 +1782,6 @@ const vn: Strings = {
     roles: 'Vai trò',
     memory: 'Bộ nhớ',
     digest: 'Tóm tắt',
-    office: 'Văn phòng',
     export: 'Xuất',
     import: 'Nhập',
     newTeam: 'Mới',
@@ -1886,9 +1866,6 @@ const vn: Strings = {
       dynamicIslandTitle: 'Dynamic Island',
       dynamicIslandToggle: 'Hiện dynamic island trong thanh menu',
       dynamicIslandHint: 'Hiện trạng thái crew trong thanh menu macOS với bảng hover hiển thị role đang hoạt động.',
-      desktopPetTitle: 'Thú cưng desktop',
-      desktopPetToggle: 'Hiện thú cưng desktop',
-      desktopPetHint: 'Một nhân vật hoạt hình nhỏ nổi trên desktop với bảng chat để nhắn tin nhanh.',
       helpTitle: 'Trợ giúp',
       showOnboardingBtn: 'Hiện onboarding →',
       helpHint: 'Chạy lại checklist chào mừng — hữu ích sau khi cài lại hoặc khi thấy gì đó lạ.',
@@ -2221,7 +2198,6 @@ const zhCN: Strings = {
       { label: 'Plans', desc: 'manager 拆工作成步骤、派给多个 worker、跟踪进度。<br>每步骤可带 `verify` hook 跑 `npm test`，防 worker 自评盲点。<br>例：一次迁移拆 5 步给 3 个 worker 并行，谁卡住一眼看到。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Plans' },
       { label: 'Cmd+K palette', desc: '快速切 role 或传讯。<br>Cmd+K 打开、打字过滤 role / tag / cwd，Send mode 用 `to <role> <msg>` 不切 focus 直接传。<br>例：盯 worker-A 时想问 worker-B 进度，不用切过去。' },
       { label: 'switch_model', desc: 'session 中换 model，不丢对话 history。<br>侧栏切换器或 agent `switch_model` 都行。<br>例：探索阶段用 Sonnet 省钱、收尾用 Opus 补精度。' },
-      { label: 'Desktop pet / CrewNotch', desc: 'menu-bar 小宠，镜像所有 role 的实时状态。<br>Settings → General → Desktop pet 开启，Swift 写的 menu-bar app。<br>例：全屏跑别的 app 时，瞄一眼 notch 就知道哪个 agent 卡住。' },
       { label: 'Chrome Extension', desc: '让 agent 操作浏览器、查改你正在看的页面。<br>`inspect_react` 读 props/hooks、`mock_api` 拦 fetch、画框拿 `file:line`。<br>例：你说「这按钮太小」画个框，agent 直接改到源码。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Chrome-Extension' },
       { label: 'Auto-update', desc: '自动检查新版、后台下载。<br>boot + 每 4h 检查，`Restart now` 一键换版。<br>例：你不用手动重装，新版自己到、点一下就切过去。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Auto-Update' },
       { label: 'Config Sync', desc: '把角色/团队设置推到 GHE Pages，生成可分享 viewer。<br>跑 `bash ~/koolo-deck/scripts/push-config.sh`。<br>例：团队成员照 viewer 一键复制你的设置，或换机器时备份。', wiki: 'https://git.toolsfdg.net/ly-x/crew-deck-installer/wiki/Config-Sync' },
@@ -2318,7 +2294,6 @@ const zhCN: Strings = {
     manageRoles: '管理 agent roles',
     browseMemory: '浏览 agent 记忆档',
     dailyDigest: '每日摘要（今日团队动态）',
-    watchOffice: '看 agent 在办公室',
     sendFeedback: '回报问题 / 送 feedback',
     chatMode: 'Chat 模式（隐藏 terminal，专注讯息）',
   askCrewAi: '问 Crew Deck AI',
@@ -2353,7 +2328,6 @@ const zhCN: Strings = {
     roles: '角色',
     memory: '记忆',
     digest: '摘要',
-    office: '办公室',
     export: '导出',
     import: '导入',
     newTeam: '新增',
@@ -2437,9 +2411,6 @@ const zhCN: Strings = {
       dynamicIslandTitle: '动态岛',
       dynamicIslandToggle: '在菜单栏显示动态岛',
       dynamicIslandHint: '在 macOS 菜单栏显示 crew 状态，鼠标移上去会显示活跃 role 的面板。',
-      desktopPetTitle: '桌面宠物',
-      desktopPetToggle: '显示桌面宠物',
-      desktopPetHint: '一个小动画角色浮在你的桌面上，附带聊天面板方便快速传讯。',
       helpTitle: '帮助',
       showOnboardingBtn: '显示 onboarding →',
       helpHint: '重跑欢迎检查清单 — 重新安装后或觉得哪里怪怪的时候很有用。',
