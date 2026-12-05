@@ -110,7 +110,13 @@ try {
       const socket = new WebSocket('ws://127.0.0.1:18318');
       const entry = {socket, output:''};
       (window.__smokeOldRecipients ||= {})[sid] = entry;
-      socket.onmessage = event => { entry.output += String(event.data); };
+      socket.onmessage = event => {
+        // The old renderer also sees global agent_message broadcasts.
+        // Only raw PTY output is evidence of a misrouted delivery.
+        const text = String(event.data);
+        try { if (typeof JSON.parse(text)?.type === 'string') return; } catch {}
+        entry.output += text;
+      };
       await new Promise((resolve,reject) => {
         socket.onopen = resolve;
         socket.onerror = reject;

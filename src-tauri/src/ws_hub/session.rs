@@ -354,6 +354,9 @@ impl SessionStore {
             expired
         };
         for orphan in expired {
+            if let Some(pump) = orphan.record._pump.lock().await.take() {
+                pump.abort();
+            }
             let _ = orphan.record.pty.kill().await;
         }
     }

@@ -317,14 +317,6 @@ pub async fn send_json(sink: &Arc<Mutex<Option<WsSink>>>, v: Value) {
     }
 }
 
-async fn send_raw(sink: &Arc<Mutex<Option<WsSink>>>, text: String) {
-    use futures_util::SinkExt;
-    let mut guard = sink.lock().await;
-    if let Some(s) = guard.as_mut() {
-        let _ = s.send(Message::Text(text)).await;
-    }
-}
-
 async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result<()> {
     let ws = if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() {
         use tokio_tungstenite::tungstenite::handshake::server::{Request, Response, ErrorResponse};
@@ -490,7 +482,10 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                                 *guard = new_sink;
                                 if let Some(sink) = guard.as_mut() {
                                     let _ = sink.send(Message::Text(TERM_RESET.to_string())).await;
-                                    let snapshot = rec.output_buffer.lock().await.clone();
+                                    let snapshot = {
+                                        let buf = rec.output_buffer.lock().await;
+                                        buf[buf.len().saturating_sub(crate::ws_hub::session::MAX_REPLAY_LINES)..].to_vec()
+                                    };
                                     for chunk in snapshot {
                                         let _ = sink.send(Message::Text(chunk)).await;
                                     }
