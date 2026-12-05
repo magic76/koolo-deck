@@ -195,11 +195,7 @@ export interface SettingsApi {
   telegramTest?(args?: { botToken?: string; chatId?: string }): Promise<{ ok: boolean; error?: string }>;
   telegramDiscoverChatId?(args?: { botToken?: string }): Promise<{ ok: boolean; error?: string; chatId?: string; firstName?: string; username?: string }>;
 
-  // Self-update (two-phase: download → confirm → swap + relaunch)
-  updateDownload?(): Promise<{ ok: boolean; latest?: string; zipPath?: string; error?: string }>;
-  updateApplySwap?(): Promise<{ ok: boolean; latest?: string; error?: string }>;
-  updateCheckNow?(): Promise<{ latest: string; current: string; hasUpdate: boolean; url: string } | null>;
-  onUpdateProgress?(cb: (p: { stage: string; detail?: string }) => void): void;
+
 }
 
 export function getApi(): SettingsApi | null {

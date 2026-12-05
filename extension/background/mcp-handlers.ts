@@ -39,7 +39,7 @@ export async function isOriginAllowed(tabId: number): Promise<{ allowed: boolean
 
 // Dynamic DNR rule to strip CSP headers for a specific tab's origin so
 // evaluate_script (new Function) can run in MAIN world on sites whose
-// CSP lacks 'unsafe-eval' (e.g. www.qa1fdg.net).
+// CSP lacks 'unsafe-eval'.
 const CSP_BYPASS_RULE_ID = 999;
 async function ensureCspBypassRule(tabId: number): Promise<void> {
   let origin = '';

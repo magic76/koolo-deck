@@ -44,9 +44,7 @@
     },
     {
       "matches": [
-        "http://localhost:3100/*",
-        "https://growth-lens.qa1fdg.net/*",
-        "https://growth-lens.toolsfdg.net/*"
+        "http://localhost:3100/*"
       ],
       "js": ["content/crew-bridge-main.js"],
       "world": "MAIN",
@@ -54,9 +52,7 @@
     },
     {
       "matches": [
-        "http://localhost:3100/*",
-        "https://growth-lens.qa1fdg.net/*",
-        "https://growth-lens.toolsfdg.net/*"
+        "http://localhost:3100/*"
       ],
       "js": ["content/crew-bridge-isolated.js"],
       "world": "ISOLATED",

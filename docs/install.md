@@ -13,8 +13,8 @@
 
 ## 1. Install the Desktop App
 
-1. Download the latest `.dmg` from the Releases page.
-2. Open the `.dmg`, drag **Crew Deck** into `/Applications`.
+1. Follow the source build instructions in the README and run `./pack.sh` on Apple Silicon macOS.
+2. Unzip the local bundle and copy **Crew Deck** into `/Applications`.
 3. Launch **Crew Deck** — macOS may prompt to allow it on first run.
 
 > The app starts a local WebSocket server at `ws://localhost:18316` which all agents and (optionally) the browser extension connect to.
@@ -59,7 +59,7 @@ The extension is loaded as an **unpacked extension** (not on the Chrome Web Stor
 4. Click **Load unpacked** → navigate to the folder you picked → select it.
 5. Pin the **Crew Deck** icon in the Chrome toolbar.
 
-> On future app updates, Crew Deck auto-syncs the extension bundle to the folder you picked. Return to `chrome://extensions` and click the **↺ reload** icon on the Crew Deck card to pick up changes.
+> After manually installing a new app version, Crew Deck syncs the extension bundle to the folder you picked. Return to `chrome://extensions` and click the **↺ reload** icon on the Crew Deck card to pick up changes.
 
 ---
 

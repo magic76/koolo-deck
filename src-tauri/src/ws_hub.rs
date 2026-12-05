@@ -5,7 +5,6 @@
 // or its hook receiver on :18317). Final switch to :18316 is user-manual.
 
 mod archive;
-pub mod auto_download;
 mod context;
 mod dispatch_persist;
 mod handlers;
@@ -16,7 +15,6 @@ mod pty;
 mod session;
 mod spawn_registry;
 mod stuck_detector;
-pub mod version_check;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -57,9 +55,7 @@ pub fn start_command_for_role(role: &str) -> Option<String> {
         })
 }
 
-/// Global handle to the ws_hub SessionStore, set once in run(). Lets Tauri
-/// commands (update_check_now, update_download) reach the broadcaster
-/// without wiring the store through Tauri's managed-state plumbing.
+/// Global handle to the ws_hub SessionStore, set once in run().
 pub static GLOBAL_STORE: std::sync::OnceLock<std::sync::Arc<SessionStore>> =
     std::sync::OnceLock::new();
 
@@ -109,10 +105,6 @@ async fn run(addr: SocketAddr) -> anyhow::Result<()> {
     // P3 Layer 2: transcript poller. Layer 1 (PTY scan) is in spawn_pump.
     tokio::spawn(context::start_context_poller(store.clone()));
     tokio::spawn(hook::start_hook_receiver(store.clone()));
-    tokio::spawn(version_check::start_version_check_poller(
-        store.clone(),
-        env!("CARGO_PKG_VERSION").to_string(),
-    ));
     tokio::spawn(stuck_detector_loop(store.clone()));
     tokio::spawn(spawn_registry_gc_loop());
     tokio::spawn(observer_broadcast_loop(store.clone()));

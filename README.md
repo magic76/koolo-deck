@@ -11,8 +11,7 @@ that captures page context for your AI.
 
 ### 1. Get the app
 
-Download the latest `.dmg` from Releases, drag **Crew Deck** into
-Applications, open it. First launch will:
+Build the app locally using the instructions below. Open the generated bundle ZIP, install **Crew Deck** into Applications, and launch it. First launch will:
 
 1. Start the embedded pty-server on `localhost:18316`.
 2. Deploy `mcp-bridge.cjs` to `~/Library/Application Support/Crew Deck/mcp/`.
@@ -205,3 +204,7 @@ koolo-deck/
 ## Retired desktop add-ons
 
 Office, Desktop Pet, Dynamic Island and Deck-specific permission approval are retired. Approve or deny tools directly in the Claude Code, Codex or OpenCode terminal; Deck does not override native permission settings. Stop/SessionStart hooks and statusline remain for agent coordination. If you manually installed an older `crew-notch-hook.py`, `crew-notch-hook.sh`, `crew-notch-codex-hook.py` or `crewnotch-bridge.ts`, remove only its PermissionRequest registration or replace the manually installed script/plugin with the telemetry-only version under `notch-helper/`. Do not change unrelated hooks or native CLI approval policies. Restart existing CLI sessions after the change. Quit any previously running CrewNotch helper manually; no old user files are deleted.
+
+## Local-only distribution
+
+No hosted updater, usage telemetry or remote configuration sharing is bundled. Build with `./pack.sh` on Apple Silicon macOS and manually install the resulting app. Workspace settings can still be exported and imported locally in Settings.

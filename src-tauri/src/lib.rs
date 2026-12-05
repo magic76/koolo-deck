@@ -172,9 +172,6 @@ pub fn run() {
             annotate::annotate_toggle,
             commands_stub::crew_ai_ask,
             commands_stub::crew_ai_ask_stream,
-            commands_stub::update_check_now,
-            commands_stub::update_download,
-            commands_stub::update_apply_swap,
             resolve_drop_file_paths,
         ])
         .run(tauri::generate_context!())

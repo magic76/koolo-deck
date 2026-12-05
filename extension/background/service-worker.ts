@@ -300,18 +300,16 @@ let collectedNetworkFailures: NetworkFailure[] = [];
 const reloadPendingTabs = new Map<number, string>(); // tabId → url at time of reload start
 const reloadDebounceTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
-// ── Crew bridge (Growth Lens integration) ───────────────────────────────
+// ── Crew bridge (local development integration) ───────────────────────────────
 //
-// content/crew-bridge.ts runs on GL + localhost:3100, injects
+// content/crew-bridge runs on localhost:3100, injects
 // `window.__crewBridge`, and posts messages to us. We validate origin
 // on every call, reuse the existing browser_call dispatch path, and
 // broadcast tab-change events back to subscribed content scripts so
-// Growth Lens's picker UI doesn't need to poll.
+// the local picker UI doesn't need to poll.
 
 const CREW_BRIDGE_ORIGINS = new Set([
   'http://localhost:3100',
-  'https://growth-lens.qa1fdg.net',
-  'https://growth-lens.toolsfdg.net',
 ]);
 
 function isCrewBridgeSender(url: string | undefined): boolean {
@@ -325,7 +323,7 @@ function isCrewBridgeSender(url: string | undefined): boolean {
 // probeCrewRpcTabs injects a MAIN-world script per open http(s) tab —
 // the per-call chrome.scripting.executeScript overhead is ~5–20 ms on
 // a warm page, more on a backgrounded / discarded one. For users with
-// 50+ tabs a single Growth Lens listPages() can take 0.5–2 s.
+// 50+ tabs a single listPages() can take 0.5–2 s.
 //
 // Cache strategy:
 //   · Short TTL (5 s) — picker "refresh" clicks within a tab session
@@ -460,7 +458,7 @@ async function handleCrewBridgeMessage(
 
     // Bridge-reserved ops use a '__' prefix so admin pages can't
     // accidentally shadow them. __listRpcs introspects the target page's
-    // __crewRpc surface so Growth Lens can register tools dynamically.
+    // __crewRpc surface so local pages can register tools dynamically.
     if (name === '__listRpcs') {
       try {
         const results = await chrome.scripting.executeScript({
@@ -876,8 +874,7 @@ chrome.runtime.onMessage.addListener((msg: SidePanelMessage | ContentMessage, se
     return true;  // keep SW alive until WS delivery completes
   }
 
-  // Growth Lens bridge (window.__crewBridge) — content script on GL
-  // origins relays postMessages from the page to us as crew_bridge_*.
+  // Local bridge (window.__crewBridge) — content script on localhost relays postMessages from the page to us as crew_bridge_*.
   const rbType = (msg as any).type as string | undefined;
   if (rbType && typeof rbType === 'string' && rbType.startsWith('crew_bridge_')) {
     handleCrewBridgeMessage(rbType.slice('crew_bridge_'.length), (msg as any).payload, sender)

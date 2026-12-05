@@ -110,7 +110,6 @@
     { pane: 'advanced', category: 'Advanced', section: 'Opencode Context Bar', label: 'Opencode Context Bar', keywords: ['opencode', 'context', 'bar', 'tui', 'plugin'] },
     { pane: 'hooks', category: 'Advanced', section: 'Claude Code Hooks', label: 'Claude Code Hooks', keywords: ['hook', 'claude', 'stop', 'session'] },
     { pane: 'hooks', category: 'Advanced', section: 'Codex Hooks', label: 'Codex CLI Hooks', keywords: ['hook', 'codex', 'cli', 'stop', 'session', 'permission'] },
-    { pane: 'system', category: 'Advanced', section: 'Updates', label: 'App Updates', keywords: ['update', 'version', 'download', 'check', 'latest'] },
     { pane: 'system', category: 'Advanced', section: 'Prerequisites', label: 'Prerequisites', keywords: ['xcode', 'git', 'prerequisite', 'cli', 'tools'] },
     { pane: 'system', category: 'Advanced', section: 'Memory', label: 'Memory', keywords: ['memory', 'remember', 'agent', 'scan', 'folder'] },
     { pane: 'system', category: 'Advanced', section: 'Diagnostics', label: 'Diagnostics', keywords: ['diagnostic', 'pty', 'mcp', 'troubleshoot', 'port', '18316'] },
