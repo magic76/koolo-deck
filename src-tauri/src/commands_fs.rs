@@ -2250,19 +2250,23 @@ pub fn diag_collect(app: tauri::AppHandle) -> Result<Value, String> {
 }
 
 fn resolve_mcp_proxy_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let candidates: Vec<PathBuf> = [
-        repo_root_path().join("src-tauri/target/debug/mcp_proxy"),
-        repo_root_path().join("src-tauri/target/release/mcp_proxy"),
-        std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|parent| parent.join("mcp_proxy")))
-            .unwrap_or_default(),
-        app.path()
-            .resource_dir()
-            .ok()
-            .map(|p| p.join("mcp_proxy"))
-            .unwrap_or_default(),
-    ]
+    let exe_sibling = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|parent| parent.join("mcp_proxy")))
+        .unwrap_or_default();
+    let res_sibling = app
+        .path()
+        .resource_dir()
+        .ok()
+        .map(|p| p.join("mcp_proxy"))
+        .unwrap_or_default();
+    let debug_bin = repo_root_path().join("src-tauri/target/debug/mcp_proxy");
+    let release_bin = repo_root_path().join("src-tauri/target/release/mcp_proxy");
+    let candidates: Vec<PathBuf> = if cfg!(debug_assertions) {
+        vec![debug_bin, release_bin, exe_sibling, res_sibling]
+    } else {
+        vec![exe_sibling, res_sibling, release_bin, debug_bin]
+    }
     .into_iter()
     .filter(|p| !p.as_os_str().is_empty())
     .collect();
@@ -2378,15 +2382,59 @@ fn register_opencode_mcp(bridge_path: &Path) -> Result<(), String> {
     write_opencode_mcp(&servers)
 }
 
+/// Register the crew MCP in `~/.gemini/config/mcp_config.json` (used by `agy`)
+/// when `~/.gemini` exists. Strips any hardcoded `CREW_DECK_SESSION_ID` so
+/// each terminal pane inherits its own live `CREW_DECK_SESSION_ID`.
+fn register_gemini_mcp_at(gemini_dir: &Path, bridge_path: &Path) -> Result<(), String> {
+    if !gemini_dir.exists() {
+        return Ok(());
+    }
+    let path = gemini_dir.join("config/mcp_config.json");
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let mut cfg = read_json_file(&path).unwrap_or_else(|| json!({}));
+    let object = cfg
+        .as_object_mut()
+        .ok_or_else(|| format!("{} is not an object", path_string(&path)))?;
+    let servers = ensure_json_object_value(object, "mcpServers")?;
+    let mut env = servers
+        .get("crew")
+        .and_then(|c| c.get("env"))
+        .and_then(|e| e.as_object())
+        .cloned()
+        .unwrap_or_default();
+    env.remove("CREW_DECK_SESSION_ID");
+    env.insert("CREW_DECK_WS_URL".to_string(), json!("ws://127.0.0.1:18316"));
+    servers.insert(
+        "crew".to_string(),
+        json!({
+            "command": path_string(bridge_path),
+            "env": env,
+        }),
+    );
+    fs::write(
+        path,
+        serde_json::to_string_pretty(&cfg).map_err(|error| error.to_string())? + "\n",
+    )
+    .map_err(|error| error.to_string())
+}
+
+fn register_gemini_mcp(bridge_path: &Path) -> Result<(), String> {
+    let gemini_dir = home_dir()?.join(".gemini");
+    register_gemini_mcp_at(&gemini_dir, bridge_path)
+}
+
 /// Register the crew MCP (mcp_proxy sidecar) into every CLI the user might run:
-/// claude, codex, opencode. Best-effort — a failure for one CLI doesn't block
-/// the others. Idempotent: overwrites the `crew` entry, so it also self-heals
-/// the mcp_proxy path if the app moved. Returns the per-CLI results.
+/// claude, codex, opencode, gemini/agy. Best-effort — a failure for one CLI
+/// doesn't block the others. Idempotent: overwrites the `crew` entry, so it
+/// also self-heals the mcp_proxy path if the app moved.
 fn register_all_mcp(app: &tauri::AppHandle) -> Result<Value, String> {
     let bridge = deploy_mcp_bridge(app)?;
     let claude = register_claude_mcp(&bridge);
     let codex = register_codex_mcp(&bridge);
     let opencode = register_opencode_mcp(&bridge);
+    let gemini = register_gemini_mcp(&bridge);
     let role_configs = register_role_config_mcp(&bridge);
     if let Err(e) = &role_configs {
         log::warn!("[mcp] role-config register failed: {e}");
@@ -2400,11 +2448,15 @@ fn register_all_mcp(app: &tauri::AppHandle) -> Result<Value, String> {
     if let Err(e) = &opencode {
         log::warn!("[mcp] opencode register failed: {e}");
     }
+    if let Err(e) = &gemini {
+        log::warn!("[mcp] gemini register failed: {e}");
+    }
     Ok(json!({
         "ok": claude.is_ok(),
         "claude": claude.is_ok(),
         "codex": codex.is_ok(),
         "opencode": opencode.is_ok(),
+        "gemini": gemini.is_ok(),
         "roleConfigs": role_configs.unwrap_or(0),
         "error": claude.err(),
     }))
@@ -2549,4 +2601,55 @@ pub fn save_avatar(args: Value) -> Result<Value, String> {
     let path = dir.join(format!("{role}.{ext}"));
     fs::write(&path, &bytes).map_err(|e| format!("write: {e}"))?;
     Ok(json!({ "ok": true, "path": path.to_string_lossy().to_string() }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn register_gemini_mcp_strips_hardcoded_session_id_and_preserves_other_servers() {
+        let dir = std::env::temp_dir().join(format!(
+            "koolo_gemini_mcp_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let config_dir = dir.join("config");
+        fs::create_dir_all(&config_dir).unwrap();
+        let config_path = config_dir.join("mcp_config.json");
+        fs::write(
+            &config_path,
+            r#"{
+  "mcpServers": {
+    "crew": {
+      "command": "/Applications/Crew Deck.app/Contents/MacOS/mcp_proxy",
+      "env": {
+        "CREW_DECK_SESSION_ID": "stale-dead-id",
+        "CREW_DECK_WS_URL": "ws://127.0.0.1:9999",
+        "CUSTOM_FLAG": "1"
+      }
+    },
+    "other": {
+      "command": "/usr/local/bin/other"
+    }
+  }
+}"#,
+        )
+        .unwrap();
+
+        let bridge = Path::new("/Applications/Koolo Deck.app/Contents/MacOS/mcp_proxy");
+        register_gemini_mcp_at(&dir, bridge).unwrap();
+
+        let written: Value = serde_json::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+        let crew = &written["mcpServers"]["crew"];
+        assert_eq!(crew["command"], bridge.to_string_lossy().as_ref());
+        assert!(crew["env"].get("CREW_DECK_SESSION_ID").is_none());
+        assert_eq!(crew["env"]["CREW_DECK_WS_URL"], "ws://127.0.0.1:18316");
+        assert_eq!(crew["env"]["CUSTOM_FLAG"], "1");
+        assert_eq!(written["mcpServers"]["other"]["command"], "/usr/local/bin/other");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
