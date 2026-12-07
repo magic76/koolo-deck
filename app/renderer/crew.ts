@@ -5,6 +5,8 @@
 // feature module (plans.ts / tasks.ts / msglog.ts) into a fixed pane id
 // under #crew-content.
 
+import { markWorkbenchMessagesRead } from './terminal-badges';
+
 export type CrewTab = 'plans' | 'consensus' | 'tasks' | 'convos' | 'live';
 
 const STATE_KEY = 'crewPanelState';
@@ -23,8 +25,8 @@ interface CrewState {
 
 let state: CrewState = {
   width: DEFAULT_WIDTH,
-  collapsed: false,
-  activeTab: 'plans',
+  collapsed: true,
+  activeTab: 'convos',
   layout: 'horizontal',
 };
 
@@ -37,8 +39,8 @@ function loadState(): CrewState {
     const parsed = JSON.parse(raw) as Partial<CrewState>;
     return {
       width: clampWidth(parsed.width ?? DEFAULT_WIDTH),
-      collapsed: Boolean(parsed.collapsed),
-      activeTab: (parsed.activeTab as CrewTab) || 'plans',
+      collapsed: true,
+      activeTab: 'convos',
       layout: (parsed.layout as CrewLayout) || 'horizontal',
     };
   } catch {
@@ -63,7 +65,9 @@ function applyCollapsed(): void {
   document.body.classList.toggle('crew-collapsed', state.collapsed);
   document.body.classList.toggle('crew-forced-open', !state.collapsed);
   const btn = document.getElementById('btn-crew-collapse');
-  if (btn) btn.innerHTML = state.collapsed ? '&lsaquo;&lsaquo;' : '&rsaquo;&rsaquo;';
+  if (btn) btn.textContent = '×';
+  document.getElementById('btn-crew-restore')?.setAttribute('aria-expanded', String(!state.collapsed));
+  if (!state.collapsed && state.activeTab === 'convos') markWorkbenchMessagesRead();
 }
 
 function applyLayout(): void {
@@ -87,6 +91,7 @@ function applyActiveTab(): void {
     const pane = document.getElementById(`crew-${tab}-pane`);
     if (pane) pane.classList.toggle('hidden', tab !== state.activeTab);
   }
+  if (!state.collapsed && state.activeTab === 'convos') markWorkbenchMessagesRead();
   // Broadcast so feature modules can lazy-load or refresh on activation.
   window.dispatchEvent(new CustomEvent('crew-tab-change', { detail: { tab: state.activeTab } }));
 }
@@ -143,25 +148,7 @@ export function initCrewPanel(): void {
   applyWidth();
   applyCollapsed();
 
-  window.addEventListener('topic-board-update', () => {
-    state.collapsed = false;
-    state.activeTab = 'consensus';
-    applyCollapsed();
-    applyActiveTab();
-    saveState();
-  });
-
-  // Boot-time tab fallback: if saved activeTab is Plans but there are
-  // no plans yet (fresh install / cleared), open Activity instead so
-  // the first-time experience isn't an empty 🎯 panel.
-  if (state.activeTab === 'plans') {
-    import('./plans.js').then((mod) => {
-      if (typeof mod.getVisiblePlanCount === 'function' && mod.getVisiblePlanCount() === 0) {
-        state.activeTab = 'tasks';
-        applyActiveTab();
-      }
-    }).catch(() => { /* ignore — keep plans default */ });
-  }
+  // Incoming topics update their badge without opening the drawer over the terminal.
 
   applyActiveTab();
 
@@ -199,7 +186,26 @@ export function initCrewPanel(): void {
 
   // Restore button lives in the top bar; only visible while collapsed.
   const restoreBtn = document.getElementById('btn-crew-restore');
-  restoreBtn?.addEventListener('click', toggleCrewCollapsed);
+  restoreBtn?.addEventListener('click', () => {
+    if (!state.collapsed) { toggleCrewCollapsed(); return; }
+    state.activeTab = 'convos';
+    toggleCrewCollapsed();
+    applyActiveTab();
+  });
+  const closeOnMobile = () => {
+    if (window.matchMedia('(max-width: 700px)').matches && !state.collapsed) {
+      state.collapsed = true;
+      applyCollapsed();
+      saveState();
+    }
+  };
+  window.addEventListener('workbench-terminal-selected', closeOnMobile);
+  window.addEventListener('workbench-grid-selected', closeOnMobile);
+  document.getElementById('btn-workbench-overview')?.addEventListener('click', closeOnMobile);
+  const terminalView = document.getElementById('terminal-view');
+  if (terminalView) new MutationObserver(() => {
+    if (terminalView.classList.contains('hidden')) closeOnMobile();
+  }).observe(terminalView, { attributes: true, attributeFilter: ['class'] });
 
   const layoutBtn = document.getElementById('btn-crew-layout');
   layoutBtn?.addEventListener('click', toggleCrewLayout);
