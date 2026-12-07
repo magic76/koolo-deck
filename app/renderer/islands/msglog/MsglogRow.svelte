@@ -94,7 +94,7 @@
       <span class="msg-from">{message.from}</span>
       <span class="msg-arrow">→</span>
       <span class="msg-to">{toLabel(message.to)}</span>
-      <span class="msg-type-tag tag-{msgType}">{typeLabel}</span>
+      {#if msgType !== 'reply' || isReply}<span class="msg-type-tag tag-{msgType}">{typeLabel}</span>{/if}
       <span class="msg-time" title={new Date(message.timestamp).toLocaleString()}>
         {fmtRelative(message.timestamp)}
       </span>
