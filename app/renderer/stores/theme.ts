@@ -14,7 +14,7 @@ import { persisted } from './persisted';
 
 export type Theme = 'dark' | 'light';
 
-export const theme: Writable<Theme> = persisted<Theme>('crewDeck.theme', 'dark');
+export const theme: Writable<Theme> = persisted<Theme>('crewDeck.theme', 'light');
 
 export function setTheme(t: Theme): void {
   theme.set(t);
