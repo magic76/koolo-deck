@@ -232,7 +232,7 @@ chrome.storage.local.get("terminalOpacity", (r) => {
  * more opaque than the slider said, and the strip of container below the last
  * full row read as a different shade again. One layer, one alpha. */
 function terminalBackground(): string {
-  return terminalOpacity >= 1 ? '#1e1e1e' : 'rgba(0, 0, 0, 0)';
+  return terminalOpacity >= 1 ? '#1d2b27' : 'rgba(0, 0, 0, 0)';
 }
 
 function applyTerminalOpacity() {
@@ -823,6 +823,7 @@ export function setActiveTermId(id: number) {
   const prev = activeTermId;
   activeTermId = id;
   _paintActivePane(prev, id);
+  bumpTerminals();
 }
 export function fireConnectionChange() {
   _onConnectionChange?.();
@@ -2353,6 +2354,7 @@ export function focusRoleTerminal(role: string, message?: string): boolean {
 }
 
 export function switchTerminal(id: number) {
+  window.dispatchEvent(new Event('workbench-terminal-selected'));
   // Captured before retargeting: in grid mode this is the slot the user was
   // looking at, and it is the one a non-tiled role takes over below.
   const prevActiveId = activeTermId;
