@@ -182,6 +182,44 @@ export const terminals = new Map<number, TerminalInstance>();
 export let activeTermId = 0;
 let termCounter = 0;
 
+/** What was last pushed to a pane's view, so the poll only sends differences. */
+interface NativePane {
+  sessionId: string;
+  /** Taken out to a window of its own: the renderer keeps deciding which pane
+   *  is active (focus is shared) but must stop placing this pane's view, and
+   *  must not sweep it away with `native_term_hide` either. */
+  detached?: boolean;
+  rect: string;
+  hud: string;
+  fontSize: number;
+  opacity: number;
+  onScreen: boolean;
+  /** A show is in flight. The sync runs on every layout mutation, so without
+   *  this a pane that takes a moment to come up gets a second `native_term_show`
+   *  queued behind the first — harmless on the Rust side, which finds the view
+   *  the first call registered, but it re-sends the frame and the focus for
+   *  nothing. */
+  showing: boolean;
+}
+
+// Declared before module-init storage callbacks (e.g. sidebarHidden) that can
+// synchronously invoke refreshWorkbenchGeometry() -> syncNativeTerms().
+const nativePanes = new Map<number, NativePane>();
+
+/** Every view is off screen: a modal/panel needs the pixels, or the user asked.
+ *  The views stay alive and keep parsing, so unparking is a frame change. */
+let _nativeParked = false;
+
+// Coalesced re-sync. Layout changes arrive as bursts of attribute mutations
+// (a divider drag is one per frame), so collapse a burst into a single pass on
+// the next frame rather than one IPC round per mutation.
+let _nativeSyncQueued = false;
+
+// Same stack the webview uses (minus the generic `monospace` fallback, which
+// NSFont can't resolve) so Nerd Font powerline glyphs render in the native view.
+const NATIVE_FONT_FAMILIES =
+  "MesloLGS NF,Hack Nerd Font,FiraCode Nerd Font,SF Mono,Menlo,Monaco";
+
 // ── Terminal font zoom (Cmd +/-/0) ─────────────────────────────────
 // One font size shared by every pane. New terminals pick it up at
 // creation; existing ones are re-fit when it changes. Persisted so the
@@ -2569,36 +2607,9 @@ export function showTerminal() {
 // keyboard. Parking lifts the views out of the way while such a surface is up.
 // ---------------------------------------------------------------------------
 
-/** What was last pushed to a pane's view, so the poll only sends differences. */
-interface NativePane {
-  sessionId: string;
-  /** Taken out to a window of its own: the renderer keeps deciding which pane
-   *  is active (focus is shared) but must stop placing this pane's view, and
-   *  must not sweep it away with `native_term_hide` either. */
-  detached?: boolean;
-  rect: string;
-  hud: string;
-  fontSize: number;
-  opacity: number;
-  onScreen: boolean;
-  /** A show is in flight. The sync runs on every layout mutation, so without
-   *  this a pane that takes a moment to come up gets a second `native_term_show`
-   *  queued behind the first — harmless on the Rust side, which finds the view
-   *  the first call registered, but it re-sends the frame and the focus for
-   *  nothing. */
-  showing: boolean;
-}
-
-const nativePanes = new Map<number, NativePane>();
-
-/** Every view is off screen: a modal/panel needs the pixels, or the user asked.
- *  The views stay alive and keep parsing, so unparking is a frame change. */
-let _nativeParked = false;
-
-// Same stack the webview uses (minus the generic `monospace` fallback, which
-// NSFont can't resolve) so Nerd Font powerline glyphs render in the native view.
-const NATIVE_FONT_FAMILIES =
-  "MesloLGS NF,Hack Nerd Font,FiraCode Nerd Font,SF Mono,Menlo,Monaco";
+// Native pane state (`NativePane`, `nativePanes`, `_nativeParked`,
+// `_nativeSyncQueued`, `NATIVE_FONT_FAMILIES`) is declared near the top of the
+// module so early layout init cannot hit TDZ.
 
 /** Returns whether the call actually went through.
  *
@@ -3189,10 +3200,6 @@ export function unparkNativeTerms(): void {
   if (st) void _nativeInvoke("native_term_focus", { session_id: st.sessionId });
 }
 
-// Coalesced re-sync. Layout changes arrive as bursts of attribute mutations
-// (a divider drag is one per frame), so collapse a burst into a single pass on
-// the next frame rather than one IPC round per mutation.
-let _nativeSyncQueued = false;
 export function refreshWorkbenchGeometry(focusActive = false): void {
   // Hide native views immediately on opening, before the next paint.
   syncNativeTerms();
