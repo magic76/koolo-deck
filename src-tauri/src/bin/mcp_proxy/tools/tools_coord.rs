@@ -15,8 +15,6 @@ pub fn tools() -> Vec<ToolDef> {
                     "nextSteps": { "type": "array", "items": { "type": "string" }, "description": "Ordered next steps for the receiver." },
                     "blockers": { "type": "string", "description": "Anything blocking progress." },
                     "context": { "type": "string", "description": "Extra background (file paths, API contracts, decisions)." },
-                    "planId": { "type": "string", "description": "Plan id to link this dispatch to. Pair with stepId. Infra auto-updates step status (pending→dispatched→running→done)." },
-                    "stepId": { "type": "string", "description": "Step id inside the plan." },
                     "meta": {
                         "type": "object",
                         "description": "Structured context so receiver doesn't re-derive from prose.",

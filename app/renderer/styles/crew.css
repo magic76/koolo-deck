@@ -1,5 +1,5 @@
-/* Crew right-side panel — always-on container hosting Plans / Task Timeline /
-   Conversations as tabs. Sits inside #terminal-body between the terminal
+/* Crew right-side panel — always-on container hosting Task Timeline /
+   Conversations / Topic Board as tabs. Sits inside #terminal-body between the terminal
    container and the window edge. Resizable via the ::before drag handle on
    #crew-panel; collapsed to a thin spine via body.crew-collapsed. */
 
@@ -185,22 +185,6 @@ body.crew-collapsed #btn-crew-restore:hover { background: color-mix(in srgb, var
     cursor: pointer;
   }
 }
-
-/* Compact plan card — narrower panel needs collapsed-by-default plan cards.
-   The expanded version is still used when user clicks the chevron. */
-#crew-plans-content .plan-card.crew-collapsed .plan-steps,
-#crew-plans-content .plan-card.crew-collapsed .plan-actions {
-  display: none;
-}
-#crew-plans-content .plan-card .plan-card-toggle {
-  background: transparent;
-  border: none;
-  color: var(--fg-muted);
-  cursor: pointer;
-  font-size: 12px;
-  padding: 0 6px;
-}
-#crew-plans-content .plan-card .plan-card-toggle:hover { color: var(--fg); }
 
 /* Vertical layout: crew panel below terminal, sidebar stays left. */
 body.crew-layout-vertical #terminal-body {

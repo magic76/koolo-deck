@@ -6,14 +6,11 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { registerImageHover } from "./image-hover.js";
 import { sessions, activeTabId, getSession } from "../../shared/state.js";
 import { getProjectRootSetting } from "./project-root.js";
-// agent_message / plan_update / plan_delete now flow
-// through stores/ws.ts — each island's store self-registers a
-// subscriber at module-load, so forwarding the raw payload below is
-// enough. Direct imports of pushMessage / pushPlan / removePlan /
-// isSeenAgentMessage / incrementUnreadBadges are
-// gone from this file.
+// agent_message now flows through stores/ws.ts — each island's store
+// self-registers a subscriber at module-load, so forwarding the raw
+// payload below is enough. Direct imports of pushMessage /
+// isSeenAgentMessage / incrementUnreadBadges are gone from this file.
 import { dispatchWsInbound } from "./stores/ws.js";
-import { deliverPlanFromUserResult } from "./new-plan.js";
 import { BUSY_TIMEOUT_MS, computeAgentState } from "./terminal-agent-state.js";
 import { bumpTerminals } from "./stores/terminals.js";
 import {
@@ -182,6 +179,81 @@ export const terminals = new Map<number, TerminalInstance>();
 export let activeTermId = 0;
 let termCounter = 0;
 
+/** What was last pushed to a pane's view, so the poll only sends differences. */
+interface NativePane {
+  sessionId: string;
+  /** Taken out to a window of its own: the renderer keeps deciding which pane
+   *  is active (focus is shared) but must stop placing this pane's view, and
+   *  must not sweep it away with `native_term_hide` either. */
+  detached?: boolean;
+  rect: string;
+  hud: string;
+  fontSize: number;
+  opacity: number;
+  onScreen: boolean;
+  /** A show is in flight. The sync runs on every layout mutation, so without
+   *  this a pane that takes a moment to come up gets a second `native_term_show`
+   *  queued behind the first — harmless on the Rust side, which finds the view
+   *  the first call registered, but it re-sends the frame and the focus for
+   *  nothing. */
+  showing: boolean;
+}
+
+// Declared before module-init storage callbacks (e.g. sidebarHidden) that can
+// synchronously invoke refreshWorkbenchGeometry() -> syncNativeTerms().
+const nativePanes = new Map<number, NativePane>();
+
+/** Every view is off screen: a modal/panel needs the pixels, or the user asked.
+ *  The views stay alive and keep parsing, so unparking is a frame change. */
+let _nativeParked = false;
+
+// Coalesced re-sync. Layout changes arrive as bursts of attribute mutations
+// (a divider drag is one per frame), so collapse a burst into a single pass on
+// the next frame rather than one IPC round per mutation.
+let _nativeSyncQueued = false;
+
+// Same stack the webview uses (minus the generic `monospace` fallback, which
+// NSFont can't resolve) so Nerd Font powerline glyphs render in the native view.
+const NATIVE_FONT_FAMILIES =
+  "MesloLGS NF,Hack Nerd Font,FiraCode Nerd Font,SF Mono,Menlo,Monaco";
+
+const _cardModalMount = document.getElementById("card-modal-mount");
+
+const BLOCKING_OVERLAY_SELECTOR = [
+  ".modal-root",
+  "#spawn-picker-modal:not(.hidden)",
+  "#shortcuts-modal:not(.hidden)",
+  "#welcome-modal:not(.hidden)",
+  "#mem-modal:not(.hidden)",
+  "#sysctx-editor-modal:not(.hidden)",
+  "#grid-config-panel:not(.hidden)",
+  "#more-menu:not(.hidden)",
+  ".find-bar",
+  ".propose-bar",
+  ".preset-menu",
+  ".popover",
+  ".context-menu",
+].join(", ");
+
+const PERSISTENT_MODAL_SELECTOR = [
+  ".modal-root",
+  "#spawn-picker-modal:not(.hidden)",
+  "#shortcuts-modal:not(.hidden)",
+  "#welcome-modal:not(.hidden)",
+  "#mem-modal:not(.hidden)",
+  "#sysctx-editor-modal:not(.hidden)",
+].join(", ");
+
+function hasBlockingOverlay(): boolean {
+  if (_cardModalMount && _cardModalMount.childElementCount > 0) return true;
+  return Boolean(document.querySelector(BLOCKING_OVERLAY_SELECTOR));
+}
+
+function hasPersistentModal(): boolean {
+  if (_cardModalMount && _cardModalMount.childElementCount > 0) return true;
+  return Boolean(document.querySelector(PERSISTENT_MODAL_SELECTOR));
+}
+
 // ── Terminal font zoom (Cmd +/-/0) ─────────────────────────────────
 // One font size shared by every pane. New terminals pick it up at
 // creation; existing ones are re-fit when it changes. Persisted so the
@@ -232,7 +304,7 @@ chrome.storage.local.get("terminalOpacity", (r) => {
  * more opaque than the slider said, and the strip of container below the last
  * full row read as a different shade again. One layer, one alpha. */
 function terminalBackground(): string {
-  return terminalOpacity >= 1 ? '#1e1e1e' : 'rgba(0, 0, 0, 0)';
+  return terminalOpacity >= 1 ? '#1d2b27' : 'rgba(0, 0, 0, 0)';
 }
 
 function applyTerminalOpacity() {
@@ -823,6 +895,7 @@ export function setActiveTermId(id: number) {
   const prev = activeTermId;
   activeTermId = id;
   _paintActivePane(prev, id);
+  bumpTerminals();
 }
 export function fireConnectionChange() {
   _onConnectionChange?.();
@@ -864,53 +937,9 @@ setInterval(() => {
   if (dirty) bumpTerminals();
 }, 2000);
 
-// Sidebar width cycle: narrow (avatar-only) → standard → wide (2-col grid).
-// Mode stored in chrome.storage; old sidebarCollapsed=true maps to 'narrow'
-// for backward compat. Button label reflects the current mode.
-type SidebarMode = "standard" | "row" | "wide";
-const btnSidebarCollapse = document.getElementById("btn-sidebar-collapse");
+// A v2 has one sidebar presentation; old sidebarMode values are ignored.
 const btnSidebarShow = document.getElementById("btn-sidebar-show");
 const agentSidebarEl = document.getElementById("agent-sidebar");
-const SIDEBAR_MODES: SidebarMode[] = ["standard", "row", "wide"];
-const SIDEBAR_LABELS: Record<SidebarMode, string> = {
-  standard: "▦",
-  row: "☰",
-  wide: "‹",
-};
-function applySidebarMode(mode: SidebarMode) {
-  if (!agentSidebarEl) return;
-  // Not `sidebar-hidden`: that is a separate switch (the top-bar button), and
-  // clearing it here would make choosing a layout undo the hiding.
-  agentSidebarEl.classList.remove("collapsed", "sidebar-wide", "sidebar-row");
-  agentSidebarEl.style.width = "";
-  agentSidebarEl.style.minWidth = "";
-  if (mode === "wide") agentSidebarEl.classList.add("sidebar-wide");
-  else if (mode === "row") agentSidebarEl.classList.add("sidebar-row");
-  agentSidebarEl.dataset.mode = mode;
-  if (btnSidebarCollapse) {
-    const svg = mode === "row"
-      ? '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="2" y="3" width="12" height="2" rx="1" fill="currentColor"/><rect x="2" y="7" width="8" height="2" rx="1" fill="currentColor"/><rect x="2" y="11" width="5" height="2" rx="1" fill="currentColor"/></svg>'
-      : '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="3" y="8" width="3" height="6" rx="1" fill="currentColor"/><rect x="7" y="5" width="3" height="9" rx="1" fill="currentColor"/><rect x="11" y="2" width="3" height="12" rx="1" fill="currentColor"/></svg>';
-    btnSidebarCollapse.innerHTML = svg;
-  }
-  setTimeout(() => getActiveTerminal()?.fitAddon?.fit(), 100);
-}
-chrome.storage.local.get(["sidebarMode"], (r) => {
-  const stored = (r.sidebarMode as SidebarMode) || "standard";
-  applySidebarMode(SIDEBAR_MODES.includes(stored) ? stored : "standard");
-});
-btnSidebarCollapse?.addEventListener("click", () => {
-  const current = (agentSidebarEl?.dataset.mode as SidebarMode) || "standard";
-  const next =
-    SIDEBAR_MODES[(SIDEBAR_MODES.indexOf(current) + 1) % SIDEBAR_MODES.length];
-  applySidebarMode(next);
-  chrome.storage.local.set({ sidebarMode: next });
-});
-// Hiding the sidebar is its own switch, not a fourth layout. It has to be a
-// separate control anyway: the collapse button lives *in* the sidebar, so a
-// "hidden" mode would take away the only way back. This one is in the top bar
-// and toggles, which keeps the layout cycle meaning one thing (how the cards
-// are laid out) and the button meaning another (whether the column is there).
 let sidebarHidden = false;
 function applySidebarHidden(on: boolean) {
   sidebarHidden = on;
@@ -918,7 +947,7 @@ function applySidebarHidden(on: boolean) {
   document.body.classList.toggle("sidebar-hidden", on);
   btnSidebarShow?.classList.toggle("is-on", on);
   btnSidebarShow?.setAttribute("aria-pressed", on ? "true" : "false");
-  setTimeout(() => getActiveTerminal()?.fitAddon?.fit(), 100);
+  refreshWorkbenchGeometry();
 }
 chrome.storage.local.get(["sidebarHidden"], (r) => {
   applySidebarHidden(!!r.sidebarHidden);
@@ -1266,7 +1295,6 @@ function connectTerminalWs(inst: TerminalInstance) {
     }
     // Broadcast fan-out via stores/ws.ts. Each listed type has a
     // subscriber in an island store that owns the handling end-to-end:
-    //   * plan_update / plan_delete    → islands/plans/store.ts
     //   * agent_message                → islands/msglog/store.ts (dedup
     //                                    by id, push, badge increment)
     //   * agent_update                 → islands/terminal/store.ts
@@ -1274,7 +1302,7 @@ function connectTerminalWs(inst: TerminalInstance) {
     //                                    dispatch / completion animations)
     // Dispatcher is a no-op for types nobody subscribed to, so the
     // per-terminal branches below still catch search_files_result /
-    // shell_* / role_conflict / plan_from_user_result.
+    // shell_* / role_conflict.
     // Any JSON with a "type" field is a system event → dispatch to WS
     // inbound handler, never print to terminal. Blacklist approach:
     // new broadcast types are filtered automatically. Types below have
@@ -1284,7 +1312,6 @@ function connectTerminalWs(inst: TerminalInstance) {
       data.startsWith('{"type":"') &&
       !data.startsWith('{"type":"switch_model_result"') &&
       !data.startsWith('{"type":"capture_terminal"') &&
-      !data.startsWith('{"type":"plan_from_user_result"') &&
       !data.startsWith('{"type":"role_conflict"') &&
       !data.startsWith('{"type":"search_files_result"') &&
       !data.startsWith('{"type":"shell_adopted"') &&
@@ -1490,20 +1517,6 @@ function connectTerminalWs(inst: TerminalInstance) {
       } catch (e: any) {
         finishCapture({ error: e?.message || 'capture failed' });
       }
-      return;
-    }
-    // Response to a user-initiated + New Plan form submission. Routed
-    // by requestId to the waiting promise inside new-plan.ts. Stays on
-    // the legacy path because it's a per-request correlation, not a
-    // broadcast — turning it into a subscriber would just add a layer.
-    if (
-      typeof data === "string" &&
-      data.startsWith('{"type":"plan_from_user_result"')
-    ) {
-      try {
-        const msg = JSON.parse(data);
-        deliverPlanFromUserResult(msg);
-      } catch {}
       return;
     }
     // Role conflict warning from pty-server (two terminals claimed the same role).
@@ -2353,6 +2366,7 @@ export function focusRoleTerminal(role: string, message?: string): boolean {
 }
 
 export function switchTerminal(id: number) {
+  window.dispatchEvent(new Event('workbench-terminal-selected'));
   // Captured before retargeting: in grid mode this is the slot the user was
   // looking at, and it is the one a non-tiled role takes over below.
   const prevActiveId = activeTermId;
@@ -2611,36 +2625,9 @@ export function showTerminal() {
 // keyboard. Parking lifts the views out of the way while such a surface is up.
 // ---------------------------------------------------------------------------
 
-/** What was last pushed to a pane's view, so the poll only sends differences. */
-interface NativePane {
-  sessionId: string;
-  /** Taken out to a window of its own: the renderer keeps deciding which pane
-   *  is active (focus is shared) but must stop placing this pane's view, and
-   *  must not sweep it away with `native_term_hide` either. */
-  detached?: boolean;
-  rect: string;
-  hud: string;
-  fontSize: number;
-  opacity: number;
-  onScreen: boolean;
-  /** A show is in flight. The sync runs on every layout mutation, so without
-   *  this a pane that takes a moment to come up gets a second `native_term_show`
-   *  queued behind the first — harmless on the Rust side, which finds the view
-   *  the first call registered, but it re-sends the frame and the focus for
-   *  nothing. */
-  showing: boolean;
-}
-
-const nativePanes = new Map<number, NativePane>();
-
-/** Every view is off screen: a modal/panel needs the pixels, or the user asked.
- *  The views stay alive and keep parsing, so unparking is a frame change. */
-let _nativeParked = false;
-
-// Same stack the webview uses (minus the generic `monospace` fallback, which
-// NSFont can't resolve) so Nerd Font powerline glyphs render in the native view.
-const NATIVE_FONT_FAMILIES =
-  "MesloLGS NF,Hack Nerd Font,FiraCode Nerd Font,SF Mono,Menlo,Monaco";
+// Native pane state (`NativePane`, `nativePanes`, `_nativeParked`,
+// `_nativeSyncQueued`, `NATIVE_FONT_FAMILIES`) is declared near the top of the
+// module so early layout init cannot hit TDZ.
 
 /** Returns whether the call actually went through.
  *
@@ -2838,28 +2825,6 @@ function _nativeApplyDetached(inst: TerminalInstance, on: boolean): void {
   }
 }
 
-/** Pop the active pane into a window of its own, or put it back. */
-function togglePaneDetach(): void {
-  const inst = getActiveTerminal();
-  const st = inst ? nativePanes.get(inst.id) : undefined;
-  if (!inst || !st) return;
-  void (async () => {
-    if (!st.onScreen) {
-      // Parked (a panel was open) or not up yet. A hidden view moved into a new
-      // window would come up blank, so bring it on screen first.
-      unparkNativeTerms();
-      await _nativeShow(inst, st);
-      if (!st.onScreen) return;
-    }
-    _nativeApplyDetached(inst, !st.detached);
-    await _nativeInvoke("native_term_detach", { session_id: st.sessionId });
-  })();
-}
-
-document.getElementById("btn-detach-pane")?.addEventListener("click", () => {
-  togglePaneDetach();
-});
-
 /// Native views own the panes: hide the webview terminals (their canvases would
 /// bleed through a translucent native background) and drop the container veil so
 /// opacity isn't applied twice.
@@ -2993,7 +2958,11 @@ function _setNativeOwnsPane(on: boolean) {
  *  cannot disagree with what the user sees. */
 function _nativeVisiblePanes(): TerminalInstance[] {
   if (_nativeParked) return [];
+  if (hasBlockingOverlay()) return [];
   if (document.body.classList.contains("chat-mode")) return [];
+  // NSViews sit above the entire webview. Keep them offscreen while
+  // collaboration is open, including desktop widths.
+  if (document.body.classList.contains("crew-forced-open")) return [];
   const out: TerminalInstance[] = [];
   for (const inst of terminals.values()) {
     if (!inst.sessionId || !inst.termEl) continue;
@@ -3038,6 +3007,12 @@ async function _nativeShow(inst: TerminalInstance, st: NativePane): Promise<void
   // create is retried by the next sync — and, until one succeeds, no pane
   // claims to be drawn, which is what keeps the web terminals visible.
   if (!ok) return;
+  // An in-flight native show may finish after the drawer opened.
+  if (document.body.classList.contains("crew-forced-open")) {
+    st.onScreen = false;
+    void _nativeInvoke("native_term_hide", { session_id: st.sessionId });
+    return;
+  }
   // The native view is now the thing on screen for this pane, so the webview
   // terminal underneath will never be painted again — give its WebGL context
   // back. Chromium allows ~16 per page and a full grid was spending one per
@@ -3162,7 +3137,7 @@ function syncNativeTerms(): void {
   // frame or two before anything native is drawn — and the container is
   // transparent under this class, so that gap shows the desktop.
   const anyDrawn = Array.from(nativePanes.values()).some((s) => s.onScreen && s.rect !== "");
-  _setNativeOwnsPane(!_nativeParked && anyDrawn);
+  _setNativeOwnsPane(!_nativeParked && !hasBlockingOverlay() && anyDrawn);
 }
 
 /** Take every native view off screen so the webview can draw over the pane.
@@ -3214,6 +3189,7 @@ export function parkNativeTerms(): void {
 }
 
 export function unparkNativeTerms(): void {
+  if (hasBlockingOverlay()) return;
   if (!_nativeParked) return;
   _nativeParked = false;
   syncNativeTerms();
@@ -3222,10 +3198,27 @@ export function unparkNativeTerms(): void {
   if (st) void _nativeInvoke("native_term_focus", { session_id: st.sessionId });
 }
 
-// Coalesced re-sync. Layout changes arrive as bursts of attribute mutations
-// (a divider drag is one per frame), so collapse a burst into a single pass on
-// the next frame rather than one IPC round per mutation.
-let _nativeSyncQueued = false;
+export function refreshWorkbenchGeometry(focusActive = false): void {
+  // Hide native views immediately on opening, before the next paint.
+  syncNativeTerms();
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    for (const inst of terminals.values()) {
+      if (inst.termEl?.offsetWidth && inst.termEl.offsetHeight) {
+        try { inst.fitAddon?.fit(); } catch (error) { console.warn("[workbench] fit failed", error); }
+      }
+    }
+    syncNativeTerms();
+    if (focusActive && !document.body.classList.contains('crew-forced-open') && !document.body.classList.contains('workbench-overview')) {
+      const active = getActiveTerminal();
+      if (active?.termEl?.offsetWidth && active.termEl.offsetHeight) {
+        const native = nativePanes.get(active.id);
+        if (native) void _nativeInvoke('native_term_focus', { session_id: native.sessionId });
+        else active.term?.focus();
+      }
+    }
+  }));
+}
+
 function queueNativeSync(): void {
   if (_nativeSyncQueued) return;
   _nativeSyncQueued = true;
@@ -3259,8 +3252,6 @@ window.addEventListener("resize", queueNativeSync);
 // a font-size or opacity change, a window moved between displays.
 setInterval(syncNativeTerms, 400);
 
-const _cardModalMount = document.getElementById("card-modal-mount");
-
 // An NSView sits above the whole webview and holds first responder, so anything
 // the app draws in HTML — settings, the role manager, a modal — is both covered
 // and unable to take the keyboard. Park on the way in, unpark on the way back.
@@ -3276,11 +3267,14 @@ window.addEventListener(
     // The top bar is a strip above the panes that no native view ever covers,
     // so a click there is not a request to hide the terminals — parking on it
     // stranded the views every time someone reached for one of its buttons.
-    if (el?.closest("#terminal-top-bar")) return;
+    if (el?.closest("#terminal-top-bar, .workbench-active-head")) return;
+    // Closing the drawer restores native geometry via the body class observer;
+    // do not strand its views parked because the close button was clicked.
+    if (el?.closest("#crew-panel")) return;
     // An agent's card popup has no backdrop, so the clicks below land beside
     // it — and unparking there brought the panes back over the popup, out of
     // sight and out of reach. It holds the panes away until it is closed.
-    if (_cardModalMount && _cardModalMount.childElementCount > 0) {
+    if (hasPersistentModal()) {
       parkNativeTerms();
       return;
     }
@@ -3288,7 +3282,7 @@ window.addEventListener(
       unparkNativeTerms();
       return;
     }
-    if (el?.closest("#terminal-container")) {
+    if (el?.closest("#terminal-container, .workbench-preview")) {
       unparkNativeTerms();
       return;
     }
@@ -3307,7 +3301,7 @@ if (_cardModalMount) {
 
 // Every shared <Modal> teleports its root into <body> (components/Modal.svelte
 // `portal`), so watching for one there covers all of them at once — the model
-// picker on a role card, memory preview, new-plan — instead of each opener
+// picker on a role card, memory preview — instead of each opener
 // having to know the native views exist and park them itself.
 //
 // A modal opened from a role card is the case that needs this. The mousedown
@@ -3315,19 +3309,37 @@ if (_cardModalMount) {
 // unparks, so the modal that click goes on to open renders underneath the pane
 // the same click just brought back.
 new MutationObserver((muts) => {
-  if (document.querySelector(".modal-root")) {
+  if (hasBlockingOverlay()) {
     parkNativeTerms();
     return;
   }
-  // Only the removal of a modal earns an unpark — a body mutation on its own
+  // Only the removal of a modal/popover earns an unpark — a body mutation on its own
   // says nothing about whether some *other* overlay (the settings panel, a
   // context menu) is the reason the views are parked.
   for (const m of muts) {
     for (const n of Array.from(m.removedNodes)) {
-      if (n instanceof Element && (n.matches(".modal-root") || n.querySelector(".modal-root"))) {
+      if (n instanceof Element && (n.matches(".modal-root, .popover, .context-menu") || n.querySelector(".modal-root, .popover, .context-menu"))) {
         unparkNativeTerms();
         return;
       }
     }
   }
 }).observe(document.body, { childList: true });
+
+// Watch static HTML modals and dropdown panels whose visibility is toggled via `.hidden`.
+for (const id of [
+  "spawn-picker-modal",
+  "shortcuts-modal",
+  "welcome-modal",
+  "mem-modal",
+  "sysctx-editor-modal",
+  "grid-config-panel",
+  "more-menu",
+]) {
+  const modalEl = document.getElementById(id);
+  if (!modalEl) continue;
+  new MutationObserver(() => {
+    if (!modalEl.classList.contains("hidden")) parkNativeTerms();
+    else if (!hasBlockingOverlay()) unparkNativeTerms();
+  }).observe(modalEl, { attributes: true, attributeFilter: ["class"] });
+}

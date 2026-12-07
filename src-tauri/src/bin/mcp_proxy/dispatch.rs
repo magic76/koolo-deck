@@ -1,4 +1,4 @@
-// tools/call dispatch — 47 arms, mirroring the TS bridge handlers.
+// tools/call dispatch — mirroring the TS bridge handlers.
 
 use serde_json::{json, Value};
 
@@ -137,28 +137,6 @@ pub async fn dispatch_tool(name: &str, args: Value, ws: &WsClient) -> ToolOutput
             Ok(d) => text_out(d),
             Err(e) => error_out(e),
         },
-
-        "plan" => {
-            let p = json!({ "goal": args.get("goal").cloned().unwrap_or(Value::Null), "steps": args.get("steps").cloned().unwrap_or(Value::Null) });
-            match ws.request("plan", p).await {
-                Ok(d) => text_out(d),
-                Err(e) => error_out(e),
-            }
-        }
-        "append_plan_step" => {
-            let p = crate::tools::tools_plans::append_plan_step_payload(&args);
-            match ws.request("append_plan_step", p).await {
-                Ok(d) => text_out(d),
-                Err(e) => error_out(e),
-            }
-        }
-        "abort_plan" => {
-            let p = json!({ "planId": args.get("planId").cloned().unwrap_or(Value::Null), "reason": args.get("reason").cloned().unwrap_or(Value::Null) });
-            match ws.request("abort_plan", p).await {
-                Ok(d) => text_out(d),
-                Err(e) => error_out(e),
-            }
-        }
 
         "highlight_component" => {
             let p = crate::tools::tools_browser::highlight_payload(&args);
@@ -498,46 +476,6 @@ pub async fn dispatch_tool(name: &str, args: Value, ws: &WsClient) -> ToolOutput
             Err(e) => error_out(e),
         },
         "write_to_terminal" => match ws.request("write_to_terminal", args).await {
-            Ok(d) => text_out(d),
-            Err(e) => error_out(e),
-        },
-        "list_plans" => match ws.request("list_plans", json!({})).await {
-            Ok(d) => text_out(d),
-            Err(e) => error_out(e),
-        },
-        "get_plan" => match ws.request("get_plan", args).await {
-            Ok(d) => text_out(d),
-            Err(e) => error_out(e),
-        },
-        "approve_plan" => match ws.request("approve_plan", args).await {
-            Ok(d) => text_out(d),
-            Err(e) => error_out(e),
-        },
-        "delete_plan" => match ws.request("delete_plan", args).await {
-            Ok(d) => text_out(d),
-            Err(e) => error_out(e),
-        },
-        "undelete_plan" => match ws.request("undelete_plan", args).await {
-            Ok(d) => text_out(d),
-            Err(e) => error_out(e),
-        },
-        "purge_deleted_plan" => match ws.request("purge_deleted_plan", args).await {
-            Ok(d) => text_out(d),
-            Err(e) => error_out(e),
-        },
-        "mark_step_done" => match ws.request("mark_step_done", args).await {
-            Ok(d) => text_out(d),
-            Err(e) => error_out(e),
-        },
-        "clear_finished_plans" => match ws.request("clear_finished_plans", json!({})).await {
-            Ok(d) => text_out(d),
-            Err(e) => error_out(e),
-        },
-        "edit_plan_draft" => match ws.request("edit_plan_draft", args).await {
-            Ok(d) => text_out(d),
-            Err(e) => error_out(e),
-        },
-        "plan_from_user" => match ws.request("plan_from_user", args).await {
             Ok(d) => text_out(d),
             Err(e) => error_out(e),
         },

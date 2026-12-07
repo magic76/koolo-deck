@@ -36,7 +36,7 @@ function applyMode(mode: AppMode): void {
   }
   if (enabled) {
     // Auto-select the Messages tab so the user lands on chat, not a
-    // stale Plans tab. Other tabs stay reachable; we don't hide them.
+    // stale tab. Other tabs stay reachable; we don't hide them.
     const convosTab = document.querySelector<HTMLButtonElement>('.crew-tab[data-tab="convos"]');
     convosTab?.click();
     document.body.classList.remove('crew-panel-collapsed');

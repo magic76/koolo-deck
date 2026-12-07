@@ -15,9 +15,6 @@ function copyStaticAssets() {
           filter: (src: string) => !/[\\/]renderer-assets[\\/]pack([\\/]|$)/.test(src),
         });
       } catch {}
-      try {
-        cpSync(resolve(__dirname, 'annotation-overlay.html'), resolve(dist, 'annotation-overlay.html'));
-      } catch {}
     },
   };
 }

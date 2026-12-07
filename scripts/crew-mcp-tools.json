@@ -1,19 +1,7 @@
 {
-  "generated_at": "2026-09-10",
+  "generated_at": "2026-12-07",
   "note": "crew-deck MCP tool registry. Source-of-truth list. Regenerate via: python3 scripts/crew-dead-features.py --regenerate-registry",
   "tools": [
-    {
-      "name": "abort_plan",
-      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_plans.rs"
-    },
-    {
-      "name": "append_plan_step",
-      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_plans.rs"
-    },
-    {
-      "name": "approve_plan",
-      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
-    },
     {
       "name": "browser_call",
       "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
@@ -29,10 +17,6 @@
     {
       "name": "check_inbox",
       "source": "src-tauri/src/bin/mcp_proxy/tools/tools_messaging.rs"
-    },
-    {
-      "name": "clear_finished_plans",
-      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
     },
     {
       "name": "click_element",
@@ -69,14 +53,6 @@
     {
       "name": "debug_origin",
       "source": "src-tauri/src/bin/mcp_proxy/tools/tools_core.rs"
-    },
-    {
-      "name": "delete_plan",
-      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
-    },
-    {
-      "name": "edit_plan_draft",
-      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
     },
     {
       "name": "emit_progress",
@@ -123,10 +99,6 @@
       "source": "src-tauri/src/bin/mcp_proxy/tools/tools_coord.rs"
     },
     {
-      "name": "get_plan",
-      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
-    },
-    {
       "name": "get_progress",
       "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
     },
@@ -147,12 +119,12 @@
       "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
-      "name": "kill_worker",
-      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_core.rs"
+      "name": "introspect_deck",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_coord.rs"
     },
     {
-      "name": "list_plans",
-      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+      "name": "kill_worker",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_core.rs"
     },
     {
       "name": "list_terminals",
@@ -161,10 +133,6 @@
     {
       "name": "load_my_persona",
       "source": "src-tauri/src/bin/mcp_proxy/tools/tools_coord.rs"
-    },
-    {
-      "name": "mark_step_done",
-      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
     },
     {
       "name": "memory_audit",
@@ -183,16 +151,8 @@
       "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
-      "name": "plan",
-      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_plans.rs"
-    },
-    {
-      "name": "plan_from_user",
-      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
-    },
-    {
-      "name": "purge_deleted_plan",
-      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
+      "name": "qa_use_headers",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "query_selector",
@@ -291,12 +251,12 @@
       "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
-      "name": "undelete_plan",
-      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_extra.rs"
-    },
-    {
       "name": "update_role_config",
       "source": "src-tauri/src/bin/mcp_proxy/tools/tools_core.rs"
+    },
+    {
+      "name": "use_tab",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
       "name": "wait_for_many_markers",

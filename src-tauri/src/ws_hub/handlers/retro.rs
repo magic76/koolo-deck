@@ -1,9 +1,9 @@
 // retro_generate — replaces pty-server/handlers/retro.ts.
 //
-// Aggregates stats from the local logs (dispatches.jsonl, plans/*.json,
+// Aggregates stats from the local logs (dispatches.jsonl,
 // messages/*.jsonl) for the past N days and renders a markdown report.
 // Pure stats — no LLM call. Condensed from the 1100-line TS version to
-// the core surfaces: headline counts, plan stats, roles table, failed
+// the core surfaces: headline counts, roles table, failed
 // tasks, in-flight dispatches, top message pairs, observations.
 
 use std::collections::HashMap;
@@ -458,30 +458,6 @@ pub async fn handle_retro_generate(params: &Value, store: &SessionStore) -> Resu
         }
     }
 
-    // ---- plans ----
-    let plans_dir = home().join(".koolo-deck/plans");
-    let mut plan_status_counts: HashMap<String, u64> = HashMap::new();
-    let mut total_plans = 0u64;
-    if let Ok(entries) = fs::read_dir(&plans_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                continue;
-            }
-            if let Ok(raw) = fs::read_to_string(&path) {
-                if let Ok(plan) = serde_json::from_str::<Value>(&raw) {
-                    total_plans += 1;
-                    let status = plan
-                        .get("status")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("unknown")
-                        .to_string();
-                    *plan_status_counts.entry(status).or_insert(0) += 1;
-                }
-            }
-        }
-    }
-
     // ---- messages ----
     let msgs_dir = home().join(".koolo-deck/messages");
     let mut total_msgs = 0u64;
@@ -572,15 +548,7 @@ pub async fn handle_retro_generate(params: &Value, store: &SessionStore) -> Resu
     out.push_str(&format!(
         "- **Task handoffs:** {tasks_dispatched}  ·  done {tasks_done}  ·  failed {tasks_failed}  ·  in-flight {tasks_in_flight}  ·  silent(>4h) {tasks_silent_old}\n"
     ));
-    out.push_str(&format!("- **Messages logged:** {total_msgs}\n"));
-    out.push_str(&format!(
-        "- **Plans on disk:** {total_plans} ({})\n\n",
-        plan_status_counts
-            .iter()
-            .map(|(k, v)| format!("{k} {v}"))
-            .collect::<Vec<_>>()
-            .join(" · ")
-    ));
+    out.push_str(&format!("- **Messages logged:** {total_msgs}\n\n"));
 
     // Multi-window snapshot — one window's counts carry no direction. Same
     // counting rules as the headline, three horizons side by side.

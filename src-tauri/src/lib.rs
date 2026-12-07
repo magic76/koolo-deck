@@ -1106,7 +1106,7 @@ function __crewScheduleSave() {
         // UI state written straight to localStorage (never via
         // chrome.storage) — the Storage.setItem wrapper below is what
         // makes these reach state.json now.
-        'crewPanelState','officeRoom','crewDeck.theme','crew-deck.plans.collapsed',
+        'crewPanelState','officeRoom','crewDeck.theme',
         'msglog.kindFilter','msglog.typeFilter','msglog.hideAcks','chatInput.stickyRole',
         'userPages.collapsed','crew-deck.sidebar.groups.collapsed'];
       stateKeys.forEach(function(k) {

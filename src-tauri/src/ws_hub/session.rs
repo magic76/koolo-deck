@@ -165,7 +165,6 @@ pub struct SessionStore {
     /// the two. A closed tab resolves stale on the companion side, which falls
     /// back to the active tab and re-binds on the next response.
     pub browser_tab_bindings: Mutex<HashMap<String, i64>>,
-    pub plans: Mutex<HashMap<String, serde_json::Value>>,
     // P2: blocking send_message_and_wait waiters. Each waiter stores the
     // role of the agent that called send_message_and_wait (the sender /
     // original `from_role`). Resolved by check_pending_replies when a new
@@ -256,7 +255,6 @@ impl SessionStore {
             companion_clients: Mutex::new(Vec::new()),
             pending_mcp_requests: Mutex::new(HashMap::new()),
             browser_tab_bindings: Mutex::new(HashMap::new()),
-            plans: Mutex::new(HashMap::new()),
             pending_replies: Mutex::new(Vec::new()),
             pending_markers: Mutex::new(HashMap::new()),
             active_role: Mutex::new(String::new()),
@@ -367,12 +365,6 @@ impl SessionStore {
 
     pub async fn broadcast_json(&self, msg: &serde_json::Value) {
         use futures_util::SinkExt;
-        if matches!(
-            msg.get("type").and_then(|value| value.as_str()),
-            Some("plan_update") | Some("plan_delete")
-        ) {
-            crate::ws_hub::handlers::plans::persist_plans(self).await;
-        }
         let text = serde_json::to_string(msg).unwrap_or_default();
         // Send to broadcast sinks (renderer terminals) AND observer sinks.
         let sinks = self.broadcast_sinks.lock().await.clone();

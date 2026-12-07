@@ -199,6 +199,146 @@ try {
   assert.ok(!(await screen('testa')).includes('BETA_ONLY'));
   assert.ok(!(await screen('testb')).includes('ALPHA_ONLY'));
   assert.ok(!(await screen('testb')).includes('DECK_SMOKE_OK'));
+
+  // Validate rendered geometry and actual click targets, not just DOM existence.
+  const terminalHeight = () => page.locator('#terminal-container').evaluate(el => el.getBoundingClientRect().height);
+  async function checkWorkbenchControls(width) {
+    for (const id of ['btn-workbench-overview', 'btn-workbench-new', 'grid-config-toggle']) {
+      const result = await page.locator('#' + id).evaluate(el => {
+        const box = el.getBoundingClientRect();
+        const childrenFit = Array.from(el.children).filter(child => getComputedStyle(child).display !== 'none')
+          .every(child => {
+            const r = child.getBoundingClientRect();
+            return r.left >= box.left - 1 && r.right <= box.right + 1;
+          });
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return { left:box.left, right:box.right, childrenFit, hit:!!hit && el.contains(hit) };
+      });
+      assert.ok(result.left >= 0 && result.right <= width + 1 && result.childrenFit && result.hit,
+        'workbench control is visible and clickable: ' + id + ' at ' + width + ' ' + JSON.stringify(result));
+    }
+  }
+  async function checkGridPresets(width) {
+    const toggle = page.locator('#grid-config-toggle');
+    const popup = page.locator('#grid-config-panel');
+    const slots = popup.locator('#grid-slot-config select');
+    await toggle.click();
+    await popup.waitFor({state:'visible'});
+    for (const [spec, count] of [['1:1',2], ['1:2',3], ['2:2',4], ['1',1]]) {
+      const bounds = await popup.boundingBox();
+      assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1,
+        'grid popup is inside viewport at ' + width + ' for ' + spec);
+      await popup.locator('.grid-preset[data-spec="' + spec + '"]').click();
+      await until(async () => await slots.count() === count, 'grid slot controls for ' + spec);
+      assert.equal(await popup.locator('#grid-spec-input').inputValue(), spec);
+      if (count > 1) {
+        await slots.nth(0).selectOption('testa');
+        await slots.nth(1).selectOption('testb');
+        await until(async () =>
+          await page.locator('#terminal-container.grid-mode .term-instance:visible').count() === 2 &&
+          await page.locator('#terminal-container.grid-mode .grid-empty-slot:visible').count() === count - 2,
+          'real grid panes and empty slots for ' + spec + ' at ' + width);
+      } else {
+        await until(async () => await page.locator('#terminal-container:not(.grid-mode) .term-instance:visible').count() === 1,
+          'single terminal restored at ' + width);
+      }
+    }
+    await toggle.click();
+    await popup.waitFor({state:'hidden'});
+  }
+  async function checkDrawer(width) {
+    const before = await terminalHeight();
+    await drawer.click();
+    const panel = page.locator('#crew-panel');
+    await panel.waitFor({state:'visible'});
+    const list = await page.locator('#msglog-list').evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return { y:box.top, bottom:box.bottom, height:box.height, overflow:getComputedStyle(el).overflowY };
+    });
+    const bounds = await panel.boundingBox();
+    const view = page.viewportSize();
+    assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= view.height + 1 &&
+      list.height > 100 && list.y >= 0 && list.bottom <= view.height + 1 &&
+      ['auto','scroll'].includes(list.overflow), 'drawer has visible scroll region at ' + width + ' ' + JSON.stringify(list));
+    if (width === 400) {
+      assert.ok(bounds.height >= view.height * 0.55 && bounds.height <= view.height * 0.70, 'mobile bottom sheet height');
+      assert.ok(Math.abs(await terminalHeight() - before) <= 1, 'mobile sheet does not shrink PTY');
+    }
+    await page.locator('#btn-crew-collapse').click();
+    await panel.waitFor({state:'hidden'});
+    await until(async () => Math.abs(await terminalHeight() - before) <= 1, 'terminal height restored at ' + width);
+  }
+
+  async function checkSidebarAndMessages(width) {
+    const sidebar = page.locator('#agent-sidebar');
+    const show = page.locator('#btn-sidebar-show');
+    assert.equal(await page.locator('#btn-sidebar-collapse, #my-pages-sidebar-mount, #user-page-view, #btn-annotate, #btn-annotate-monitor, #btn-feature-guide, #feature-guide-modal, #btn-digest, #digest-modal').count(), 0, 'removed features have no DOM entries');
+    assert.equal(await page.locator('#welcome-modal').count(), 1, 'onboarding retained');
+    assert.equal(await sidebar.evaluate(el => el.classList.contains('sidebar-wide') || el.classList.contains('sidebar-row')), false);
+    await show.click();
+    await sidebar.waitFor({state:'hidden'});
+    const left = await page.evaluate(() => {
+      const main = document.querySelector('#workspace-main').getBoundingClientRect();
+      const column = document.querySelector('#workbench-terminal-column').getBoundingClientRect();
+      return { main:main.left, column:column.left };
+    });
+    assert.ok(Math.abs(left.column-left.main) <= 2, 'no overlay mount flex gaps at ' + width + ' ' + JSON.stringify(left));
+    await checkDrawer(width);
+    await page.keyboard.press('Control+Backslash');
+    await page.locator('#crew-panel').waitFor({state:'visible'});
+    await page.keyboard.press('Control+Backslash');
+    await page.locator('#crew-panel').waitFor({state:'hidden'});
+    await show.click();
+    await sidebar.waitFor({state:'visible'});
+    const scopes = await page.locator('#mem-new-scope option').evaluateAll(nodes => nodes.map(el => el.value).sort());
+    assert.deepEqual(scopes, ['crew-role','crew-shared','role','shared'], 'only Deck memory scopes can be created');
+  }
+
+  // Exercise the production workbench through real keyboard input.
+  const drawer = page.locator('#btn-crew-restore');
+  assert.equal(await drawer.getAttribute('aria-expanded'), 'false', 'drawer starts closed');
+  await page.locator('#agent-list .agent-card[data-role="testa"] .agent-card-name').click();
+  await page.locator('.workbench-active-head .workbench-avatar').waitFor({state:'visible'});
+  assert.equal(await page.locator('.workbench-active-head .workbench-avatar').evaluate(el => Math.round(el.getBoundingClientRect().width)), 96);
+  await page.locator('#terminal-container .term-instance:visible .xterm-helper-textarea').focus();
+  await page.keyboard.type("printf '%s%s\\n' 'WORKBENCH_' 'KEYBOARD_A'");
+  await page.keyboard.press('Enter');
+  await until(async () => (await screen('testa')).includes('WORKBENCH_KEYBOARD_A'), 'real keyboard input in workbench');
+  assert.ok(!(await screen('testb')).includes('WORKBENCH_KEYBOARD_A'));
+  await checkWorkbenchControls(1440);
+  await checkDrawer(1440);
+  await checkSidebarAndMessages(1440);
+  await page.locator('#btn-workbench-overview').click();
+  await page.locator('.workbench-preview[data-role="testa"]').click();
+  await checkGridPresets(1440);
+  await page.locator('#agent-list .agent-card[data-role="testa"] .agent-card-name').click();
+  await page.locator('#terminal-container .term-instance:visible .xterm-helper-textarea').focus();
+  await page.keyboard.type("printf '%s%s\\n' 'WORKBENCH_' 'AFTER_DRAWER_A'");
+  await page.keyboard.press('Enter');
+  await until(async () => (await screen('testa')).includes('WORKBENCH_AFTER_DRAWER_A'), 'desktop keyboard after drawer and grid');
+  await page.setViewportSize({width:400,height:800});
+  await until(async () => await page.locator('.workbench-active-head .workbench-avatar').evaluate(el => Math.round(el.getBoundingClientRect().width) === 76), 'mobile header avatar size');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 400), 'no mobile page overflow');
+  await checkWorkbenchControls(400);
+  await checkDrawer(400);
+  await checkSidebarAndMessages(400);
+  await checkGridPresets(400);
+  await drawer.click();
+  await page.locator('#crew-panel').waitFor({state:'visible'});
+  await page.locator('#agent-list .agent-card[data-role="testb"] .agent-card-name').click();
+  await until(async () => await drawer.getAttribute('aria-expanded') === 'false', 'mobile role switch closes drawer');
+  await page.locator('#btn-workbench-overview').click();
+  await page.locator('.workbench-preview[data-role="testb"]').click();
+  await page.locator('#terminal-container .term-instance:visible .xterm-helper-textarea').focus();
+  await page.keyboard.type("printf '%s%s\\n' 'WORKBENCH_' 'KEYBOARD_B'");
+  await page.keyboard.press('Enter');
+  await until(async () => (await screen('testb')).includes('WORKBENCH_KEYBOARD_B'), 'mobile overview returns to live keyboard input');
+  assert.ok(!(await screen('testa')).includes('WORKBENCH_KEYBOARD_B'));
+  await page.setViewportSize({width:1440,height:900});
+
+  if (await page.locator('#btn-crew-restore').getAttribute('aria-expanded') !== 'true') {
+    await page.locator('#btn-crew-restore').click();
+  }
   await page.locator('.crew-tab[data-tab="convos"]').click();
   const panel = page.locator('#msglog-panel-inline');
   assert.equal(await panel.locator('textarea, .chat-send-btn, #msglog-chat-input').count(), 0);
@@ -307,6 +447,9 @@ try {
   // Reload reads the real JSONL from the isolated home, not synthetic rows.
   await page.reload();
   await page.locator('#msglog-panel-inline').waitFor({state:'attached'});
+  if (await page.locator('#btn-crew-restore').getAttribute('aria-expanded') !== 'true') {
+    await page.locator('#btn-crew-restore').click();
+  }
   await page.locator('.crew-tab[data-tab="convos"]').click();
   await until(async () => await rows.count() === 4, 'persisted history after reload');
   assert.equal(await rows.locator('.msg-meta .msg-time').count(), 4);
@@ -365,6 +508,9 @@ try {
   await write('testa', 'rm "$HOME/.koolo-deck/messages" && mv "$HOME/.koolo-deck/messages.smoke-backup" "$HOME/.koolo-deck/messages" && printf "%s%s\\n" HISTORY_ RESTORED');
   await until(async () => (await screen('testa')).includes('HISTORY_RESTORED'), 'history restored');
 
+  if (await page.locator('#btn-crew-restore').getAttribute('aria-expanded') !== 'true') {
+    await page.locator('#btn-crew-restore').click();
+  }
   await page.locator('.crew-tab[data-tab="tasks"]').click();
   await until(async () => (await page.locator('#tasks-body').innerText()).includes('not supported in browser verification mode'), 'honest Activity fallback');
   assert.equal(await page.locator('#tasks-body .tasks-error').count(), 0);

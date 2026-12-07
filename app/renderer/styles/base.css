@@ -65,20 +65,7 @@ body {
   flex-direction: column;
 }
 
-#btn-toggle-annotator {
-  background: none;
-  border: none;
-  color: var(--fg-muted);
-  cursor: pointer;
-  padding: 2px;
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-}
 
-#btn-toggle-annotator:hover {
-  color: var(--fg);
-}
 
 /* Screenshot thumbnails */
 #screenshot-thumbs {
@@ -265,15 +252,6 @@ body.term-transparent {
 body.term-transparent #terminal-container {
   background: rgba(30, 30, 30, var(--term-opacity, 1));
 }
-/* Row mode is the one sidebar layout that paints nothing of its own — it let
-   the body show through, which cost nothing while the body was opaque. With a
-   transparent body that same rule hands the desktop straight through the
-   sidebar's chrome (top row, My Pages, footer); only #agent-list has a
-   backdrop, which is why the list looked solid and the strips around it did
-   not. Opacity is for the terminal, not the sidebar. */
-body.term-transparent #agent-sidebar.sidebar-row {
-  background: var(--bg-elev-1);
-}
 /* #agent-sidebar stops 40px short of the bottom (`height: calc(100vh - 40px)`)
    and the fixed footer is only as tall as its buttons, so a band of the left
    column belongs to neither — the body showed through it, i.e. the desktop.
@@ -344,58 +322,6 @@ body.term-transparent .xterm .xterm-viewport {
   overflow: hidden;
   border: none;
   border-radius: 32px 0 0 32px;
-}
-
-/* Annotate monitor FAB — floating action button shown when a screen
-   region is being monitored. Click injects a preset prompt into the
-   focused terminal asking the agent to call crew_capture_region.
-   position:fixed so it floats over the terminal regardless of scroll,
-   anchored to the bottom-right of the app window. */
-.annotate-monitor-fab {
-  position: fixed;
-  bottom: 100px;
-  right: 11px;
-  z-index: 700;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: 1px solid var(--border-strong, #444);
-  background: var(--accent, #4a9);
-  color: #fff;
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-.annotate-monitor-fab:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 18px rgba(0,0,0,0.55);
-}
-.annotate-monitor-fab.hidden { display: none; }
-
-/* My Pages view — top-level sibling of #terminal-container and
-   #settings-view. Gets the same full-height flex-column treatment so
-   MyPageView.svelte's flex:1 children (shell output, iframe) can fill
-   the viewport. Without this the container collapses to its children's
-   intrinsic height and shell output like `commands` gets clipped. */
-#user-page-view {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-/* Svelte mount wrapper — must propagate the flex-column so the
-   component's .header + .body siblings lay out full-height. */
-#my-page-view-mount {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
 }
 
 /* Teams settings section */
@@ -1618,20 +1544,7 @@ body.native-term-active #terminal-container { background: transparent; }
   color: var(--fg);
 }
 
-#btn-toggle-annotator {
-  background: none;
-  border: none;
-  color: var(--fg-muted);
-  cursor: pointer;
-  padding: 2px;
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-}
 
-#btn-toggle-annotator:hover {
-  color: var(--fg);
-}
 
 /* Start command input */
 #start-cmd-input {
@@ -1722,7 +1635,7 @@ body.chat-mode #crew-resizer {
   padding: 4px 10px;
   position: static;
 }
-/* Plans / Activity tabs stay visible in chat mode — user wants to keep
+/* Activity / Messages tabs stay visible in chat mode — user wants to keep
    project context handy without flipping back to terminal mode. The
    tab bar still works; only the terminal grid is hidden. */
 

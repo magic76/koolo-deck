@@ -5,7 +5,7 @@
 //
 // API is intentionally drop-in for `writable<T>(initial)` — callers
 // `set`, `update`, `subscribe` as normal. If the stored shape changes
-// incompatibly, bump the key (e.g. `'plans.collapsed:v2'`); the helper
+// incompatibly, bump the key (e.g. `'sidebar.groups.collapsed:v2'`); the helper
 // itself stays dumb — no migration logic baked in.
 //
 // Failure mode: corrupt JSON or `localStorage` throwing (Safari private

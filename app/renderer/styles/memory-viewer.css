@@ -89,8 +89,6 @@
 .mem-row.scope-role       { border-left: 2px solid var(--accent); padding-left: 8px; }
 .mem-row.scope-crew-shared{ border-left: 2px solid var(--accent); padding-left: 8px; }
 .mem-row.scope-crew-role  { border-left: 2px solid var(--accent); padding-left: 8px; }
-.mem-row.scope-global     { border-left: 2px solid var(--warning); padding-left: 8px; }
-.mem-row.scope-cc-project { border-left: 2px solid var(--accent); padding-left: 8px; }
 
 .mem-row-badge {
   display: inline-block; font-size: 9px; font-weight: 700; letter-spacing: 0.03em;
@@ -102,8 +100,6 @@
 .mem-row-badge.badge-role        { background: rgba(92, 141, 255, 0.18); color: var(--accent); }
 .mem-row-badge.badge-crew-shared { background: rgba(128, 203, 196, 0.18); color: var(--accent); }
 .mem-row-badge.badge-crew-role   { background: rgba(126, 87, 194, 0.22); color: var(--accent); }
-.mem-row-badge.badge-global      { background: rgba(255, 183, 77, 0.18); color: var(--warning); }
-.mem-row-badge.badge-cc-project  { background: rgba(186, 104, 200, 0.18); color: var(--accent); }
 
 #mem-view-picker {
   display: flex; flex-direction: column; gap: 6px;

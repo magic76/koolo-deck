@@ -60,21 +60,6 @@ pub async fn dispatch(
         | "get_progress" => {
             crate::ws_hub::handlers::dispatch::handle(type_, params, caller_session, store).await
         }
-        "plan"
-        | "list_plans"
-        | "get_plan"
-        | "approve_plan"
-        | "abort_plan"
-        | "append_plan_step"
-        | "delete_plan"
-        | "undelete_plan"
-        | "purge_deleted_plan"
-        | "mark_step_done"
-        | "clear_finished_plans"
-        | "edit_plan_draft"
-        | "plan_from_user" => {
-            crate::ws_hub::handlers::plans::handle(type_, params, caller_session, store).await
-        }
         "topic_board_push"
         | "topic_board_answer"
         | "topic_board_revise"

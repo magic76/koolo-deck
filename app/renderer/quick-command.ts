@@ -9,6 +9,7 @@ export function showQuickCommand() {
   if (overlay) { hideQuickCommand(); return; }
 
   overlay = document.createElement('div');
+  overlay.className = 'modal-root';
   Object.assign(overlay.style, {
     position: 'fixed', inset: '0', zIndex: '99999',
     display: 'flex', alignItems: 'flex-start', justifyContent: 'center',

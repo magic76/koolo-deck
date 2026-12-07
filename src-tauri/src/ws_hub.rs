@@ -105,7 +105,6 @@ pub async fn run(addr: SocketAddr) -> anyhow::Result<()> {
         });
     }
     crate::ws_hub::archive::sweep_stale_archives();
-    handlers::plans::load_all_plans_from_disk(&store).await;
     dispatch_persist::load_persisted(&store).await;
     // P3 Layer 2: transcript poller. Layer 1 (PTY scan) is in spawn_pump.
     tokio::spawn(context::start_context_poller(store.clone()));
@@ -342,15 +341,13 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
     let mut ws_sink: Arc<Mutex<Option<WsSink>>> = Arc::new(Mutex::new(Some(sink)));
     store.register_broadcast_sink(ws_sink.clone()).await;
     // Hydrate the freshly-connected renderer with persisted state so the
-    // plan sidebar / topic board / token chip aren't empty until the next
-    // broadcast. Mirrors TS server.ts initTerminalClient's sendAllPlansTo +
+    // topic board / token chip aren't empty until the next
+    // broadcast. Mirrors TS server.ts initTerminalClient's
     // sendConsensusTo + getLatestBudget catch-up. Spawned (not awaited) so
     // the WS read loop starts immediately — hydration frames arrive after.
     {
         let s = ws_sink.clone();
-        let st = store.clone();
         tokio::spawn(async move {
-            handlers::plans::hydrate_to_sink(&st, &s).await;
             handlers::consensus::hydrate_to_sink(&s).await;
         });
     }

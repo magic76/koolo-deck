@@ -24,21 +24,16 @@ import { initTeamDocs } from './team-docs.js';
 import { ensureClaudeIntegrationsInstalled } from './helper-bootstrap.js';
 import { migrateRoleMemoryMirror } from './islands/settings/store.js';
 import MsglogPanel from './islands/msglog/MsglogPanel.svelte';
-import PlansPanel from './islands/plans/PlansPanel.svelte';
 import ConsensusPane from './islands/consensus/ConsensusPane.svelte';
 import { pendingCount } from './islands/consensus/store';
 import { theme, applyThemeToDom } from './stores/theme.js';
 import { initCrewPanel } from './crew.js';
 import { initDiagnostics } from './diagnostics.js';
-import { initNewPlanModal } from './new-plan.js';
-import { initDigest } from './digest.js';
 import { initPresenceHeartbeat } from './presence.js';
 import { initTasks } from './tasks.js';
-import { initChatMode } from './chat-mode.js';
+import Workbench from './islands/terminal/Workbench.svelte';
 import { mount } from 'svelte';
 import SettingsPanel from './islands/settings/SettingsPanel.svelte';
-import MyPagesSidebar from './islands/my-pages/MyPagesSidebar.svelte';
-import MyPageView from './islands/my-pages/MyPageView.svelte';
 import LiveVoice from './islands/live-voice/LiveVoice.svelte';
 import { interruptAi } from './islands/live-voice/live-voice.js';
 import FindBar from './islands/terminal/FindBar.svelte';
@@ -133,16 +128,6 @@ initDiagnostics();
     catch (e) { console.error('[sidepanel] AgentSidebar mount failed:', e); }
   }
 }
-// Plans — Svelte island (feat/renderer-svelte, s9). Mounted BEFORE
-// initNewPlanModal so the rendered #btn-plans-new exists when that
-// init line wires its click handler via addEventListener.
-{
-  const target = document.getElementById('plans-mount');
-  if (target) {
-    try { mount(PlansPanel, { target }); }
-    catch (e) { console.error('[sidepanel] PlansPanel mount failed:', e); }
-  }
-}
 {
   const target = document.getElementById('consensus-mount');
   if (target) {
@@ -156,8 +141,6 @@ pendingCount.subscribe((count) => {
   badge.textContent = String(count);
   badge.hidden = count === 0;
 });
-initNewPlanModal();
-initDigest();
 initTasks();
 
 // Refit + repaint every *visible* terminal. Hidden terminals (display:none
@@ -186,56 +169,10 @@ function repaintAllTerminals(): void {
 (window as any).crewDeckAPI?.onFocusRole?.((payload: { role: string; message?: string }) => {
   focusRoleTerminal(payload?.role, payload?.message);
 });
-void initChatMode();
+const workbenchTarget = document.getElementById('workbench-mount');
+if (workbenchTarget) mount(Workbench, { target: workbenchTarget });
+document.getElementById('btn-workbench-new')?.addEventListener('click', () => document.getElementById('btn-new-agent')?.click());
 
-const btnAnnotate = document.getElementById('btn-annotate');
-btnAnnotate?.addEventListener('click', async () => {
-  try {
-    const { getActiveTerminal } = await import('./terminal.js');
-    const { getLocale } = await import('./i18n/locale.js');
-    const active = getActiveTerminal();
-    const focusedRole = active?.role || '';
-    const locale = getLocale();
-    const r = await (window as any).crewDeckAPI?.annotateToggle?.(focusedRole, locale);
-    if (r && r.needsPermission) {
-      const s = (await import('./i18n/strings.js')).t();
-      alert(`${s.annotate.permissionTitle}\n\n${s.annotate.permissionMsg}`);
-      return;
-    }
-    if (r && r.active) btnAnnotate.classList.add('active');
-    else btnAnnotate.classList.remove('active');
-  } catch (e) { console.warn('[annotate] toggle threw:', e); }
-});
-(window as any).crewDeckAPI?.onAnnotateDeactivated?.(() => {
-  btnAnnotate?.classList.remove('active');
-  document.getElementById('btn-annotate-monitor')?.classList.add('hidden');
-});
-(window as any).crewDeckAPI?.onAnnotateMonitoring?.(() => {
-  document.getElementById('btn-annotate-monitor')?.classList.remove('hidden');
-});
-document.getElementById('btn-annotate-monitor')?.addEventListener('click', async () => {
-  const { getActiveTerminal } = await import('./terminal.js');
-  const { t } = await import('./i18n/strings.js');
-  const active = getActiveTerminal();
-  const role = active?.role || '';
-  if (!role) return;
-  focusRoleTerminal(role, t().annotate.monitorPrompt);
-});
-// My Pages — Svelte island (feat/renderer-svelte, s5). Two mounts
-// sharing the same store: sidebar section + main-view container.
-// Each mount wrapped in try/catch for crash isolation per convention.
-{
-  const sidebarTarget = document.getElementById('my-pages-sidebar-mount');
-  if (sidebarTarget) {
-    try { mount(MyPagesSidebar, { target: sidebarTarget }); }
-    catch (e) { console.error('[sidepanel] MyPagesSidebar mount failed:', e); }
-  }
-  const viewTarget = document.getElementById('my-page-view-mount');
-  if (viewTarget) {
-    try { mount(MyPageView, { target: viewTarget }); }
-    catch (e) { console.error('[sidepanel] MyPageView mount failed:', e); }
-  }
-}
 // Live Voice — Svelte island (Gemini Live voice chat with task assign)
 {
   const target = document.getElementById('live-voice-mount');
@@ -251,17 +188,6 @@ document.getElementById('btn-annotate-monitor')?.addEventListener('click', async
 // only existed inside the conditionally-rendered Workflows pane.
 initMemoryViewer();
 initWelcome();
-{
-  const btn = document.getElementById('btn-feature-guide');
-  const modal = document.getElementById('feature-guide-modal');
-  const backdrop = document.getElementById('feature-guide-backdrop');
-  const closeBtn = document.getElementById('btn-feature-guide-close');
-  if (btn && modal) {
-    btn.addEventListener('click', () => modal.classList.remove('hidden'));
-    backdrop?.addEventListener('click', () => modal.classList.add('hidden'));
-    closeBtn?.addEventListener('click', () => modal.classList.add('hidden'));
-  }
-}
 // Cmd+K quick terminal switcher — Svelte island replaces the old
 // imperative initCmdk(). Mount the Palette once; it renders only
 // when the paletteOpen store is true. Global Cmd+K binding lives
@@ -343,7 +269,7 @@ applyThemeToDom(((): 'dark' | 'light' => {
       if (v === 'light' || v === 'dark') return v;
     }
   } catch { /* fall back to dark */ }
-  return 'dark';
+  return 'light';
 })());
 theme.subscribe((t) => applyThemeToDom(t));
 

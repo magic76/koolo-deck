@@ -119,9 +119,6 @@
     padding: 4px;
     background: var(--bg-elev-1);
 }
-#agent-sidebar.collapsed #agent-sidebar-footer {
-    width: 40px;
-}
 .sidebar-footer-row {
     display: flex;
     gap: 4px;
@@ -752,13 +749,6 @@
 .agent-card-compact-nudge:hover {
     background: var(--accent-soft);
 }
-/* Smallest (standard 90px) sidebar: the 📋 nudge hugs the avatar's right
- * edge and reads as cramped — shift it 10px right. Row mode is left-anchored
- * by its own rule below; wide mode has room and keeps the base position. */
-#agent-sidebar:not(.sidebar-row):not(.sidebar-wide) .agent-card-compact-nudge {
-    transform: translateX(10px);
-}
-
 /* Accent color (per-role) — painted as a left border so it's visible
  * even when the card is packed tight in a 90px sidebar. Custom property
  * is set on the card element in terminal-sidebar.ts. */
@@ -821,57 +811,6 @@
 .agent-card-cli-label.cli-claude   { background: color-mix(in srgb, var(--warning) 18%, transparent); }
 .agent-card-cli-label.cli-codex    { background: color-mix(in srgb, var(--success) 18%, transparent); }
 .agent-card-cli-label.cli-opencode { background: var(--accent-soft); }
-#agent-sidebar.collapsed .agent-card-cli-label {
-    display: none;
-}
-
-/* Sidebar width modes: narrow (avatar-only) | standard (default) | wide (2-col grid). */
-#agent-sidebar.collapsed {
-    width: 40px;
-    min-width: 40px;
-}
-#agent-sidebar.collapsed .agent-card-name,
-#agent-sidebar.collapsed .agent-card-close {
-    display: none;
-}
-#agent-sidebar.collapsed .agent-card-avatar {
-    font-size: 18px;
-}
-/* Narrow 40px sidebar — cap the custom avatar so it doesn't overflow. */
-#agent-sidebar.collapsed .avatar-static {
-    width: 34px;
-    height: 34px;
-}
-#agent-sidebar.collapsed .agent-card {
-    padding: 6px 2px;
-}
-#agent-sidebar.collapsed #agent-sidebar-footer button {
-    font-size: 11px;
-    padding: 4px 0;
-}
-
-/* Tree-view indent: worker cards within a team are visually nested under
- * the manager card above them. Skipped in narrow / wide (2-col) modes
- * since space is already tight / 2D grid isn't a hierarchy. */
-#agent-sidebar:not(.collapsed):not(.sidebar-wide) .agent-card.worker-child {
-}
-
-/* Wide mode: 2-column grid — same card width, more cards visible at once. */
-#agent-sidebar.sidebar-wide {
-    width: 260px;
-    min-width: 260px;
-    background: var(--bg-elev-1);
-}
-#agent-sidebar.sidebar-wide #agent-list {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px;
-    padding: 4px 4px 240px 4px;
-    align-content: start;
-}
-#agent-sidebar.sidebar-wide .sidebar-group-header {
-    grid-column: 1 / -1;
-}
 
 /* Group header is clickable (toggles collapse) → pointer cursor.
    Draggable team headers get grab/grabbing. */
@@ -899,198 +838,13 @@
     box-shadow: 0 -2px 0 0 var(--accent) inset;
     background: rgba(78, 163, 255, 0.07);
 }
-/* Grid cells default to auto-sized by content, which lets a long task
- * preview blow past the 1fr column width. Pin to 100% of cell + min-width:0
- * so the `.agent-card-task` ellipsis kicks in at the column boundary. */
-#agent-sidebar.sidebar-wide .agent-card {
-    width: 100%;
-    min-width: 0;
-    box-sizing: border-box;
-}
-#agent-sidebar.sidebar-wide #agent-sidebar-footer {
-    width: 260px;
-}
-
-/* Row mode — compact horizontal rows, avatar + name + progress + status inline */
-#agent-sidebar.sidebar-row {
-    width: 200px;
-    min-width: 200px;
-    background: transparent;
-}
-#agent-sidebar.sidebar-row #agent-list {
-    padding: 4px 4px 240px 4px;
-}
-#agent-sidebar.sidebar-row .agent-card {
-    flex-direction: row;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 10px;
-    border-radius: 8px;
-    margin-bottom: 3px;
-}
-#agent-sidebar.sidebar-row .agent-card-avatar {
-    font-size: 20px;
-    min-height: 40px;
-    margin-bottom: 0;
-    flex-shrink: 0;
-    width: 32px;
-    height: 40px;
-    overflow: visible;
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
-}
-#agent-sidebar.sidebar-row .avatar-sprite {
-    width: 32px;
-    height: 64px;
-    background-size: 192px 128px;
-    transform: scale(0.5);
-    transform-origin: bottom center;
-}
-/* Row mode ring is 32px — keep the custom avatar proportional to it. */
-#agent-sidebar.sidebar-row .avatar-static {
-    width: 28px;
-    height: 28px;
-}
-#agent-sidebar.sidebar-row .agent-card-avatar[class*="ctx-ring-"]::before,
-#agent-sidebar.sidebar-row .agent-card-avatar[class*="ctx-ring-"]::after {
-    display: block;
-    width: 32px;
-    height: 32px;
-}
-#agent-sidebar.sidebar-row .agent-card-avatar[class*="ctx-ring-"]::before {
-    left: 50%;
-    top: 50%;
-}
-#agent-sidebar.sidebar-row .agent-card-avatar[class*="ctx-ring-"]::after {
-    left: 50%;
-    top: 50%;
-}
-#agent-sidebar.sidebar-row .agent-card-info {
-    flex: 1;
-    min-width: 0;
-    align-items: flex-start;
-    gap: 4px;
-}
-#agent-sidebar.sidebar-row .agent-card-name {
-    font-size: 12px;
-    text-align: left;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-#agent-sidebar.sidebar-row .agent-card-ctx-bar {
-    display: none;
-}
-#agent-sidebar.sidebar-row .agent-card-model {
-    font-size: 9px;
-    padding: 0 4px;
-    border-radius: 10px;
-    background: rgba(255,255,255,0.06);
-    border: 1px solid var(--border);
-    color: var(--fg-muted);
-    cursor: pointer;
-    height: 12px;
-    min-height: 12px;
-    line-height: 10px;
-}
-#agent-sidebar.sidebar-row .agent-card-model .model-arrow {
-    font-size: 8px;
-}
-#agent-sidebar.sidebar-row .agent-card-cli-label {
-    font-size: 8px;
-    padding: 1px 4px;
-    border-radius: 3px;
-    position: absolute;
-    right: 2px;
-    bottom: auto;
-    height: fit-content;
-    margin-top: 14px;
-    margin-bottom: 0;
-    line-height: 1;
-}
-#agent-sidebar.sidebar-row .agent-card-compact-nudge {
-    font-size: 11px;
-    padding: 0 2px;
-    background: none;
-    border: none;
-    flex-shrink: 0;
-    cursor: pointer;
-    position: absolute;
-    top: 2px;
-    left: 2px;
-}
-#agent-sidebar.sidebar-row .agent-card-status {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    padding: 0;
-    flex-shrink: 0;
-    margin-top: 3px;
-}
-#agent-sidebar.sidebar-row .agent-card-unread {
-    font-size: 9px;
-    min-width: 16px;
-    height: 16px;
-    line-height: 16px;
-    padding: 0 4px;
-    border-radius: 8px;
-    flex-shrink: 0;
-}
-#agent-sidebar.sidebar-row .agent-card-task,
-#agent-sidebar.sidebar-row .agent-card-gossip,
-#agent-sidebar.sidebar-row .agent-card-title,
-#agent-sidebar.sidebar-row .agent-card-subagents {
-    display: none;
-}
-#agent-sidebar.sidebar-row .agent-card-close {
-    opacity: 0;
-    position: absolute;
-    right: 4px;
-    width: 16px;
-    height: 16px;
-    font-size: 10px;
-    line-height: 16px;
-}
-#agent-sidebar.sidebar-row .agent-card:hover .agent-card-close {
-    opacity: 1;
-}
-#agent-sidebar.sidebar-row .sidebar-group-header {
-    font-size: 10px;
-    padding: 4px 8px;
-}
-#agent-sidebar.sidebar-row #agent-sidebar-footer {
-    width: 200px;
-}
-
 #sidebar-top-row {
     display: flex;
     align-items: center;
     gap: 6px;
     padding: 4px 6px;
 }
-#btn-sidebar-collapse {
-    background: transparent;
-    border: none;
-    color: var(--fg-faint);
-    cursor: pointer;
-    padding: 2px 4px;
-    border-radius: 4px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-#btn-sidebar-collapse:hover {
-    color: var(--fg);
-    background: var(--bg-elev-1);
-}
-#btn-sidebar-collapse[data-mode="standard"] rect:nth-child(1) { fill: var(--accent); }
-#btn-sidebar-collapse[data-mode="row"] rect:nth-child(2) { fill: var(--accent); }
-#btn-sidebar-collapse[data-mode="wide"] rect:nth-child(3) { fill: var(--accent); }
-
-/* Hidden: the sidebar leaves the layout entirely, so the panes take the full
-   width. Toggled from the top bar, because the collapse button lives inside the
-   sidebar and would leave with it. */
+/* Hidden: the sidebar leaves the layout entirely. */
 #agent-sidebar.sidebar-hidden {
     display: none;
 }
@@ -1192,9 +946,6 @@
     scrollbar-width: none;
 }
 .team-projects-row::-webkit-scrollbar { display: none; }
-#agent-sidebar.sidebar-wide .team-projects-row {
-    grid-column: 1 / -1;
-}
 .team-project-chip {
     font-size: 9px;
     padding: 2px 8px;
@@ -1272,9 +1023,6 @@
     gap: 6px;
     grid-column: 1 / -1;
     width: 100%;
-}
-#agent-sidebar.sidebar-wide .team-card.editing {
-    grid-column: 1 / -1;
 }
 .team-edit-name {
     width: 100%;
@@ -1401,5 +1149,3 @@
     background: rgba(80,180,255,0.08);
     color: var(--fg);
 }
-#agent-sidebar.collapsed .team-empty { display: none; }
-#agent-sidebar.sidebar-wide .team-empty { grid-column: 1 / -1; }

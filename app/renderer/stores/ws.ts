@@ -5,13 +5,11 @@
 // island's store.
 //
 // Current subscribers (see each island's store.ts for the handler):
-//   * plan_update    → islands/plans/store.ts
-//   * plan_delete    → islands/plans/store.ts
 //   * agent_message  → islands/msglog/store.ts (dedup + push + badges)
 //
 // Types still on the legacy per-terminal path in terminal.ts (not
 // broadcasts, or tightly coupled to per-terminal mutations):
-// agent_update, shell_*, role_conflict, plan_from_user_result.
+// agent_update, shell_*, role_conflict.
 
 type WsMessage = { type: string } & Record<string, unknown>;
 
@@ -25,7 +23,7 @@ const subscribersByType = new Map<string, Set<Subscriber>>();
 /**
  * Register a subscriber for a specific inbound event type. Returns an
  * unsubscribe function. The payload is the parsed JSON object from the
- * WS message — `{ type: 'plan_update', plan: {...} }`, etc. Called at
+ * WS message — `{ type: 'agent_message', ... }`, etc. Called at
  * module-load time by each island's store; terminal.ts forwards the
  * matching frame types via `dispatchWsInbound` below.
  */

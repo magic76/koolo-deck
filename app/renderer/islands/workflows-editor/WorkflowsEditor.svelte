@@ -1,8 +1,8 @@
 <!--
   Workflows editor — Settings → Workflows pane root.
 
-  CRUD on the *.md files under ~/.koolo-deck/workflows/ that feed the
-  + New Plan form's picker. Layout: left rail lists files + "+ New" +
+  CRUD on the *.md workflow template files under ~/.koolo-deck/workflows/.
+  Layout: left rail lists files + "+ New" +
   "Load defaults…"; right pane is a textarea editor with Save / Delete.
   The list is fetched on mount; external edits appear on the next mount.
 

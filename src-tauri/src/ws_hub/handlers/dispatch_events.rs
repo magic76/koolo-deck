@@ -366,57 +366,6 @@ pub async fn handle_dispatch_event(
                 log::warn!("[ws_hub] renderer op '{ty_str}' failed: {e}");
             }
         }
-        "delete_plan"
-        | "undelete_plan"
-        | "purge_deleted_plan"
-        | "abort_plan"
-        | "approve_plan"
-        | "edit_plan_draft"
-        | "append_plan_step"
-        | "mark_step_done"
-        | "clear_finished_plans"
-        | "plan_from_user"
-        | "plan" => {
-            let ty_str = ty.to_string();
-            let result =
-                crate::ws_hub::mcp::dispatch(&ty_str, parsed, "", store).await;
-            if ty_str == "plan_from_user" {
-                let request_id = parsed
-                    .get("requestId")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                match result {
-                    Ok(data) => {
-                        send_json(
-                            ws_sink,
-                            json!({
-                                "type": "plan_from_user_result",
-                                "requestId": request_id,
-                                "ok": true,
-                                "planId": data.get("planId").cloned().unwrap_or(Value::Null),
-                                "stepId": data.get("stepId").cloned().unwrap_or(Value::Null),
-                            }),
-                        )
-                        .await;
-                    }
-                    Err(error) => {
-                        log::warn!("[ws_hub] renderer op '{ty_str}' failed: {error}");
-                        send_json(
-                            ws_sink,
-                            json!({
-                                "type": "plan_from_user_result",
-                                "requestId": request_id,
-                                "ok": false,
-                                "error": error,
-                            }),
-                        )
-                        .await;
-                    }
-                }
-            } else if let Err(e) = result {
-                log::warn!("[ws_hub] renderer op '{ty_str}' failed: {e}");
-            }
-        }
         "set_terminal_role" => {
             if let (Some(rec), Some(role)) =
                 (rec_arc, parsed.get("role").and_then(|v| v.as_str()))

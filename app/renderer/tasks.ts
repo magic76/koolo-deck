@@ -636,7 +636,7 @@ export function initTasks() {
 
   // Load when the user switches TO the Activity tab. The feed is
   // IPC-driven and not cheap, so we avoid loading it on boot if the
-  // user is on Plans or Messages — it refreshes on activation instead.
+  // user is on Messages or Topic Board — it refreshes on activation instead.
   window.addEventListener('crew-tab-change', (e: Event) => {
     const tab = (e as CustomEvent).detail?.tab;
     if (tab === 'tasks') loadAndRender();

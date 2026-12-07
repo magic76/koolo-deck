@@ -10,6 +10,7 @@
 -->
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { nativeConfirm } from '../../lib/confirm';
   import { get } from 'svelte/store';
   import MsglogRow from './MsglogRow.svelte';
   import MsglogFilters from './MsglogFilters.svelte';
@@ -107,7 +108,7 @@
   });
 
   async function onClear(): Promise<void> {
-    const deep = window.confirm(s.msglog.clearConfirm);
+    const deep = await nativeConfirm(s.msglog.clearConfirm);
     if (!deep) return;
     clearAll();
     const api = getApi();
@@ -175,8 +176,7 @@
      component, so scoped CSS can only reach it via :global. Needs
      flex:1 + min-height:0 + flex column so #msglog-panel-inline
      (height:100%) has a bounded parent to resolve against. Without
-     this the inner #msglog-list scroll region collapses. Same fix
-     pattern as #plans-mount in styles/plans.css. */
+     this the inner #msglog-list scroll region collapses. */
   :global(#msglog-mount) {
     flex: 1;
     min-height: 0;

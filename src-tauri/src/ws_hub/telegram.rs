@@ -103,7 +103,6 @@ enum Command<'a> {
     Help,
     Peers,
     List,
-    Plans,
     Send(&'a str, &'a str),
     To(&'a str),
     Sticky(Option<&'a str>),
@@ -165,7 +164,6 @@ fn parse(text: &str) -> Command<'_> {
         "/help" | "/h" | "/?" | "/start" if rest.is_empty() => Command::Help,
         "/peers" | "/p" | "/agents" | "/status" if rest.is_empty() => Command::Peers,
         "/list" | "/l" if rest.is_empty() => Command::List,
-        "/plans" if rest.is_empty() => Command::Plans,
         "/send" => {
             let Some((role, body)) = rest.split_once(char::is_whitespace) else {
                 return Command::Invalid;
@@ -414,7 +412,6 @@ async fn execute(
         Command::Invalid => CmdReply::Text("Unknown or invalid command. Use /help.".into()),
         Command::Peers => CmdReply::Text(cmd_peers(store).await),
         Command::List => CmdReply::Text(cmd_list(store).await),
-        Command::Plans => CmdReply::Text(cmd_plans(store).await),
         Command::Send(target, body) => {
             let resolved = resolve_role_or_number(target);
             cmd_send(&resolved, body, store, cfg).await
@@ -680,105 +677,6 @@ async fn cmd_list(store: &SessionStore) -> String {
         })
         .collect();
     format!("Peers by role ({}):\n{}", rows.len(), lines.join("\n"))
-}
-
-async fn cmd_plans(store: &SessionStore) -> String {
-    let mut plans: Vec<Value> = store
-        .plans
-        .lock()
-        .await
-        .values()
-        .filter(|plan| plan.get("status").and_then(Value::as_str) != Some("deleted"))
-        .cloned()
-        .collect();
-    if plans.is_empty() {
-        return "(no plans — call plan() from an agent to create one)".into();
-    }
-    plans.sort_by_key(|plan| {
-        std::cmp::Reverse(plan.get("createdAt").and_then(Value::as_u64).unwrap_or(0))
-    });
-    let blocks: Vec<String> = plans.iter().map(format_plan_block).collect();
-    let mut kept = Vec::new();
-    let mut bytes = 0usize;
-    for block in &blocks {
-        let next = block.len() + 2;
-        if bytes + next > 3200 {
-            break;
-        }
-        kept.push(block.clone());
-        bytes += next;
-    }
-    let hidden = plans.len().saturating_sub(kept.len());
-    let stuck = plans
-        .iter()
-        .filter(|p| {
-            matches!(
-                p.get("status").and_then(Value::as_str),
-                Some("failed" | "aborted")
-            )
-        })
-        .count();
-    let hidden_suffix = if hidden > 0 {
-        format!(", newest first, {hidden} older hidden")
-    } else {
-        String::new()
-    };
-    let stuck_suffix = if stuck > 0 {
-        format!(" — ⚠️ {stuck} failed/aborted")
-    } else {
-        String::new()
-    };
-    format!(
-        "Plans ({}{}{})\n\n{}",
-        plans.len(),
-        hidden_suffix,
-        stuck_suffix,
-        kept.join("\n\n")
-    )
-}
-
-fn format_plan_block(plan: &Value) -> String {
-    let status = plan
-        .get("status")
-        .and_then(Value::as_str)
-        .unwrap_or("pending");
-    let badge = match status {
-        "approved" => "🟦",
-        "executing" => "🟡",
-        "completed" => "🟢",
-        "failed" => "🔴",
-        "aborted" => "⚪",
-        _ => "⬛",
-    };
-    let goal = plan
-        .get("goal")
-        .and_then(Value::as_str)
-        .unwrap_or("(untitled plan)");
-    let mut lines = vec![format!("{badge} {goal} · {status}")];
-    if let Some(steps) = plan.get("steps").and_then(Value::as_array) {
-        for step in steps {
-            let step_status = step
-                .get("status")
-                .and_then(Value::as_str)
-                .unwrap_or("pending");
-            let glyph = match step_status {
-                "dispatched" => "➤",
-                "running" => "◉",
-                "done" => "✓",
-                "failed" => "✗",
-                "skipped" => "—",
-                _ => "·",
-            };
-            let id = step.get("id").and_then(Value::as_str).unwrap_or("?");
-            let assignee = step.get("assignee").and_then(Value::as_str).unwrap_or("?");
-            let summary = step.get("summary").and_then(Value::as_str).unwrap_or("");
-            lines.push(format!(
-                "  {glyph} {id} → {assignee} · {}",
-                trunc_for_reply(summary, 50)
-            ));
-        }
-    }
-    lines.join("\n")
 }
 
 async fn cmd_sticky(arg: Option<&str>, store: &SessionStore) -> String {
@@ -1359,7 +1257,6 @@ const HELP_EN: &[&str] = &[
     "/model <role> <model> — switch model (alias /m)",
     "/restart [role] — restart agent terminal",
     "/sticky [role|off] — set/view/clear default role for commands",
-    "/plans — list active and recent plans",
     "/retro [days] — local retrospective report (1–90, default 7)",
     "/help — this message",
 ];
@@ -1379,7 +1276,6 @@ const HELP_ZH_TW: &[&str] = &[
     "/model <角色> <模型> — 切換模型（同 /m）",
     "/restart [角色] — 重啟 agent 終端",
     "/sticky [角色|off] — 設定/檢視/清除預設角色",
-    "/plans — 查看目前與最近的計畫",
     "/retro [天數] — 本機回顧報告（1–90，預設 7）",
     "/help — 顯示此說明",
 ];
@@ -1399,7 +1295,6 @@ const HELP_ZH_CN: &[&str] = &[
     "/model <角色> <模型> — 切换模型（同 /m）",
     "/restart [角色] — 重启 agent 终端",
     "/sticky [角色|off] — 设置/查看/清除默认角色",
-    "/plans — 查看当前与最近的计划",
     "/retro [天数] — 本地回顾报告（1–90，默认 7）",
     "/help — 显示此说明",
 ];
@@ -1419,7 +1314,6 @@ const HELP_VN: &[&str] = &[
     "/model <role> <model> — đổi model (/m)",
     "/restart [role] — khởi động lại terminal agent",
     "/sticky [role|off] — đặt/xem/xóa role mặc định",
-    "/plans — xem các kế hoạch",
     "/retro [days] — báo cáo tổng kết cục bộ (1–90, mặc định 7)",
     "/help — tin nhắn này",
 ];
@@ -1550,7 +1444,6 @@ mod tests {
         assert_eq!(parse("/peers@my_crew_bot"), Command::Peers);
         assert_eq!(parse("/list"), Command::List);
         assert_eq!(parse("/l"), Command::List);
-        assert_eq!(parse("/plans"), Command::Plans);
         assert_eq!(parse("/help"), Command::Help);
         assert_eq!(parse("/h"), Command::Help);
         assert_eq!(parse("/?"), Command::Help);
