@@ -384,19 +384,45 @@ window.addEventListener('keydown', (e) => {
 
 (() => {
   const btnMore = document.getElementById('btn-more');
+  const topMore = document.getElementById('btn-workbench-more');
+  const topHost = document.getElementById('workbench-more');
+  const sidebar = document.getElementById('agent-sidebar');
   const moreMenu = document.getElementById('more-menu');
-  if (!btnMore || !moreMenu) return;
-  btnMore.addEventListener('click', (e) => {
-    e.stopPropagation();
-    moreMenu.classList.toggle('hidden');
-  });
-  const close = () => moreMenu.classList.add('hidden');
-  document.addEventListener('click', (e) => {
-    if (!moreMenu.classList.contains('hidden') && !moreMenu.contains(e.target as Node) && e.target !== btnMore) {
+  const sidebarHost = moreMenu?.parentElement;
+  if (!btnMore || !topMore || !topHost || !sidebar || !moreMenu || !sidebarHost) return;
+  const close = () => {
+    moreMenu.classList.add('hidden');
+    btnMore.setAttribute('aria-expanded', 'false');
+    topMore.setAttribute('aria-expanded', 'false');
+  };
+  const bind = (button: HTMLElement, host: HTMLElement) => {
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const opening = moreMenu.classList.contains('hidden') || moreMenu.parentElement !== host;
       close();
-    }
+      if (!opening) return;
+      host.appendChild(moreMenu);
+      moreMenu.classList.remove('hidden');
+      button.setAttribute('aria-expanded', 'true');
+    });
+  };
+  bind(btnMore, sidebarHost);
+  bind(topMore, topHost);
+  new MutationObserver(() => {
+    close();
+    (sidebar.classList.contains('sidebar-hidden') ? topHost : sidebarHost).appendChild(moreMenu);
+  }).observe(sidebar, { attributes: true, attributeFilter: ['class'] });
+  document.addEventListener('click', (event) => {
+    const target = event.target as Node;
+    if (!moreMenu.contains(target) && !btnMore.contains(target) && !topMore.contains(target)) close();
   });
-  moreMenu.addEventListener('click', () => close());
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !moreMenu.classList.contains('hidden')) close();
+  });
+  document.getElementById('btn-more-settings')?.addEventListener('click', () => {
+    document.getElementById('btn-settings')?.click();
+  });
+  moreMenu.addEventListener('click', close);
 })();
 
 // ========== Links Section removed in Phase 1 simplification ==========
