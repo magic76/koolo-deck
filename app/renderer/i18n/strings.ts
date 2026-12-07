@@ -94,6 +94,19 @@ interface TooltipStrings {
 }
 
 interface SidebarStrings {
+  workbenchTeam: string;
+  workbenchTitle: string;
+  workbenchOverview: string;
+  workbenchGrid: string;
+  workbenchNew: string;
+  workbenchSearch: string;
+  workbenchWorking: string;
+  workbenchWaiting: string;
+  workbenchIdle: string;
+  workbenchError: string;
+  workbenchOffline: string;
+  workbenchNoOutput: string;
+  workbenchFind: string;
   plans: string;
   activity: string;
   messages: string;
@@ -759,6 +772,19 @@ const en: Strings = {
     annotate: 'Screen monitor — select region for agent to watch',
   },
   sidebar: {
+    workbenchTeam: "Agent team",
+    workbenchTitle: "Terminal workbench",
+    workbenchOverview: "Overview",
+    workbenchGrid: "Grid",
+    workbenchNew: "New terminal",
+    workbenchSearch: "Quick search",
+    workbenchWorking: "Working",
+    workbenchWaiting: "Waiting",
+    workbenchIdle: "Idle",
+    workbenchError: "Error",
+    workbenchOffline: "Offline",
+    workbenchNoOutput: "No terminal output yet",
+    workbenchFind: "Find",
     plans: 'Plans',
     activity: 'Activity',
     messages: 'Messages',
@@ -1368,6 +1394,19 @@ const zhTW: Strings = {
     annotate: '螢幕監控 — 選取區塊讓 agent 監看',
   },
   sidebar: {
+    workbenchTeam: "Agent 團隊",
+    workbenchTitle: "終端工作台",
+    workbenchOverview: "總覽",
+    workbenchGrid: "格線",
+    workbenchNew: "新終端",
+    workbenchSearch: "快速搜尋",
+    workbenchWorking: "工作中",
+    workbenchWaiting: "等待中",
+    workbenchIdle: "閒置",
+    workbenchError: "錯誤",
+    workbenchOffline: "離線",
+    workbenchNoOutput: "尚無終端輸出",
+    workbenchFind: "尋找",
     plans: '計畫',
     activity: '活動',
     messages: '訊息',
@@ -1976,6 +2015,19 @@ const vn: Strings = {
     annotate: 'Theo dõi màn hình — chọn vùng để agent theo dõi',
   },
   sidebar: {
+    workbenchTeam: "Nhóm agent",
+    workbenchTitle: "Bàn làm việc terminal",
+    workbenchOverview: "Tổng quan",
+    workbenchGrid: "Lưới",
+    workbenchNew: "Terminal mới",
+    workbenchSearch: "Tìm nhanh",
+    workbenchWorking: "Đang làm việc",
+    workbenchWaiting: "Đang chờ",
+    workbenchIdle: "Rảnh",
+    workbenchError: "Lỗi",
+    workbenchOffline: "Ngoại tuyến",
+    workbenchNoOutput: "Chưa có dữ liệu terminal",
+    workbenchFind: "Tìm",
     plans: 'Kế hoạch',
     activity: 'Hoạt động',
     messages: 'Tin nhắn',
@@ -2586,6 +2638,19 @@ const zhCN: Strings = {
     annotate: '屏幕监控 — 选取区块让 agent 监看',
   },
   sidebar: {
+    workbenchTeam: "Agent 团队",
+    workbenchTitle: "终端工作台",
+    workbenchOverview: "总览",
+    workbenchGrid: "网格",
+    workbenchNew: "新终端",
+    workbenchSearch: "快速搜索",
+    workbenchWorking: "工作中",
+    workbenchWaiting: "等待中",
+    workbenchIdle: "空闲",
+    workbenchError: "错误",
+    workbenchOffline: "离线",
+    workbenchNoOutput: "尚无终端输出",
+    workbenchFind: "查找",
     plans: '计划',
     activity: '活动',
     messages: '消息',
