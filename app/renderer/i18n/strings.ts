@@ -40,21 +40,11 @@ interface WelcomeStrings {
   start: string;
 }
 
-interface FeatureGuideStrings {
-  title: string;
-  cta: string;
-  intro: { title: string; desc: string };
-  multiAgent: { name: string; desc: string };
-  browser: { name: string; desc: string };
-  plans: { name: string; desc: string };
-  step2: { title: string; desc: string; addRole: string };
-}
-
 interface TooltipStrings {
   forceRepaint: string;
   reloadWindow: string;
   switchMode: string;
-  collapseSidebar: string;
+
   detachPane: string;
   showSidebar: string;
   paneDetachedHint: string;
@@ -63,7 +53,7 @@ interface TooltipStrings {
   settings: string;
   manageRoles: string;
   browseMemory: string;
-  dailyDigest: string;
+
   watchOffice: string;
   sendFeedback: string;
   chatMode: string;
@@ -90,7 +80,7 @@ interface TooltipStrings {
   newRoleQuick: string;
   pickFolder: string;
   close: string;
-  annotate: string;
+
 }
 
 interface SidebarStrings {
@@ -112,34 +102,13 @@ interface SidebarStrings {
   messages: string;
   roles: string;
   memory: string;
-  digest: string;
+
   office: string;
   export: string;
   import: string;
   newTeam: string;
   newRole: string;
   topicBoard: string;
-}
-
-interface MyPagesStrings {
-  sectionLabel: string;
-  introParagraph: string;
-  createFolderHint: string;
-  gotIt: string;
-  howToAdd: string;
-  deletePage: string;
-  emptyState: string;
-  killAndRerun: string;
-  back: string;
-  helpTitleConfig: string;
-  helpTitleEmpty: string;
-  helpTypesLabel: string;
-  helpTypeExec: string;
-  helpTypeShell: string;
-  helpTypeIframe: string;
-  helpTypeHtml: string;
-  helpExampleLabel: string;
-  helpFieldsLabel: string;
 }
 
 interface LiveVoiceStrings {
@@ -607,20 +576,11 @@ interface Strings {
     paneMeta: Record<string, PaneMetaEntry>;
   };
   welcome: WelcomeStrings;
-  featureGuide: FeatureGuideStrings;
   tooltip: TooltipStrings;
   sidebar: SidebarStrings;
   pane: PaneStrings;
-  myPages: MyPagesStrings;
   liveVoice: LiveVoiceStrings;
   plans: PlansStrings;
-  annotate: {
-    permissionTitle: string;
-    permissionMsg: string;
-    permissionBtn: string;
-    monitorFabLabel: string;
-    monitorPrompt: string;
-  };
   msglog: MsglogStrings;
   tokenChip: TokenChipStrings;
   workflows: WorkflowsStrings;
@@ -720,20 +680,10 @@ const en: Strings = {
     ],
     start: 'Start using Koolo Deck',
   },
-  featureGuide: {
-    title: 'Koolo Deck Features',
-    cta: 'Get started →',
-    intro: { title: 'Multi-agent terminal workspace', desc: 'Koolo Deck runs multiple AI agents side by side. They share memory, message each other, and coordinate tasks.' },
-    multiAgent: { name: 'Multi-Agent', desc: 'Run Claude, Codex, or OpenCode side by side in one workspace. Agents share memory, message each other, and coordinate tasks — e.g. a manager agent splits work and dispatches to worker agents that run in parallel.' },
-    browser: { name: 'Browser', desc: 'Chrome companion extension lets an agent drive the page you are viewing — inspect React props/hooks, mock API responses, take screenshots, or draw a box on an element to resolve it straight to source file:line for editing.' },
-    plans: { name: 'Plans & Topics', desc: 'Multi-step plans let a manager split work into steps, dispatch to workers, and track progress — each step can run a verify hook like npm test. The topic board surfaces ambiguous decisions for your sign-off before agents act.' },
-    step2: { title: 'Create your first agent', desc: 'Click below to add a new role. Pick a template, fill in the details, and launch your first AI agent.', addRole: '+ Add new role' },
-  },
   tooltip: {
     forceRepaint: 'Force repaint (fix black-screen glitch)',
     reloadWindow: 'Refresh window layout',
     switchMode: 'Switch Lite/Pro mode',
-    collapseSidebar: 'Collapse sidebar',
     detachPane: 'Detach this pane to its own window',
     showSidebar: 'Hide / show sidebar',
     paneDetachedHint: 'Detached to its own window — close that window to bring it back.',
@@ -742,7 +692,6 @@ const en: Strings = {
     settings: 'Settings',
     manageRoles: 'Manage agent roles',
     browseMemory: 'Browse agent memory files',
-    dailyDigest: "Daily digest (today's team activity)",
     watchOffice: 'Watch agents in the office',
     sendFeedback: 'Send feedback / report a bug',
     chatMode: 'Chat mode (hide terminals, focus on messages)',
@@ -769,7 +718,6 @@ const en: Strings = {
     newRoleQuick: 'Create a new role quickly (name + cwd only)',
     pickFolder: 'Pick folder…',
     close: 'Close',
-    annotate: 'Screen monitor — select region for agent to watch',
   },
   sidebar: {
     workbenchTeam: "Agent team",
@@ -790,7 +738,6 @@ const en: Strings = {
     messages: 'Messages',
     roles: 'Roles',
     memory: 'Memory',
-    digest: 'Digest',
     office: 'Office',
     export: 'Export',
     import: 'Import',
@@ -1013,26 +960,6 @@ const en: Strings = {
       importBtn: 'Import workspace…',
     },
   },
-  myPages: {
-    sectionLabel: 'My Pages',
-    introParagraph: 'My Pages lets you pin shell output, exec commands, iframe URLs, or local HTML to the sidebar.',
-    createFolderHint: 'Create a folder at <code>~/.config/crew-deck/user-pages/&lt;slug&gt;/config.json</code>',
-    gotIt: 'Got it',
-    howToAdd: 'How to add pages',
-    deletePage: 'Delete page',
-    emptyState: 'No pages configured — click ? to add one',
-    killAndRerun: 'Kill and rerun',
-    back: 'Back',
-    helpTitleConfig: 'My Pages config format',
-    helpTitleEmpty: 'No pages yet',
-    helpTypesLabel: 'Types',
-    helpTypeExec: 'one-shot command.',
-    helpTypeShell: 'long-running (tail -f, watchers). App only.',
-    helpTypeIframe: 'embed a remote URL.',
-    helpTypeHtml: 'embed a local HTML file.',
-    helpExampleLabel: 'Example (exec)',
-    helpFieldsLabel: 'Fields',
-  },
   liveVoice: {
     title: 'Live',
     phaseIdle: 'Idle',
@@ -1243,13 +1170,6 @@ const en: Strings = {
     cancelBtn: 'Cancel',
     saveBtn: 'Save',
   },
-  annotate: {
-    permissionTitle: 'Screen Recording Permission Required',
-    permissionMsg: 'Koolo Deck needs Screen Recording permission to capture your screen. Click below to open System Settings, then enable Koolo Deck under Privacy & Security → Screen Recording, and relaunch the app.',
-    permissionBtn: 'Open System Settings',
-    monitorFabLabel: 'Capture monitored region & ask agent',
-    monitorPrompt: 'Use `crew_capture_region` to capture',
-  },
 };
 
 const zhTW: Strings = {
@@ -1342,20 +1262,10 @@ const zhTW: Strings = {
     ],
     start: '開始使用 Koolo Deck',
   },
-  featureGuide: {
-    title: 'Koolo Deck 功能',
-    cta: '開始使用 →',
-    intro: { title: '多 Agent 終端工作區', desc: 'Koolo Deck 同時運行多個 AI agent，共享記憶、互傳訊息、協調任務。' },
-    multiAgent: { name: '多 Agent', desc: '同一工作區同時跑 Claude、Codex 或 OpenCode。Agent 間共享記憶、互傳訊息、協調任務，例如 manager agent 拆工作後派給多個 worker agent 並行處理。' },
-    browser: { name: '瀏覽器', desc: 'Chrome companion extension 讓 agent 操作你正在看的頁面：inspect React props/hooks、mock API 回應、截圖，或在元素上畫框直接定位到源碼 file:line 來改。' },
-    plans: { name: '計畫 & 議題版', desc: '多步驟計畫讓 manager 拆工作、派 worker、追蹤進度，每步驟可跑 verify hook 如 npm test。議題版把模糊決策推給你簽核，agent 才動手。' },
-    step2: { title: '建立你的第一個 agent', desc: '點下方新增角色。選模板、填資料、啟動你的第一個 AI agent。', addRole: '+ 新增角色' },
-  },
   tooltip: {
     forceRepaint: '強制重繪（修黑屏）',
     reloadWindow: '重新整理視窗版面',
     switchMode: '切換 Lite/Pro 模式',
-    collapseSidebar: '收合側欄',
     detachPane: '把這個 pane 分離到獨立視窗',
     showSidebar: '隱藏／顯示側欄',
     paneDetachedHint: '已分離到另一個視窗 — 關掉那個視窗即可收回。',
@@ -1364,7 +1274,6 @@ const zhTW: Strings = {
     settings: '設定',
     manageRoles: '管理 agent roles',
     browseMemory: '瀏覽 agent 記憶檔',
-    dailyDigest: '每日摘要（今日團隊動態）',
     watchOffice: '看 agent 在辦公室',
     sendFeedback: '回報問題 / 送 feedback',
     chatMode: 'Chat 模式（隱藏 terminal，專注訊息）',
@@ -1391,7 +1300,6 @@ const zhTW: Strings = {
     newRoleQuick: '快速建立新 role（僅名稱 + cwd）',
     pickFolder: '選擇資料夾…',
     close: '關閉',
-    annotate: '螢幕監控 — 選取區塊讓 agent 監看',
   },
   sidebar: {
     workbenchTeam: "Agent 團隊",
@@ -1412,7 +1320,6 @@ const zhTW: Strings = {
     messages: '訊息',
     roles: '角色',
     memory: '記憶',
-    digest: '摘要',
     office: '辦公室',
     export: '匯出',
     import: '匯入',
@@ -1635,26 +1542,6 @@ const zhTW: Strings = {
       importBtn: '匯入 workspace…',
     },
   },
-  myPages: {
-    sectionLabel: 'My Pages',
-    introParagraph: 'My Pages 讓你把 shell 輸出、exec 指令、iframe URL 或本地 HTML 釘到側欄。',
-    createFolderHint: '在 <code>~/.config/crew-deck/user-pages/&lt;slug&gt;/config.json</code> 建立資料夾',
-    gotIt: '知道了',
-    howToAdd: '如何新增頁面',
-    deletePage: '刪除頁面',
-    emptyState: '尚未設定頁面 — 點擊 ? 來新增',
-    killAndRerun: '終止並重跑',
-    back: '返回',
-    helpTitleConfig: 'My Pages 設定格式',
-    helpTitleEmpty: '尚無頁面',
-    helpTypesLabel: '類型',
-    helpTypeExec: '一次性指令。',
-    helpTypeShell: '長時間執行（tail -f、watcher）。僅 app 內。',
-    helpTypeIframe: '嵌入遠端 URL。',
-    helpTypeHtml: '嵌入本地 HTML 檔。',
-    helpExampleLabel: '範例（exec）',
-    helpFieldsLabel: '欄位',
-  },
   liveVoice: {
     title: 'Live',
     phaseIdle: '待命',
@@ -1865,13 +1752,6 @@ const zhTW: Strings = {
     cancelBtn: '取消',
     saveBtn: '儲存',
   },
-  annotate: {
-    permissionTitle: '需要螢幕錄製權限',
-    permissionMsg: 'Koolo Deck 需要螢幕錄製權限才能擷取螢幕。點下方按鈕開啟系統設定，在「隱私權與安全性 → 螢幕錄製」啟用 Koolo Deck，再重開 app。',
-    permissionBtn: '開啟系統設定',
-    monitorFabLabel: '擷取監控區域並詢問 agent',
-    monitorPrompt: '請用 `crew_capture_region` 擷取',
-  },
 };
 const vn: Strings = {
   help: {
@@ -1963,20 +1843,10 @@ const vn: Strings = {
     ],
     start: 'Bắt đầu dùng Koolo Deck',
   },
-  featureGuide: {
-    title: 'Tính năng Koolo Deck',
-    cta: 'Bắt đầu →',
-    intro: { title: 'Workspace terminal đa agent', desc: 'Koolo Deck chạy nhiều AI agent song song. Chia sẻ bộ nhớ, nhắn tin qua agent, phối hợp nhiệm vụ.' },
-    multiAgent: { name: 'Đa Agent', desc: 'Chạy Claude, Codex, hoặc OpenCode song song trong một workspace. Các agent chia sẻ bộ nhớ, nhắn tin cho nhau, phối hợp nhiệm vụ — vd manager agent chia việc rồi giao cho nhiều worker agent chạy song song.' },
-    browser: { name: 'Trình duyệt', desc: 'Chrome companion extension cho agent điều khiển trang bạn đang xem: inspect props/hooks React, mock phản hồi API, chụp màn hình, hoặc vẽ khung trên phần tử để định vị thẳng về file:line nguồn mà sửa.' },
-    plans: { name: 'Kế hoạch & Chủ đề', desc: 'Kế hoạch nhiều bước cho manager chia việc, giao worker, theo dõi tiến độ — mỗi bước có thể chạy verify hook như npm test. Bảng chủ đề đưa quyết định mơ hồ cho bạn duyệt trước khi agent hành động.' },
-    step2: { title: 'Tạo agent đầu tiên', desc: 'Nhấn bên dưới để thêm role mới. Chọn template, điền thông tin, khởi động agent.', addRole: '+ Thêm role mới' },
-  },
   tooltip: {
     forceRepaint: 'Vẽ lại (sửa lỗi đen màn hình)',
     reloadWindow: 'Làm mới bố cục cửa sổ',
     switchMode: 'Chuyển chế độ Lite/Pro',
-    collapseSidebar: 'Thu gọn sidebar',
     detachPane: 'Tách pane này sang cửa sổ riêng',
     showSidebar: 'Ẩn / hiện sidebar',
     paneDetachedHint: 'Đã tách sang cửa sổ riêng — đóng cửa sổ đó để đưa về.',
@@ -1985,7 +1855,6 @@ const vn: Strings = {
     settings: 'Cài đặt',
     manageRoles: 'Quản lý agent roles',
     browseMemory: 'Duyệt file bộ nhớ agent',
-    dailyDigest: 'Tóm tắt hàng ngày (hoạt động team hôm nay)',
     watchOffice: 'Xem agent trong văn phòng',
     sendFeedback: 'Gửi phản hồi / báo lỗi',
     chatMode: 'Chế độ chat (ẩn terminal, tập trung tin nhắn)',
@@ -2012,7 +1881,6 @@ const vn: Strings = {
     newRoleQuick: 'Tạo role mới nhanh (chỉ tên + cwd)',
     pickFolder: 'Chọn thư mục…',
     close: 'Đóng',
-    annotate: 'Theo dõi màn hình — chọn vùng để agent theo dõi',
   },
   sidebar: {
     workbenchTeam: "Nhóm agent",
@@ -2033,7 +1901,6 @@ const vn: Strings = {
     messages: 'Tin nhắn',
     roles: 'Vai trò',
     memory: 'Bộ nhớ',
-    digest: 'Tóm tắt',
     office: 'Văn phòng',
     export: 'Xuất',
     import: 'Nhập',
@@ -2257,26 +2124,6 @@ const vn: Strings = {
       importBtn: 'Nhập workspace…',
     },
   },
-  myPages: {
-    sectionLabel: 'My Pages',
-    introParagraph: 'My Pages cho phép bạn ghim output shell, lệnh exec, URL iframe, hoặc HTML cục bộ lên sidebar.',
-    createFolderHint: 'Tạo thư mục tại <code>~/.config/crew-deck/user-pages/&lt;slug&gt;/config.json</code>',
-    gotIt: 'Đã hiểu',
-    howToAdd: 'Cách thêm trang',
-    deletePage: 'Xóa trang',
-    emptyState: 'Chưa cấu hình trang — nhấn ? để thêm',
-    killAndRerun: 'Dừng và chạy lại',
-    back: 'Quay lại',
-    helpTitleConfig: 'Định dạng cấu hình My Pages',
-    helpTitleEmpty: 'Chưa có trang',
-    helpTypesLabel: 'Loại',
-    helpTypeExec: 'lệnh một lần.',
-    helpTypeShell: 'chạy dài hạn (tail -f, watcher). Chỉ trong app.',
-    helpTypeIframe: 'nhúng URL từ xa.',
-    helpTypeHtml: 'nhúng tệp HTML cục bộ.',
-    helpExampleLabel: 'Ví dụ (exec)',
-    helpFieldsLabel: 'Trường',
-  },
   liveVoice: {
     title: 'Live',
     phaseIdle: 'Chờ',
@@ -2487,13 +2334,6 @@ const vn: Strings = {
     cancelBtn: 'Hủy',
     saveBtn: 'Lưu',
   },
-  annotate: {
-    permissionTitle: 'Cần quyền Quay màn hình',
-    permissionMsg: 'Koolo Deck cần quyền Quay màn hình để chụp màn hình của bạn. Nhấn bên dưới để mở Cài đặt hệ thống, bật Koolo Deck trong Quyền riêng tư & Bảo mật → Quay màn hình, rồi khởi động lại ứng dụng.',
-    permissionBtn: 'Mở Cài đặt hệ thống',
-    monitorFabLabel: 'Chụp vùng theo dõi và hỏi agent',
-    monitorPrompt: 'Dùng `crew_capture_region` để chụp',
-  },
 };
 
 const zhCN: Strings = {
@@ -2586,20 +2426,10 @@ const zhCN: Strings = {
     ],
     start: '开始使用 Koolo Deck',
   },
-  featureGuide: {
-    title: 'Koolo Deck 功能',
-    cta: '开始使用 →',
-    intro: { title: '多 Agent 终端工作区', desc: 'Koolo Deck 同时运行多个 AI agent，共享记忆、互传消息、协调任务。' },
-    multiAgent: { name: '多 Agent', desc: '同一工作区同时跑 Claude、Codex 或 OpenCode。Agent 间共享记忆、互传消息、协调任务，例如 manager agent 拆工作后派给多个 worker agent 并行处理。' },
-    browser: { name: '浏览器', desc: 'Chrome companion extension 让 agent 操作你正在看的页面：inspect React props/hooks、mock API 回应、截图，或在元素上画框直接定位到源码 file:line 来改。' },
-    plans: { name: '计划 & 议题版', desc: '多步骤计划让 manager 拆工作、派 worker、跟踪进度，每步骤可跑 verify hook 如 npm test。议题版把模糊决策推给你签核，agent 才动手。' },
-    step2: { title: '建立你的第一个 agent', desc: '点下方新增角色。选模板、填资料、启动你的第一个 AI agent。', addRole: '+ 新增角色' },
-  },
   tooltip: {
     forceRepaint: '强制重绘（修黑屏）',
     reloadWindow: '重新整理窗口布局',
     switchMode: '切换 Lite/Pro 模式',
-    collapseSidebar: '收合侧栏',
     detachPane: '把这个 pane 分离到独立窗口',
     showSidebar: '隐藏／显示侧栏',
     paneDetachedHint: '已分离到另一个窗口 — 关闭该窗口即可收回。',
@@ -2608,7 +2438,6 @@ const zhCN: Strings = {
     settings: '设置',
     manageRoles: '管理 agent roles',
     browseMemory: '浏览 agent 记忆档',
-    dailyDigest: '每日摘要（今日团队动态）',
     watchOffice: '看 agent 在办公室',
     sendFeedback: '回报问题 / 送 feedback',
     chatMode: 'Chat 模式（隐藏 terminal，专注讯息）',
@@ -2635,7 +2464,6 @@ const zhCN: Strings = {
     newRoleQuick: '快速创建新 role（仅名称 + cwd）',
     pickFolder: '选择文件夹…',
     close: '关闭',
-    annotate: '屏幕监控 — 选取区块让 agent 监看',
   },
   sidebar: {
     workbenchTeam: "Agent 团队",
@@ -2656,7 +2484,6 @@ const zhCN: Strings = {
     messages: '消息',
     roles: '角色',
     memory: '记忆',
-    digest: '摘要',
     office: '办公室',
     export: '导出',
     import: '导入',
@@ -2879,26 +2706,6 @@ const zhCN: Strings = {
       importBtn: '导入 workspace…',
     },
   },
-  myPages: {
-    sectionLabel: 'My Pages',
-    introParagraph: 'My Pages 让你把 shell 输出、exec 命令、iframe URL 或本地 HTML 钉到侧栏。',
-    createFolderHint: '在 <code>~/.config/crew-deck/user-pages/&lt;slug&gt;/config.json</code> 创建文件夹',
-    gotIt: '知道了',
-    howToAdd: '如何添加页面',
-    deletePage: '删除页面',
-    emptyState: '尚未配置页面 — 点击 ? 来添加',
-    killAndRerun: '终止并重跑',
-    back: '返回',
-    helpTitleConfig: 'My Pages 配置格式',
-    helpTitleEmpty: '尚无页面',
-    helpTypesLabel: '类型',
-    helpTypeExec: '一次性指令。',
-    helpTypeShell: '长时间运行（tail -f、watcher）。仅 app 内。',
-    helpTypeIframe: '嵌入远端 URL。',
-    helpTypeHtml: '嵌入本地 HTML 档。',
-    helpExampleLabel: '范例（exec）',
-    helpFieldsLabel: '栏位',
-  },
   liveVoice: {
     title: 'Live',
     phaseIdle: '待命',
@@ -3108,13 +2915,6 @@ const zhCN: Strings = {
     fieldPrompt: 'Prompt 句子',
     cancelBtn: '取消',
     saveBtn: '储存',
-  },
-  annotate: {
-    permissionTitle: '需要屏幕录制权限',
-    permissionMsg: 'Koolo Deck 需要屏幕录制权限才能截取你的屏幕。点击下方打开系统设置，在「隐私与安全 → 屏幕录制」中启用 Koolo Deck，然后重新启动 app。',
-    permissionBtn: '打开系统设置',
-    monitorFabLabel: '截取监控区域并询问 agent',
-    monitorPrompt: '请用 `crew_capture_region` 截取',
   },
 };
 
