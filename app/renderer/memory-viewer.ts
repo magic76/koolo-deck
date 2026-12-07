@@ -17,9 +17,7 @@ interface MemoryEntry {
   // role         — our remember() → <cwd>/.claude/memory/<role>.md
   // crew-shared  — cross-project team shared → ~/.claude/crew/AGENTS.md
   // crew-role    — cross-project role private → ~/.claude/crew/roles/<role>.md
-  // global       — Claude Code user-level (~/.claude/CLAUDE.md, MEMORY.md, memory/)
-  // cc-project   — Claude Code per-project auto-memory (~/.claude/projects/<slug>/memory/)
-  scope: 'shared' | 'role' | 'crew-shared' | 'crew-role' | 'global' | 'cc-project';
+  scope: 'shared' | 'role' | 'crew-shared' | 'crew-role';
 }
 
 const SCOPE_LABEL: Record<MemoryEntry['scope'], { icon: string; label: string }> = {
@@ -27,8 +25,6 @@ const SCOPE_LABEL: Record<MemoryEntry['scope'], { icon: string; label: string }>
   role:           { icon: '👤', label: 'role' },
   'crew-shared':  { icon: '🌐', label: 'crew-shared' },
   'crew-role':    { icon: '👤', label: 'crew-role' },
-  global:         { icon: '🌍', label: 'global' },
-  'cc-project':   { icon: '📋', label: 'cc-project' },
 };
 
 interface CrewDeckAPI {
@@ -37,7 +33,7 @@ interface CrewDeckAPI {
   memoryWrite?(args: { path: string; content: string }): Promise<{ ok: boolean; error?: string }>;
   memoryDelete?(args: { path: string }): Promise<{ ok: boolean; error?: string; alreadyGone?: boolean }>;
   memoryCreate?(args: {
-    scope: 'shared' | 'role' | 'global' | 'cc-project' | 'crew-shared' | 'crew-role';
+    scope: 'shared' | 'role' | 'crew-shared' | 'crew-role';
     cwd?: string;
     name?: string;
     content?: string;
@@ -203,12 +199,7 @@ function renderList(filter: string) {
     listEl.innerHTML = '<div class="mem-empty">No memory files yet. Agents write these via the <code>remember()</code> MCP tool.</div>';
     return;
   }
-  // Group: Crew Deck's own scopes first (shared then role), then Claude
-  // Code native ones (global + cc-project). Puts team-relevant entries
-  // at the top; label prefix "CLAUDE" on the latter two makes it obvious
-  // those are Claude Code's native memory, not Crew Deck's.
-  // Order: project-scoped Crew first, then cross-project Crew, then Claude native.
-  const groupOrder: MemoryEntry['scope'][] = ['role', 'crew-shared', 'global', 'cc-project', 'shared'];
+  const groupOrder: MemoryEntry['scope'][] = ['role', 'shared', 'crew-shared', 'crew-role'];
   const sorted = [...visible].sort((a, b) => {
     const g = groupOrder.indexOf(a.scope) - groupOrder.indexOf(b.scope);
     return g !== 0 ? g : b.mtime - a.mtime;
@@ -225,8 +216,6 @@ function renderList(filter: string) {
         e.scope === 'role' ? 'Crew role memory' :
         e.scope === 'crew-shared' ? 'Crew global' :
         e.scope === 'crew-role' ? 'Crew role (legacy)' :
-        e.scope === 'global' ? 'Claude global' :
-        e.scope === 'cc-project' ? 'Claude auto-memory' :
         String(e.scope)
       }`;
       listEl.appendChild(hdr);
@@ -326,83 +315,20 @@ async function renderRoleView() {
       </div>`;
   };
 
-  const autoBody = (() => {
-    const files = res.autoMemory?.files || [];
-    if (files.length === 0 && !res.autoMemory?.indexContent) return '<div class="mem-empty">(none)</div>';
-    // Group by frontmatter type.
-    const groups: Record<string, any[]> = {};
-    for (const f of files) {
-      const t = f.fmType || 'other';
-      (groups[t] ||= []).push(f);
-    }
-    const typeOrder = ['user', 'feedback', 'rule', 'reference', 'gotcha', 'project', 'other'];
-    const order = [...Object.keys(groups).filter((t) => typeOrder.includes(t)).sort((a, b) => typeOrder.indexOf(a) - typeOrder.indexOf(b)),
-                   ...Object.keys(groups).filter((t) => !typeOrder.includes(t)).sort()];
-    const indexRow = res.autoMemory?.indexContent
-      ? `<div class="mem-row scope-cc-project" data-path="${escapeAttr(res.autoMemory.indexPath)}">
-           <span class="mem-row-badge badge-cc-project">index</span>
-           <div class="mem-row-role">MEMORY.md</div>
-           <div class="mem-row-meta">${formatBytes(res.autoMemory.indexContent.length)}</div>
-         </div>` : '';
-    return indexRow + order.map((t) => `
-      <div class="mem-role-subgroup">${escapeHtml(t)} (${groups[t].length})</div>
-      ${groups[t].map((f) => {
-        const entry = findEntry(`${res.autoMemory.dir}/${f.name}`);
-        return entry ? fileRow(entry, f.fmName || f.name) : `
-          <div class="mem-row scope-cc-project" data-path="${escapeAttr(res.autoMemory.dir + '/' + f.name)}">
-            <span class="mem-row-badge badge-cc-project">${escapeHtml(f.fmType || '?')}</span>
-            <div class="mem-row-role">${escapeHtml(f.fmName || f.name)}</div>
-            <div class="mem-row-meta">${formatBytes(f.bytes)}</div>
-          </div>`;
-      }).join('')}
-    `).join('');
-  })();
-
-  const sharedEntry = findEntry(res.projectShared.path);
-  const rolePrivEntry = findEntry(res.rolePrivate.path);
-  const crewRoleEntry = findEntry(res.crewRole.path);
-
-  // Global + project CLAUDE.md entries
-  const globalClaudeEntry = res.global?.claudeMd?.exists ? findEntry(res.global.claudeMd.path) : null;
-  const globalMemoryEntry = res.global?.memoryMd?.exists ? findEntry(res.global.memoryMd.path) : null;
-  const projectClaudeEntry = res.projectClaude?.exists ? findEntry(res.projectClaude.path) : null;
-
-  const makeGlobalRow = (path: string, label: string, info: any, entry: MemoryEntry | null) => {
-    if (!info?.exists) return '';
-    if (entry) return fileRow(entry, label);
-    return `<div class="mem-row scope-global" data-path="${escapeAttr(path)}">
-      <span class="mem-row-badge badge-global">global</span>
-      <div class="mem-row-role">${escapeHtml(label)}</div>
-      <div class="mem-row-meta">${formatBytes(info.bytes)}</div>
-    </div>`;
-  };
-  const globalRows = [
-    makeGlobalRow(res.global?.claudeMd?.path, 'CLAUDE.md (global)', res.global?.claudeMd, globalClaudeEntry),
-    makeGlobalRow(res.global?.memoryMd?.path, 'MEMORY.md (global)', res.global?.memoryMd, globalMemoryEntry),
-  ].filter(Boolean);
-  const globalBody = globalRows.length > 0 ? globalRows.join('') : `<div class="mem-empty">(none)</div>`;
-
   const sections: Array<[string, string, string, boolean]> = [
-    ['claude', 'Claude global',
-      globalBody,
-      globalRows.length > 0],
-    ...(res.projectClaude?.exists ? [['claude', 'Claude project (CLAUDE.md)',
-      makeGlobalRow(res.projectClaude?.path, 'CLAUDE.md', res.projectClaude, projectClaudeEntry),
-      true] as [string, string, string, boolean]] : []),
-    ['crew', 'Crew role memory',
-      rolePrivEntry ? fileRow(rolePrivEntry) : `<div class="mem-empty">No role memory yet</div>`,
-      !!rolePrivEntry],
-    ['crew', 'Crew global',
-      (res.crewShared.files.length === 0) ? `<div class="mem-empty">(empty)</div>`
-        : res.crewShared.files.map((f: any) => {
-            const e = findEntry(`${res.crewShared.dir}/${f.name}`);
-            return e ? fileRow(e) : `<div class="mem-row scope-crew-shared"><span class="mem-row-badge badge-crew-shared">crew</span><div class="mem-row-role">${escapeHtml(f.name)}</div></div>`;
-          }).join(''),
-      res.crewShared.files.length > 0],
-    ['claude', 'Claude auto-memory',
-      autoBody,
-      (res.autoMemory?.files?.length || 0) > 0],
+    ['crew', 'Crew role memory', ...roleSection(res.rolePrivate?.path)],
+    ['crew', 'Crew project shared', ...roleSection(res.projectShared?.path)],
+    ['crew', 'Crew global', ...sharedSection()],
+    ['crew', 'Crew cross-project role', ...roleSection(res.crewRole?.path)],
   ];
+  function roleSection(path?: string): [string, boolean] {
+    const entry = path ? findEntry(path) : null;
+    return entry ? [fileRow(entry), true] : ['<div class="mem-empty">(none)</div>', false];
+  }
+  function sharedSection(): [string, boolean] {
+    const files = entries.filter(e => e.scope === 'crew-shared');
+    return files.length ? [files.map(e => fileRow(e)).join(''), true] : ['<div class="mem-empty">(none)</div>', false];
+  }
 
   listEl.innerHTML = sections.map(([key, title, body, hasContent]) => `
     <details class="mem-role-section" ${hasContent ? 'open' : ''}>
@@ -421,8 +347,6 @@ async function renderRoleView() {
       const path = row.getAttribute('data-path') || '';
       const entry = entries.find((e) => e.path === path);
       if (entry) { selectEntry(entry); return; }
-      // Entry not in scan results (e.g. project CLAUDE.md) — synthesize one
-      if (path) selectEntry({ path, cwd: '', role: '', size: 0, mtime: Date.now(), scope: 'global' });
     });
   });
 }
@@ -487,7 +411,7 @@ async function scan() {
     a.memoryScan({ cwds: Array.from(cwds) }),
     a.memoryGetHits?.() ?? {},
   ]);
-  entries = res.entries || [];
+  entries = (res.entries || []).filter(e => ['role', 'shared', 'crew-shared', 'crew-role'].includes(e.scope));
   hitsData = hits || {};
   entries.sort((a, b) => b.mtime - a.mtime); // most-recently-written first
   if (viewMode === 'role' && selectedRoleView) {
@@ -644,7 +568,7 @@ export function initMemoryViewer(): void {
     const scope = scopeSelect.value;
     // crew-shared now lives at ~/.claude/crew/shared/<slug>.md — needs name (slug).
     // crew-role lives at ~/.claude/crew/roles/<role>.md — needs name (role).
-    const needsCwd = scope === 'shared' || scope === 'role' || scope === 'cc-project';
+    const needsCwd = scope === 'shared' || scope === 'role';
     const needsName = scope !== 'shared';
     cwdLabel.style.display = needsCwd ? '' : 'none';
     if (cwdSelect) cwdSelect.style.display = needsCwd ? '' : 'none';
@@ -665,7 +589,7 @@ export function initMemoryViewer(): void {
     // If the current selection is an advanced scope and we're hiding them,
     // snap back to the default `role` so the user doesn't submit an option
     // they can no longer see.
-    if (!show && scopeSelect.value && ['crew-role', 'crew-shared', 'global', 'cc-project'].includes(scopeSelect.value)) {
+    if (!show && scopeSelect.value && ['crew-role', 'crew-shared'].includes(scopeSelect.value)) {
       scopeSelect.value = 'role';
       syncNewDialogFields();
     }
@@ -697,7 +621,7 @@ export function initMemoryViewer(): void {
     const name = nameInput?.value.trim() || '';
     const cwd = cwdSelect?.value || '';
     const content = contentInput?.value || '';
-    const needsCwd = scope === 'shared' || scope === 'role' || scope === 'cc-project';
+    const needsCwd = scope === 'shared' || scope === 'role';
     const needsName = scope !== 'shared';
     if (needsCwd && !cwd) { if (newStatus) { newStatus.textContent = 'Pick a cwd.'; newStatus.style.color = '#f44'; } return; }
     if (needsName && !name) { if (newStatus) { newStatus.textContent = 'Enter a name.'; newStatus.style.color = '#f44'; } return; }
