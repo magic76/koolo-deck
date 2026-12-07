@@ -47,10 +47,11 @@
         <div id="agent-sidebar-footer">
           <div class="sidebar-footer-row">
             <button id="btn-new-agent" title="New terminal" data-i18n-title="tooltip.newTerminal">+</button>
-            <button id="btn-more" title="More" data-i18n-title="tooltip.more">⋯</button>
+            <button id="btn-more" title="More" data-i18n-title="tooltip.more" aria-controls="more-menu" aria-expanded="false">⋯</button>
             <button id="btn-settings" title="Settings" data-i18n-title="tooltip.settings">&#x2699;</button>
           </div>
           <div id="more-menu" class="hidden">
+            <button id="btn-more-settings" type="button" data-i18n-title="tooltip.settings">⚙ <span data-i18n="tooltip.settings">Settings</span></button>
             <button id="btn-manage-roles" title="Manage agent roles" data-i18n-title="tooltip.manageRoles">👥 <span data-i18n="sidebar.roles">Roles</span></button>
             <button id="btn-sidebar-memory" title="Browse agent memory files" data-i18n-title="tooltip.browseMemory">🧠 <span data-i18n="sidebar.memory">Memory</span></button>
           </div>
@@ -82,6 +83,7 @@
             </div>
           </div>
           <button id="btn-crew-restore" type="button" aria-keyshortcuts="Meta+Backslash Control+Backslash" aria-expanded="false" data-i18n-title="tooltip.showCrewPanel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 1-8 8H4l2-4a8 8 0 1 1 14-4Z"/></svg><span data-i18n="sidebar.messages">Messages</span><span id="workbench-unread-count">0</span></button>
+          <div id="workbench-more"><button id="btn-workbench-more" type="button" title="More" data-i18n-title="tooltip.more" aria-controls="more-menu" aria-expanded="false">⋯</button></div>
         </div>
         <div id="workspace-content">
       <!-- CardModal — agent-triggered HTML modal (show_card MCP tool).
