@@ -3278,7 +3278,7 @@ window.addEventListener(
     // The top bar is a strip above the panes that no native view ever covers,
     // so a click there is not a request to hide the terminals — parking on it
     // stranded the views every time someone reached for one of its buttons.
-    if (el?.closest("#terminal-top-bar")) return;
+    if (el?.closest("#terminal-top-bar, #workbench-top #btn-crew-restore, #workbench-top #btn-workbench-search, #workbench-active-head")) return;
     // An agent's card popup has no backdrop, so the clicks below land beside
     // it — and unparking there brought the panes back over the popup, out of
     // sight and out of reach. It holds the panes away until it is closed.
@@ -3290,7 +3290,7 @@ window.addEventListener(
       unparkNativeTerms();
       return;
     }
-    if (el?.closest("#terminal-container")) {
+    if (el?.closest("#terminal-container, .workbench-preview")) {
       unparkNativeTerms();
       return;
     }
