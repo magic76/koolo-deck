@@ -346,58 +346,6 @@ body.term-transparent .xterm .xterm-viewport {
   border-radius: 32px 0 0 32px;
 }
 
-/* Annotate monitor FAB — floating action button shown when a screen
-   region is being monitored. Click injects a preset prompt into the
-   focused terminal asking the agent to call crew_capture_region.
-   position:fixed so it floats over the terminal regardless of scroll,
-   anchored to the bottom-right of the app window. */
-.annotate-monitor-fab {
-  position: fixed;
-  bottom: 100px;
-  right: 11px;
-  z-index: 700;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: 1px solid var(--border-strong, #444);
-  background: var(--accent, #4a9);
-  color: #fff;
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-.annotate-monitor-fab:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 18px rgba(0,0,0,0.55);
-}
-.annotate-monitor-fab.hidden { display: none; }
-
-/* My Pages view — top-level sibling of #terminal-container and
-   #settings-view. Gets the same full-height flex-column treatment so
-   MyPageView.svelte's flex:1 children (shell output, iframe) can fill
-   the viewport. Without this the container collapses to its children's
-   intrinsic height and shell output like `commands` gets clipped. */
-#user-page-view {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-/* Svelte mount wrapper — must propagate the flex-column so the
-   component's .header + .body siblings lay out full-height. */
-#my-page-view-mount {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
 /* Teams settings section */
 .team-row {
   border: 1px solid var(--border);
