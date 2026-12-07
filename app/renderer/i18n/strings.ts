@@ -85,6 +85,8 @@ interface TooltipStrings {
 
 interface SidebarStrings {
   workbenchTeam: string;
+  memoryAdvanced: string;
+  memoryScopeHint: string;
   workbenchTitle: string;
   workbenchOverview: string;
   workbenchGrid: string;
@@ -696,7 +698,7 @@ const en: Strings = {
     sendFeedback: 'Send feedback / report a bug',
     chatMode: 'Chat mode (hide terminals, focus on messages)',
     layoutConfig: 'Layout config',
-    showCrewPanel: 'Show crew panel',
+    showCrewPanel: "Show or hide messages (Cmd/Ctrl+\\\\)",
     collapseExpand: 'Collapse / expand (Cmd+\\)',
     switchLayout: 'Switch layout',
     isolatedTeam: 'Isolated — peers only see this team',
@@ -721,6 +723,8 @@ const en: Strings = {
   },
   sidebar: {
     workbenchTeam: "Agent team",
+    memoryAdvanced: "Show advanced scopes",
+    memoryScopeHint: "Displays Koolo Deck memory only.",
     workbenchTitle: "Terminal workbench",
     workbenchOverview: "Overview",
     workbenchGrid: "Grid",
@@ -1278,7 +1282,7 @@ const zhTW: Strings = {
     sendFeedback: '回報問題 / 送 feedback',
     chatMode: 'Chat 模式（隱藏 terminal，專注訊息）',
     layoutConfig: '版面設定',
-    showCrewPanel: '顯示 crew 面板',
+    showCrewPanel: "顯示或隱藏訊息（Cmd/Ctrl+\\\\）",
     collapseExpand: '收合 / 展開 (Cmd+\\)',
     switchLayout: '切換版面',
     isolatedTeam: '隔離 — peers 只看到這個 team',
@@ -1303,6 +1307,8 @@ const zhTW: Strings = {
   },
   sidebar: {
     workbenchTeam: "Agent 團隊",
+    memoryAdvanced: "顯示進階範圍",
+    memoryScopeHint: "僅顯示 Koolo Deck 記憶。",
     workbenchTitle: "終端工作台",
     workbenchOverview: "總覽",
     workbenchGrid: "格線",
@@ -1859,7 +1865,7 @@ const vn: Strings = {
     sendFeedback: 'Gửi phản hồi / báo lỗi',
     chatMode: 'Chế độ chat (ẩn terminal, tập trung tin nhắn)',
     layoutConfig: 'Cấu hình bố cục',
-    showCrewPanel: 'Hiển thị panel crew',
+    showCrewPanel: "Hiện hoặc ẩn tin nhắn (Cmd/Ctrl+\\\\)",
     collapseExpand: 'Thu gọn / mở rộng (Cmd+\\)',
     switchLayout: 'Chuyển bố cục',
     isolatedTeam: 'Cô lập — peers chỉ thấy team này',
@@ -1884,6 +1890,8 @@ const vn: Strings = {
   },
   sidebar: {
     workbenchTeam: "Nhóm agent",
+    memoryAdvanced: "Hiện phạm vi nâng cao",
+    memoryScopeHint: "Chỉ hiển thị bộ nhớ Koolo Deck.",
     workbenchTitle: "Bàn làm việc terminal",
     workbenchOverview: "Tổng quan",
     workbenchGrid: "Lưới",
@@ -2442,7 +2450,7 @@ const zhCN: Strings = {
     sendFeedback: '回报问题 / 送 feedback',
     chatMode: 'Chat 模式（隐藏 terminal，专注讯息）',
     layoutConfig: '版面设定',
-    showCrewPanel: '显示 crew 面板',
+    showCrewPanel: "显示或隐藏消息（Cmd/Ctrl+\\\\）",
     collapseExpand: '收合 / 展开 (Cmd+\\)',
     switchLayout: '切换版面',
     isolatedTeam: '隔离 — peers 只看到这个 team',
@@ -2467,6 +2475,8 @@ const zhCN: Strings = {
   },
   sidebar: {
     workbenchTeam: "Agent 团队",
+    memoryAdvanced: "显示高级范围",
+    memoryScopeHint: "仅显示 Koolo Deck 记忆。",
     workbenchTitle: "终端工作台",
     workbenchOverview: "总览",
     workbenchGrid: "网格",
