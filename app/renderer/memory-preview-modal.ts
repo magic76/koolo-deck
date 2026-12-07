@@ -1,5 +1,5 @@
 // "Preview recall() for this role" — opens a read-only modal showing what a
-// given role would see across crew recall() + Claude Code auto-memory. The
+// given role would see across the four Deck memory scopes. The
 // idea is to give the user a single pane that mirrors the role's actual
 // perspective so they can decide what to curate without piecing
 // together multiple filesystem hops themselves.
