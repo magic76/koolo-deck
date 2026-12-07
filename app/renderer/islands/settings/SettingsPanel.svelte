@@ -98,7 +98,7 @@
     { pane: 'roles', category: 'Agents', section: 'Agent Roles', label: 'Agent Roles', keywords: ['role', 'agent', 'config', 'manage', 'sidebar'] },
     { pane: 'models', category: 'Agents', section: 'Claude models', label: 'Claude models', keywords: ['model', 'claude', 'ai', 'sonnet', 'opus'] },
     { pane: 'models', category: 'Agents', section: 'OpenCode models', label: 'OpenCode models', keywords: ['model', 'opencode', 'glm'] },
-    { pane: 'workflows', category: 'Agents', section: 'Workflow templates', label: 'Workflow templates', keywords: ['workflow', 'template', 'plan', 'markdown'] },
+    { pane: 'workflows', category: 'Agents', section: 'Workflow templates', label: 'Workflow templates', keywords: ['workflow', 'template', 'markdown'] },
     { pane: 'presets', category: 'Agents', section: 'Presets', label: 'Presets', keywords: ['preset', 'quick', 'fab', 'prompt', 'shortcut'] },
     { pane: 'integrations', category: 'Integrations', section: 'Browser Extension', label: 'Browser Extension', keywords: ['browser', 'extension', 'chrome', 'companion'] },
     { pane: 'mcp-servers', category: 'Integrations', section: 'MCP Servers', label: 'MCP Servers', keywords: ['mcp', 'server', 'tool', 'registry'] },

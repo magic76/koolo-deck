@@ -36,13 +36,6 @@ export function getDefaultPresets(): PresetItem[] {
       prompt: s.presets.topicBoard.prompt,
       builtIn: true,
     },
-    {
-      id: 'builtin-plan',
-      label: s.presets.plan.label,
-      icon: '📑',
-      prompt: s.presets.plan.prompt,
-      builtIn: true,
-    },
   ];
 }
 

@@ -10,7 +10,6 @@ import { setGridSlotRoles, applyGridSpec, getGridSlotRoles } from '../../termina
 import { bumpTerminals } from '../../stores/terminals.js';
 import { get as getStore } from 'svelte/store';
 import { messages as msglogMessages } from '../msglog/store.js';
-import { plansById } from '../plans/store.js';
 
 const STORAGE_KEY_API = 'crew_deck_gemini_api_key';
 const STORAGE_KEY_VOICE = 'crew_deck_live_voice';
@@ -234,7 +233,10 @@ class LiveAudioPlayer {
   markTurnComplete() { this.node.port.postMessage({ type: 'turn-complete' }); }
   playChunk(f32: Float32Array, rate = 24000) {
     if (!f32.length) return;
-    if (audioContext?.state === 'suspended') audioContext.resume().catch(() => {});
+    if (audioContext && audioContext.state !== 'running') {
+      console.warn('[Live] playChunk while AudioContext state =', audioContext.state);
+      audioContext.resume().catch(() => {});
+    }
     const copy = f32 instanceof Float32Array ? f32 : new Float32Array(f32);
     this.node.port.postMessage({ type: 'output', samples: copy.buffer, sampleRate: rate }, [copy.buffer]);
   }
@@ -261,19 +263,6 @@ function getSessionContext(): string {
   if (availableRoles.length) {
     const roleNames = availableRoles.slice(0, 20).map((r: any) => r.role).join(', ');
     parts.push(`【Assignable roles】${roleNames}`);
-  }
-
-  const plans = getStore(plansById);
-  if (plans.size) {
-    const active = [...plans.values()].filter((p: any) => p.status === 'approved' || p.status === 'executing');
-    if (active.length) {
-      const planLines = active.slice(0, 3).map((p: any) => {
-        const done = p.steps.filter((s: any) => s.status === 'completed').length;
-        const total = p.steps.length;
-        return `  ${p.goal} (${done}/${total} done)`;
-      });
-      parts.push(`【Active plans】\n${planLines.join('\n')}`);
-    }
   }
 
   const msgs = getStore(msglogMessages) || [];
@@ -1260,8 +1249,11 @@ async function onWsMessage(event: MessageEvent) {
         // Infra-level block: drop the model's audio chunk entirely when muted —
         // never decode or enqueue it. The text transcript still streams above.
         if (!muted) {
+          const mime = String(inline.mimeType || inline.mime_type || '');
+          const rateMatch = /rate=(\d+)/i.exec(mime);
+          const rate = rateMatch ? Number(rateMatch[1]) || 24000 : 24000;
           const f32 = base64ToFloat32(inline.data);
-          audioPlayer?.playChunk(f32, 24000);
+          audioPlayer?.playChunk(f32, rate);
           currentTurnHadAudio = true;
         }
       }
@@ -1281,7 +1273,17 @@ async function onWsMessage(event: MessageEvent) {
     isModelTurnComplete = true;
     audioPlayer?.markTurnComplete();
     if (currentTurnInput.trim()) appendTranscript('user', currentTurnInput.trim());
-    if (currentTurnOutput.trim()) appendTranscript('model', currentTurnOutput.trim());
+    if (currentTurnOutput.trim()) {
+      appendTranscript('model', currentTurnOutput.trim());
+      if (!currentTurnHadAudio && !getStore(aiAudioMuted)) {
+        console.warn('[Live] turnComplete with transcript but no audio chunks received');
+      }
+    }
+    console.log('[Live] turnComplete', {
+      hadAudio: currentTurnHadAudio,
+      ctxState: audioContext?.state,
+      stillPlaying: Boolean(audioPlayer?.activeSources.length),
+    });
     const stillPlaying = audioPlayer?.activeSources.length;
     setPhase(stillPlaying ? 'draining' : 'listening');
     if (!stillPlaying) audioPlayer?.setCaptureEnabled(true);
@@ -1540,19 +1542,40 @@ export async function setTypeMode(v: boolean) {
 }
 
 export async function startLiveSession() {
+  if (ws) return;
+  // Create and unlock AudioContext synchronously inside the click gesture
+  // BEFORE any `await`, otherwise Safari/WKWebView drops user activation
+  // and leaves playback suspended during the first AI turn.
+  const ctx = new AudioContext({ sampleRate: 48000 });
+  const resumePromise = ctx.resume().catch(() => {});
+
   const r = await chrome.storage.local.get([STORAGE_KEY_API]) as any;
   const key: string = r[STORAGE_KEY_API] || '';
-  if (!key) { errorMessage.set('請先在設定填入 Gemini API Key'); return; }
-  if (ws) return;
+  if (!key) {
+    ctx.close().catch(() => {});
+    errorMessage.set('請先在設定填入 Gemini API Key');
+    return;
+  }
   errorMessage.set('');
   transcript.set([]);
   sessionClosedByUs = false;
+  isMuted.set(false);
   setPhase('connecting');
 
   try {
-    audioContext = new AudioContext({ sampleRate: 48000 });
+    audioContext = ctx;
+    await resumePromise;
     await audioContext.audioWorklet.addModule(new URL('./live-audio-worklet.js', import.meta.url));
     audioPlayer = new LiveAudioPlayer(audioContext);
+    // Prime CoreAudio output path with a 1-sample silent buffer so output
+    // hardware is awake before the first model audio chunk arrives.
+    try {
+      const silent = audioContext.createBuffer(1, 1, audioContext.sampleRate);
+      const src = audioContext.createBufferSource();
+      src.buffer = silent;
+      src.connect(audioContext.destination);
+      src.start();
+    } catch {}
 
     const listen = (window as any).__TAURI__?.event?.listen;
     usingNativeMic = !!listen;
@@ -1560,6 +1583,8 @@ export async function startLiveSession() {
       // Bundled app: the tauri:// scheme is a non-secure context, so
       // navigator.mediaDevices is undefined. Capture the mic natively (Rust
       // cpal) and receive 16 kHz mono frames as mic-chunk events instead.
+      let silentFrames = 0;
+      let warnedZeroMic = false;
       micErrorUnlisten = await listen('mic-error', (e: any) => {
         errorMessage.set(`麥克風失敗：${e?.payload || 'unknown'}`);
       });
@@ -1575,11 +1600,29 @@ export async function startLiveSession() {
           return;
         }
         let sum = 0;
-        for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
+        let peak = 0;
+        for (let i = 0; i < samples.length; i++) {
+          const s = samples[i];
+          sum += s * s;
+          const a = Math.abs(s);
+          if (a > peak) peak = a;
+        }
+        if (peak === 0) {
+          silentFrames += 1;
+          if (!warnedZeroMic && silentFrames >= 60) {
+            warnedZeroMic = true;
+            appendTranscript('system', '⚠️ 麥克風輸入全為靜音（請檢查系統設定 → 隱私權與安全性 → 麥克風權限，或改用已簽章的 Koolo Deck.app）');
+          }
+        } else {
+          silentFrames = 0;
+        }
         updateMicLevel(Math.sqrt(sum / samples.length));
         sendAudioChunk(samples);
       });
       await tauriInvoke('start_microphone');
+      if (audioContext.state !== 'running') {
+        await audioContext.resume().catch(() => {});
+      }
     } else {
       // Browser / dev over http://localhost (a secure context): Web Audio API.
       micStream = await navigator.mediaDevices.getUserMedia({
@@ -1596,6 +1639,7 @@ export async function startLiveSession() {
       });
     }
   } catch (e) {
+    cleanupAudio();
     errorMessage.set(`麥克風/Audio 失敗：${(e as Error).message}`);
     setPhase('idle');
     return;
@@ -1994,12 +2038,14 @@ function wireLiveWs() {
     if (reconnectAttempts < MAX_RECONNECT) {
       reconnectAttempts += 1;
       setPhase('connecting');
-      appendTranscript('system', resumeHandle ? '🔄 連線中斷，接回中…' : '🔄 連線中斷，重連中…');
+      const why = e.reason ? ` (${e.code}: ${e.reason})` : ` (code ${e.code})`;
+      appendTranscript('system', resumeHandle ? `🔄 連線中斷，接回中…${why}` : `🔄 連線中斷，重連中…${why}`);
       const delay = Math.min(4000, 400 * 2 ** (reconnectAttempts - 1));
       if (reconnectTimer) clearTimeout(reconnectTimer);
       reconnectTimer = setTimeout(() => { if (!sessionClosedByUs) wireLiveWs(); }, delay);
     } else {
-      errorMessage.set(`連線中斷，重連失敗 (code ${e.code})`);
+      const why = e.reason ? ` (${e.code}: ${e.reason})` : ` (code ${e.code})`;
+      errorMessage.set(`連線中斷，重連失敗${why}`);
       stopCallTimer();
       cleanupAudio();
       setPhase('idle');

@@ -99,7 +99,6 @@ interface SidebarStrings {
   workbenchOffline: string;
   workbenchNoOutput: string;
   workbenchFind: string;
-  plans: string;
   activity: string;
   messages: string;
   roles: string;
@@ -151,63 +150,6 @@ interface LiveVoiceStrings {
   pendingConfirm: string;
   sent: string;
   cancelled: string;
-}
-
-interface PlansStrings {
-  panelTitle: string;
-  newPlan: string;
-  newPlanTitle: string;
-  toggleDeletedTitle: string;
-  showDeleted: string;
-  hideDeleted: string;
-  clear: string;
-  clearTitle: string;
-  emptyState: string;
-  clickToExpand: string;
-  clickToCollapse: string;
-  viewOriginalTitle: string;
-  restoreTitle: string;
-  purgeTitle: string;
-  hideTitle: string;
-  doneCount: string;
-  expected: string;
-  approveDispatch: string;
-  edit: string;
-  discard: string;
-  abort: string;
-  markDoneTitle: string;
-  markDone: string;
-  dependsOn: string;
-  appendedBy: string;
-  unknown: string;
-  dispatchSummaryTitle: string;
-  replySummaryTitle: string;
-  appendedMidFlowTitle: string;
-  viewModalTitle: string;
-  readOnlyBanner: (status: string) => string;
-  ownerLabel: string;
-  createdLabel: string;
-  approvedLabel: string;
-  statusLabelField: string;
-  userDescription: string;
-  workflowSelections: string;
-  stepsCount: (n: number) => string;
-  appendedTag: string;
-  dependsOnLabel: string;
-  close: string;
-  statusLabels: {
-    pending: string;
-    dispatched: string;
-    running: string;
-    done: string;
-    failed: string;
-    skipped: string;
-    approved: string;
-    executing: string;
-    completed: string;
-    aborted: string;
-    deleted: string;
-  };
 }
 
 interface MsglogStrings {
@@ -313,7 +255,6 @@ interface PresetsStrings {
   spawnWorker: { label: string; prompt: string };
   showCard: { label: string; prompt: string };
   topicBoard: { label: string; prompt: string };
-  plan: { label: string; prompt: string };
   paneTitle: string;
   paneHint: string;
   builtinSection: string;
@@ -582,7 +523,6 @@ interface Strings {
   sidebar: SidebarStrings;
   pane: PaneStrings;
   liveVoice: LiveVoiceStrings;
-  plans: PlansStrings;
   msglog: MsglogStrings;
   tokenChip: TokenChipStrings;
   workflows: WorkflowsStrings;
@@ -604,7 +544,6 @@ const en: Strings = {
     ],
     features: [
       { label: 'Memory', desc: 'Knowledge that survives across sessions.<br>`remember()` writes, `recall()` reads — four scopes: role / shared / crew-role / crew-shared.<br>e.g. save "BE returns A not B" as a gotcha; the next agent reads it automatically, no re-explaining.' },
-      { label: 'Plans', desc: 'Manager splits work into steps, dispatches to multiple workers, tracks progress.<br>Each step can carry a `verify` hook running `npm test` to catch self-report blind spots.<br>e.g. a 5-step migration fanned out to 3 workers in parallel — see who\'s stuck at a glance.' },
       { label: 'Cmd+K palette', desc: 'Quick role switch or message dispatch.<br>Cmd+K opens it, type to filter by role / tag / cwd; Send mode uses `to <role> <msg>` without switching focus.<br>e.g. ask worker-B about progress while watching worker-A, no need to switch over.' },
       { label: 'switch_model', desc: 'Swap model mid-session without losing conversation history.<br>Use the sidebar switcher, or the agent\'s `switch_model` tool.<br>e.g. explore on Sonnet to save cost, switch to Opus to wrap up with precision.' },
       { label: 'Chrome Extension', desc: 'Lets an agent drive the browser and inspect the page you\'re looking at.<br>`inspect_react` reads props/hooks, `mock_api` intercepts fetch, draw a box to get `file:line`.<br>e.g. say "this button is too small", draw a box, the agent edits the source directly.' },
@@ -646,7 +585,7 @@ const en: Strings = {
       'general':        { title: 'General', sub: 'Quick start, agent behaviour, onboarding' },
       'roles':          { title: 'Roles', sub: 'Pre-configured agent role cards' },
       'models':         { title: 'Models', sub: 'Claude and OpenCode model lists' },
-      'workflows':      { title: 'Workflows', sub: 'Workflow templates for plan creation' },
+      'workflows':      { title: 'Workflows', sub: 'Workflow templates' },
       'presets':        { title: 'Presets', sub: 'Quick prompt presets for the 💭 FAB' },
       'integrations':   { title: 'Browser Extension', sub: 'Chrome companion extension' },
       'mcp-servers':    { title: 'MCP Servers', sub: 'Model Context Protocol server registry' },
@@ -737,7 +676,6 @@ const en: Strings = {
     workbenchOffline: "Offline",
     workbenchNoOutput: "No terminal output yet",
     workbenchFind: "Find",
-    plans: 'Plans',
     activity: 'Activity',
     messages: 'Messages',
     roles: 'Roles',
@@ -937,7 +875,7 @@ const en: Strings = {
     },
     telegram: {
       remoteLabel: 'Allow remote commands',
-      remoteHint: 'Private chat only. Commands: /help, /peers (/p, /status), /list, /send (or @role / to role), /s (screenshot), /d (live dashboard), /check, /press, /explain, /cancel, /model, /restart, /sticky, /plans, /retro. Start the agent locally first; do not share the bot with other services.',
+      remoteHint: 'Private chat only. Commands: /help, /peers (/p, /status), /list, /send (or @role / to role), /s (screenshot), /d (live dashboard), /check, /press, /explain, /cancel, /model, /restart, /sticky, /retro. Start the agent locally first; do not share the bot with other services.',
       title: 'Telegram',
       enabledLabel: 'Enabled',
       hint: 'Receive agent <code>notify_user</code> events on your phone via a Telegram bot. Setup flow: message <code>@BotFather</code> in Telegram → create a new bot → paste the bot token below → message your bot from Telegram → click <b>Auto-detect</b> to fill the chat id. Stored locally in <code>~/.koolo-deck/state.json</code>.',
@@ -955,7 +893,7 @@ const en: Strings = {
     },
     workflows: {
       title: 'Workflow templates',
-      hint: 'Markdown files under <code>~/.koolo-deck/workflows/</code>. Used by the <strong>+ New Plan</strong> modal\'s Workflow picker — selected templates get inlined into the plan\'s Context.',
+      hint: 'Markdown files under <code>~/.koolo-deck/workflows/</code>.',
     },
     workspaceIO: {
       title: 'Workspace',
@@ -1002,62 +940,6 @@ const en: Strings = {
     pendingConfirm: 'Pending confirmation',
     sent: 'Sent',
     cancelled: 'Cancelled',
-  },
-  plans: {
-    panelTitle: 'Plans',
-    newPlan: '+ New Plan',
-    newPlanTitle: 'Create a plan and assign it to a role — opens form, one click to dispatch',
-    toggleDeletedTitle: 'Toggle soft-deleted plans (hidden by default)',
-    showDeleted: 'Show deleted',
-    hideDeleted: 'Hide deleted',
-    clear: 'Clear',
-    clearTitle: 'Hide every completed / failed / aborted plan (soft-delete — restorable)',
-    emptyState: 'No plans yet. When an agent calls plan(), the tree appears here.',
-    clickToExpand: 'Click to expand',
-    clickToCollapse: 'Click to collapse',
-    viewOriginalTitle: 'View original plan spec (read-only)',
-    restoreTitle: 'Restore this plan',
-    purgeTitle: 'Purge permanently (unrecoverable)',
-    hideTitle: 'Hide this plan (file stays on disk — toggle "Show deleted" to restore)',
-    doneCount: 'done',
-    expected: 'Expected:',
-    approveDispatch: '✓ Approve & dispatch',
-    edit: '✏ Edit',
-    discard: '✖ Discard',
-    abort: '✖ Abort',
-    markDoneTitle: 'Force this step to done (use when the worker finished but forgot report_done)',
-    markDone: '✓ Mark done',
-    dependsOn: 'depends on',
-    appendedBy: 'appended by',
-    unknown: 'unknown',
-    dispatchSummaryTitle: "Dispatcher's handoff summary",
-    replySummaryTitle: "Worker's report_done summary",
-    appendedMidFlowTitle: 'Added mid-flow on',
-    viewModalTitle: 'Plan — original spec',
-    readOnlyBanner: (status) => `🔒 Read-only — plan is ${status}. Mid-flight edits don't reach already-dispatched workers.`,
-    ownerLabel: 'Owner',
-    createdLabel: 'Created',
-    approvedLabel: 'Approved',
-    statusLabelField: 'Status',
-    userDescription: 'User description',
-    workflowSelections: 'Workflow selections',
-    stepsCount: (n) => `Steps (${n})`,
-    appendedTag: 'appended',
-    dependsOnLabel: 'depends on:',
-    close: 'Close',
-    statusLabels: {
-      pending: 'Pending',
-      dispatched: 'Dispatched',
-      running: 'Running',
-      done: 'Done',
-      failed: 'Failed',
-      skipped: 'Skipped',
-      approved: 'Approved',
-      executing: 'Executing',
-      completed: 'Completed',
-      aborted: 'Aborted',
-      deleted: 'Deleted',
-    },
   },
   msglog: {
     title: 'Messages',
@@ -1157,7 +1039,6 @@ const en: Strings = {
     spawnWorker: { label: 'Spawn new role', prompt: 'Create a new role using mcp__crew__spawn_worker, roleName: <new-name>, cwd: <path>' },
     showCard: { label: 'Explain it as a card', prompt: 'Explain your last answer to me properly as a card (mcp__crew__show_card with markdown): conclusion first, then why, then detail; draw a flow or a comparison table where it helps.' },
     topicBoard: { label: 'New topic', prompt: 'Open a new topic using mcp__crew__topic_board_push, question:' },
-    plan: { label: 'Create plan', prompt: 'Create a plan using mcp__crew__plan, goal:, steps:' },
     paneTitle: 'Presets',
     paneHint: 'Quick prompt panel. Click the 💭 icon → select a preset → text goes into terminal → edit params → Enter. Built-in presets showcase crew MCP features and cannot be deleted. You can add custom presets.',
     builtinSection: 'Built-in',
@@ -1189,7 +1070,6 @@ const zhTW: Strings = {
     ],
     features: [
       { label: 'Memory', desc: '記住跨 session 不掉的知識。<br>`remember()` 寫、`recall()` 讀，四種 scope：role / shared / crew-role / crew-shared。<br>例：把「BE 回 A 不回 B」存成 gotcha，下個 agent 開工自動讀到，不用你重講。' },
-      { label: 'Plans', desc: 'manager 拆工作成步驟、派給多個 worker、追蹤進度。<br>每步驟可帶 `verify` hook 跑 `npm test`，防 worker 自評盲點。<br>例：一次遷移拆 5 步給 3 個 worker 並行，誰卡住一眼看到。' },
       { label: 'Cmd+K palette', desc: '快速切 role 或傳訊。<br>Cmd+K 開、打字過濾 role / tag / cwd，Send mode 用 `to <role> <msg>` 不切 focus 直接傳。<br>例：盯 worker-A 時想問 worker-B 進度，不用切過去。' },
       { label: 'switch_model', desc: 'session 中換 model，不丟對話 history。<br>側欄切換器、或 agent `switch_model` 都行。<br>例：探索階段用 Sonnet 省錢、收尾用 Opus 補精度。' },
       { label: 'Chrome Extension', desc: '讓 agent 操作瀏覽器、查改你正在看的頁面。<br>`inspect_react` 讀 props/hooks、`mock_api` 攔 fetch、畫框拿 `file:line`。<br>例：你說「這按鈕太小」畫個框，agent 直接改到源碼。' },
@@ -1231,7 +1111,7 @@ const zhTW: Strings = {
       'general':        { title: '一般', sub: '快速開始、agent 行為、onboarding' },
       'roles':          { title: 'Roles', sub: '預設 agent role 卡片' },
       'models':         { title: 'Models', sub: 'Claude 與 OpenCode model 清單' },
-      'workflows':      { title: 'Workflows', sub: 'plan 建立用的 workflow 模板' },
+      'workflows':      { title: 'Workflows', sub: 'Workflow 模板' },
       'integrations':   { title: '瀏覽器擴充', sub: 'Chrome companion 擴充' },
       'mcp-servers':    { title: 'MCP Servers', sub: 'Model Context Protocol server 登錄' },
       'notifications':  { title: '通知', sub: '音效與 Telegram 推送' },
@@ -1321,7 +1201,6 @@ const zhTW: Strings = {
     workbenchOffline: "離線",
     workbenchNoOutput: "尚無終端輸出",
     workbenchFind: "尋找",
-    plans: '計畫',
     activity: '活動',
     messages: '訊息',
     roles: '角色',
@@ -1521,7 +1400,7 @@ const zhTW: Strings = {
     },
     telegram: {
       remoteLabel: '允許遠端指令',
-      remoteHint: '僅限私人聊天室本人。指令：/help、/peers（/p、/status）、/list、/send（或 @角色 / to 角色）、/s（截圖）、/d（即時監控）、/check、/press、/explain、/cancel、/model、/restart、/sticky、/plans、/retro。先在本機啟動 Agent；請勿與其他服務共用此 Bot。',
+      remoteHint: '僅限私人聊天室本人。指令：/help、/peers（/p、/status）、/list、/send（或 @角色 / to 角色）、/s（截圖）、/d（即時監控）、/check、/press、/explain、/cancel、/model、/restart、/sticky、/retro。先在本機啟動 Agent；請勿與其他服務共用此 Bot。',
       title: 'Telegram',
       enabledLabel: '啟用',
       hint: '透過 Telegram bot 在手機接收 agent 的 <code>notify_user</code> 事件。設定流程：在 Telegram 中傳訊給 <code>@BotFather</code> → 建立新 bot → 將 bot token 貼到下方 → 從 Telegram 傳訊給你的 bot → 點擊 <b>自動偵測</b> 填入 chat id。儲存在本機 <code>~/.koolo-deck/state.json</code>。',
@@ -1539,7 +1418,7 @@ const zhTW: Strings = {
     },
     workflows: {
       title: 'Workflow 模板',
-      hint: '<code>~/.koolo-deck/workflows/</code> 下的 Markdown 檔案。供 <strong>+ New Plan</strong> 模態的 Workflow 選擇器使用 — 選中的模板會被內嵌到 plan 的 Context。',
+      hint: '<code>~/.koolo-deck/workflows/</code> 下的 Markdown 檔案。',
     },
     workspaceIO: {
       title: 'Workspace',
@@ -1586,62 +1465,6 @@ const zhTW: Strings = {
     pendingConfirm: '待確認',
     sent: '已送出',
     cancelled: '已取消',
-  },
-  plans: {
-    panelTitle: 'Plans',
-    newPlan: '+ New Plan',
-    newPlanTitle: '建立 plan 並指派給 role — 開啟表單，一鍵派發',
-    toggleDeletedTitle: '切換顯示已刪除的 plan（預設隱藏）',
-    showDeleted: '顯示已刪除',
-    hideDeleted: '隱藏已刪除',
-    clear: '清除',
-    clearTitle: '隱藏所有已完成 / 失敗 / 中止的 plan（軟刪除 — 可還原）',
-    emptyState: '尚無 plan。當 agent 呼叫 plan() 時，樹狀結構會出現在這裡。',
-    clickToExpand: '點擊展開',
-    clickToCollapse: '點擊收合',
-    viewOriginalTitle: '檢視原始 plan 規格（唯讀）',
-    restoreTitle: '還原此 plan',
-    purgeTitle: '永久清除（無法復原）',
-    hideTitle: '隱藏此 plan（檔案仍在磁碟 — 切換「顯示已刪除」來還原）',
-    doneCount: '完成',
-    expected: '預期參與：',
-    approveDispatch: '✓ 核准並派發',
-    edit: '✏ 編輯',
-    discard: '✖ 捨棄',
-    abort: '✖ 中止',
-    markDoneTitle: '強制將此步驟標為完成（用於 worker 完成但忘記 report_done 時）',
-    markDone: '✓ 標為完成',
-    dependsOn: '依賴於',
-    appendedBy: '附加者',
-    unknown: '未知',
-    dispatchSummaryTitle: 'Dispatcher 的交接摘要',
-    replySummaryTitle: 'Worker 的 report_done 摘要',
-    appendedMidFlowTitle: '中途新增於',
-    viewModalTitle: 'Plan — 原始規格',
-    readOnlyBanner: (status) => `🔒 唯讀 — plan 狀態為 ${status}。中途編輯不會傳達到已派發的 worker。`,
-    ownerLabel: '擁有者',
-    createdLabel: '建立時間',
-    approvedLabel: '核准時間',
-    statusLabelField: '狀態',
-    userDescription: '使用者描述',
-    workflowSelections: 'Workflow 選擇',
-    stepsCount: (n) => `步驟 (${n})`,
-    appendedTag: '已附加',
-    dependsOnLabel: '依賴於：',
-    close: '關閉',
-    statusLabels: {
-      pending: '待處理',
-      dispatched: '已派發',
-      running: '執行中',
-      done: '完成',
-      failed: '失敗',
-      skipped: '已跳過',
-      approved: '已核准',
-      executing: '執行中',
-      completed: '已完成',
-      aborted: '已中止',
-      deleted: '已刪除',
-    },
   },
   msglog: {
     title: '訊息',
@@ -1741,7 +1564,6 @@ const zhTW: Strings = {
     spawnWorker: { label: '建立新角色', prompt: '幫我建立新角色，用 mcp__crew__spawn_worker，roleName：<新名>, cwd：<路徑>' },
     showCard: { label: '用卡片說明', prompt: '把你剛才的回答用卡片好好跟我說明（mcp__crew__show_card，用 markdown）：先講結論，再講原因和細節，需要時畫流程圖或比較表。' },
     topicBoard: { label: '建立新議題', prompt: '幫我開一個新議題，用 mcp__crew__topic_board_push，問題：' },
-    plan: { label: '建立計畫', prompt: '幫我建一個計畫，用 mcp__crew__plan，目標：，步驟：' },
     paneTitle: 'Presets',
     paneHint: '快捷 prompt 面板。點右下角 💭 icon 選 preset → 句子塞進 terminal → 改參數 → Enter。Default presets 展示 crew MCP 功能，不可刪除。可新增自訂 presets。',
     builtinSection: '內建',
@@ -1772,7 +1594,6 @@ const vn: Strings = {
     ],
     features: [
       { label: 'Memory', desc: 'Kiến thức tồn tại qua các session.<br>`remember()` ghi, `recall()` đọc — bốn scope: role / shared / crew-role / crew-shared.<br>vd: lưu "BE trả A không trả B" làm gotcha; agent sau tự đọc, không cần giải thích lại.' },
-      { label: 'Plans', desc: 'Manager chia việc thành bước, giao cho nhiều worker, theo dõi tiến độ.<br>Mỗi bước có thể gắn `verify` hook chạy `npm test` để chặn tự báo cáo sai.<br>vd: một migration 5 bước chia 3 worker song song — nhìn một cái biết ai kẹt.' },
       { label: 'Cmd+K palette', desc: 'Chuyển role hoặc gửi tin nhanh.<br>Cmd+K mở, gõ lọc role / tag / cwd; Send mode dùng `to <role> <msg>` không chuyển focus.<br>vd: hỏi worker-B tiến độ khi đang theo dõi worker-A, không cần chuyển qua.' },
       { label: 'switch_model', desc: 'Đổi model giữa session mà không mất lịch sử trò chuyện.<br>Dùng bộ chuyển sidebar, hoặc `switch_model` của agent.<br>vd: khám phá bằng Sonnet tiết kiệm, đổi sang Opus khi hoàn tất cho chính xác.' },
       { label: 'Chrome Extension', desc: 'Cho agent điều khiển trình duyệt, xem/sửa trang bạn đang mở.<br>`inspect_react` đọc props/hooks, `mock_api` chặn fetch, vẽ khung lấy `file:line`.<br>vd: nói "nút này nhỏ quá", vẽ khung, agent sửa luôn ở mã nguồn.' },
@@ -1814,7 +1635,7 @@ const vn: Strings = {
       'general':        { title: 'Chung', sub: 'Bắt đầu nhanh, hành vi agent, onboarding' },
       'roles':          { title: 'Roles', sub: 'Thẻ agent role đã cấu hình sẵn' },
       'models':         { title: 'Models', sub: 'Danh sách model Claude và OpenCode' },
-      'workflows':      { title: 'Workflows', sub: 'Mẫu workflow để tạo plan' },
+      'workflows':      { title: 'Workflows', sub: 'Mẫu workflow' },
       'integrations':   { title: 'Tiện ích trình duyệt', sub: 'Tiện ích companion Chrome' },
       'mcp-servers':    { title: 'MCP Servers', sub: 'Đăng ký server Model Context Protocol' },
       'notifications':  { title: 'Thông báo', sub: 'Âm thanh và gửi qua Telegram' },
@@ -1904,7 +1725,6 @@ const vn: Strings = {
     workbenchOffline: "Ngoại tuyến",
     workbenchNoOutput: "Chưa có dữ liệu terminal",
     workbenchFind: "Tìm",
-    plans: 'Kế hoạch',
     activity: 'Hoạt động',
     messages: 'Tin nhắn',
     roles: 'Vai trò',
@@ -2105,7 +1925,7 @@ const vn: Strings = {
     },
     telegram: {
       remoteLabel: 'Cho phép lệnh từ xa',
-      remoteHint: 'Chỉ chat riêng. Lệnh: /help, /peers (/p, /status), /list, /send (hoặc @role / to role), /s (chụp màn hình), /d (dashboard trực tiếp), /check, /press, /explain, /cancel, /model, /restart, /sticky, /plans, /retro. Khởi động agent tại máy trước; không dùng chung bot với dịch vụ khác.',
+      remoteHint: 'Chỉ chat riêng. Lệnh: /help, /peers (/p, /status), /list, /send (hoặc @role / to role), /s (chụp màn hình), /d (dashboard trực tiếp), /check, /press, /explain, /cancel, /model, /restart, /sticky, /retro. Khởi động agent tại máy trước; không dùng chung bot với dịch vụ khác.',
       title: 'Telegram',
       enabledLabel: 'Bật',
       hint: 'Nhận sự kiện <code>notify_user</code> của agent trên điện thoại qua Telegram bot. Luồng thiết lập: nhắn tin <code>@BotFather</code> trong Telegram → tạo bot mới → dán bot token bên dưới → nhắn tin bot từ Telegram → nhấn <b>Tự động phát hiện</b> để điền chat id. Lưu cục bộ trong <code>~/.koolo-deck/state.json</code>.',
@@ -2123,7 +1943,7 @@ const vn: Strings = {
     },
     workflows: {
       title: 'Mẫu Workflow',
-      hint: 'Tệp Markdown trong <code>~/.koolo-deck/workflows/</code>. Dùng bởi bộ chọn Workflow trong modal <strong>+ New Plan</strong> — mẫu được chọn sẽ được nhúng vào Context của plan.',
+      hint: 'Tệp Markdown trong <code>~/.koolo-deck/workflows/</code>.',
     },
     workspaceIO: {
       title: 'Workspace',
@@ -2170,62 +1990,6 @@ const vn: Strings = {
     pendingConfirm: 'Chờ xác nhận',
     sent: 'Đã gửi',
     cancelled: 'Đã hủy',
-  },
-  plans: {
-    panelTitle: 'Plans',
-    newPlan: '+ New Plan',
-    newPlanTitle: 'Tạo plan và gán cho role — mở form, một click để dispatch',
-    toggleDeletedTitle: 'Bật/tắt plan đã xóa (ẩn theo mặc định)',
-    showDeleted: 'Hiện đã xóa',
-    hideDeleted: 'Ẩn đã xóa',
-    clear: 'Xóa',
-    clearTitle: 'Ẩn mọi plan đã hoàn thành / thất bại / hủy (xóa mềm — có thể khôi phục)',
-    emptyState: 'Chưa có plan. Khi agent gọi plan(), cây sẽ xuất hiện ở đây.',
-    clickToExpand: 'Nhấn để mở rộng',
-    clickToCollapse: 'Nhấn để thu gọn',
-    viewOriginalTitle: 'Xem spec plan gốc (chỉ đọc)',
-    restoreTitle: 'Khôi phục plan này',
-    purgeTitle: 'Xóa vĩnh viễn (không thể phục hồi)',
-    hideTitle: 'Ẩn plan này (tệp vẫn trên đĩa — bật "Hiện đã xóa" để khôi phục)',
-    doneCount: 'xong',
-    expected: 'Dự kiến:',
-    approveDispatch: '✓ Duyệt & dispatch',
-    edit: '✏ Sửa',
-    discard: '✖ Bỏ',
-    abort: '✖ Hủy',
-    markDoneTitle: 'Buộc bước này thành xong (dùng khi worker xong nhưng quên report_done)',
-    markDone: '✓ Đánh dấu xong',
-    dependsOn: 'phụ thuộc vào',
-    appendedBy: 'thêm bởi',
-    unknown: 'không xác định',
-    dispatchSummaryTitle: 'Tóm tắt handoff của dispatcher',
-    replySummaryTitle: 'Tóm tắt report_done của worker',
-    appendedMidFlowTitle: 'Thêm giữa luồng vào',
-    viewModalTitle: 'Plan — spec gốc',
-    readOnlyBanner: (status) => `🔒 Chỉ đọc — plan đang ${status}. Chỉnh sửa giữa luồng không đến worker đã dispatch.`,
-    ownerLabel: 'Chủ sở hữu',
-    createdLabel: 'Tạo lúc',
-    approvedLabel: 'Duyệt lúc',
-    statusLabelField: 'Trạng thái',
-    userDescription: 'Mô tả người dùng',
-    workflowSelections: 'Lựa chọn workflow',
-    stepsCount: (n) => `Bước (${n})`,
-    appendedTag: 'đã thêm',
-    dependsOnLabel: 'phụ thuộc vào:',
-    close: 'Đóng',
-    statusLabels: {
-      pending: 'Chờ xử lý',
-      dispatched: 'Đã dispatch',
-      running: 'Đang chạy',
-      done: 'Xong',
-      failed: 'Thất bại',
-      skipped: 'Bỏ qua',
-      approved: 'Đã duyệt',
-      executing: 'Đang thực thi',
-      completed: 'Hoàn thành',
-      aborted: 'Đã hủy',
-      deleted: 'Đã xóa',
-    },
   },
   msglog: {
     title: 'Tin nhắn',
@@ -2325,7 +2089,6 @@ const vn: Strings = {
     spawnWorker: { label: 'Tạo vai trò mới', prompt: 'Tạo vai trò mới bằng mcp__crew__spawn_worker, roleName: <tên-mới>, cwd: <đường-dẫn>' },
     showCard: { label: 'Giải thích bằng thẻ', prompt: 'Giải thích câu trả lời vừa rồi của bạn cho tôi bằng một thẻ (mcp__crew__show_card với markdown): kết luận trước, rồi lý do, rồi chi tiết; vẽ sơ đồ hoặc bảng so sánh khi cần.' },
     topicBoard: { label: 'Chủ đề mới', prompt: 'Mở chủ đề mới bằng mcp__crew__topic_board_push, câu hỏi:' },
-    plan: { label: 'Tạo kế hoạch', prompt: 'Tạo kế hoạch bằng mcp__crew__plan, mục tiêu:, bước:' },
     paneTitle: 'Presets',
     paneHint: 'Bảng prompt nhanh. Nhấn icon 💭 → chọn preset → văn bản vào terminal → chỉnh tham số → Enter. Presets tích hợp sẵn giới thiệu tính năng crew MCP, không thể xóa. Bạn có thể thêm preset tùy chỉnh.',
     builtinSection: 'Tích hợp sẵn',
@@ -2357,7 +2120,6 @@ const zhCN: Strings = {
     ],
     features: [
       { label: 'Memory', desc: '记住跨 session 不丢的知识。<br>`remember()` 写、`recall()` 读，四种 scope：role / shared / crew-role / crew-shared。<br>例：把「BE 回 A 不回 B」存成 gotcha，下个 agent 开工自动读到，不用你重讲。' },
-      { label: 'Plans', desc: 'manager 拆工作成步骤、派给多个 worker、跟踪进度。<br>每步骤可带 `verify` hook 跑 `npm test`，防 worker 自评盲点。<br>例：一次迁移拆 5 步给 3 个 worker 并行，谁卡住一眼看到。' },
       { label: 'Cmd+K palette', desc: '快速切 role 或传讯。<br>Cmd+K 打开、打字过滤 role / tag / cwd，Send mode 用 `to <role> <msg>` 不切 focus 直接传。<br>例：盯 worker-A 时想问 worker-B 进度，不用切过去。' },
       { label: 'switch_model', desc: 'session 中换 model，不丢对话 history。<br>侧栏切换器、或 agent `switch_model` 都行。<br>例：探索阶段用 Sonnet 省钱、收尾用 Opus 补精度。' },
       { label: 'Chrome Extension', desc: '让 agent 操作浏览器、查改你正在看的页面。<br>`inspect_react` 读 props/hooks、`mock_api` 拦 fetch、画框拿 `file:line`。<br>例：你说「这按钮太小」画个框，agent 直接改到源码。' },
@@ -2399,7 +2161,7 @@ const zhCN: Strings = {
       'general':        { title: '通用', sub: '快速开始、agent 行为、onboarding' },
       'roles':          { title: 'Roles', sub: '预设 agent role 卡片' },
       'models':         { title: 'Models', sub: 'Claude 与 OpenCode model 清单' },
-      'workflows':      { title: 'Workflows', sub: 'plan 建立用的 workflow 模板' },
+      'workflows':      { title: 'Workflows', sub: 'Workflow 模板' },
       'integrations':   { title: '浏览器扩展', sub: 'Chrome companion 扩展' },
       'mcp-servers':    { title: 'MCP Servers', sub: 'Model Context Protocol server 注册' },
       'notifications':  { title: '通知', sub: '音效與 Telegram 推送' },
@@ -2489,7 +2251,6 @@ const zhCN: Strings = {
     workbenchOffline: "离线",
     workbenchNoOutput: "尚无终端输出",
     workbenchFind: "查找",
-    plans: '计划',
     activity: '活动',
     messages: '消息',
     roles: '角色',
@@ -2689,7 +2450,7 @@ const zhCN: Strings = {
     },
     telegram: {
       remoteLabel: '允许远程指令',
-      remoteHint: '仅限私人聊天本人。指令：/help、/peers（/p、/status）、/list、/send（或 @角色 / to 角色）、/s（截图）、/d（实时监控）、/check、/press、/explain、/cancel、/model、/restart、/sticky、/plans、/retro。先在本机启动 Agent；请勿与其他服务共用此 Bot。',
+      remoteHint: '仅限私人聊天本人。指令：/help、/peers（/p、/status）、/list、/send（或 @角色 / to 角色）、/s（截图）、/d（实时监控）、/check、/press、/explain、/cancel、/model、/restart、/sticky、/retro。先在本机启动 Agent；请勿与其他服务共用此 Bot。',
       title: 'Telegram',
       enabledLabel: '启用',
       hint: '通过 Telegram bot 在手机接收 agent 的 <code>notify_user</code> 事件。设置流程：在 Telegram 中传讯给 <code>@BotFather</code> → 建立新 bot → 将 bot token 贴到下方 → 从 Telegram 传讯给你的 bot → 点击 <b>自动检测</b> 填入 chat id。保存在本机 <code>~/.koolo-deck/state.json</code>。',
@@ -2707,7 +2468,7 @@ const zhCN: Strings = {
     },
     workflows: {
       title: 'Workflow 模板',
-      hint: '<code>~/.koolo-deck/workflows/</code> 下的 Markdown 档案。供 <strong>+ New Plan</strong> 模态的 Workflow 选择器使用 — 选中的模板会被内嵌到 plan 的 Context。',
+      hint: '<code>~/.koolo-deck/workflows/</code> 下的 Markdown 档案。',
     },
     workspaceIO: {
       title: 'Workspace',
@@ -2754,62 +2515,6 @@ const zhCN: Strings = {
     pendingConfirm: '待确认',
     sent: '已送出',
     cancelled: '已取消',
-  },
-  plans: {
-    panelTitle: 'Plans',
-    newPlan: '+ New Plan',
-    newPlanTitle: '创建 plan 并指派给 role — 打开表单，一键派发',
-    toggleDeletedTitle: '切换显示已删除的 plan（默认隐藏）',
-    showDeleted: '显示已删除',
-    hideDeleted: '隐藏已删除',
-    clear: '清除',
-    clearTitle: '隐藏所有已完成 / 失败 / 中止的 plan（软删除 — 可还原）',
-    emptyState: '尚无 plan。当 agent 调用 plan() 时，树状结构会出现在这里。',
-    clickToExpand: '点击展开',
-    clickToCollapse: '点击收合',
-    viewOriginalTitle: '查看原始 plan 规格（只读）',
-    restoreTitle: '还原此 plan',
-    purgeTitle: '永久清除（无法复原）',
-    hideTitle: '隐藏此 plan（文件仍在磁盘 — 切换「显示已删除」来还原）',
-    doneCount: '完成',
-    expected: '预期参与：',
-    approveDispatch: '✓ 核准并派发',
-    edit: '✏ 编辑',
-    discard: '✖ 丢弃',
-    abort: '✖ 中止',
-    markDoneTitle: '强制将此步骤标为完成（用于 worker 完成但忘记 report_done 时）',
-    markDone: '✓ 标为完成',
-    dependsOn: '依赖于',
-    appendedBy: '附加者',
-    unknown: '未知',
-    dispatchSummaryTitle: 'Dispatcher 的交接摘要',
-    replySummaryTitle: 'Worker 的 report_done 摘要',
-    appendedMidFlowTitle: '中途新增于',
-    viewModalTitle: 'Plan — 原始规格',
-    readOnlyBanner: (status) => `🔒 只读 — plan 状态为 ${status}。中途编辑不会传达至已派发的 worker。`,
-    ownerLabel: '拥有者',
-    createdLabel: '创建时间',
-    approvedLabel: '核准时间',
-    statusLabelField: '状态',
-    userDescription: '用户描述',
-    workflowSelections: 'Workflow 选择',
-    stepsCount: (n) => `步骤 (${n})`,
-    appendedTag: '已附加',
-    dependsOnLabel: '依赖于：',
-    close: '关闭',
-    statusLabels: {
-      pending: '待处理',
-      dispatched: '已派发',
-      running: '执行中',
-      done: '完成',
-      failed: '失败',
-      skipped: '已跳过',
-      approved: '已核准',
-      executing: '执行中',
-      completed: '已完成',
-      aborted: '已中止',
-      deleted: '已删除',
-    },
   },
   msglog: {
     title: '消息',
@@ -2909,7 +2614,6 @@ const zhCN: Strings = {
     spawnWorker: { label: '建立新角色', prompt: '帮我建立新角色，用 mcp__crew__spawn_worker，roleName：<新名>, cwd：<路径>' },
     showCard: { label: '用卡片说明', prompt: '把你刚才的回答用卡片好好跟我说明（mcp__crew__show_card，用 markdown）：先讲结论，再讲原因和细节，需要时画流程图或比较表。' },
     topicBoard: { label: '建立新议题', prompt: '帮我开一个新的议题，用 mcp__crew__topic_board_push，问题：' },
-    plan: { label: '建立计划', prompt: '帮我建一个计划，用 mcp__crew__plan，目标：，步骤：' },
     paneTitle: 'Presets',
     paneHint: '快捷 prompt 面板。点右下角 💭 icon 选 preset → 句子塞进 terminal → 改参数 → Enter。Default presets 展示 crew MCP 功能，不可删除。可新增自订 presets。',
     builtinSection: '内建',

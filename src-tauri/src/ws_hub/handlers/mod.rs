@@ -9,7 +9,6 @@ pub mod dispatch_events;
 pub mod introspect;
 pub mod memory;
 pub mod messaging;
-pub mod plans;
 pub mod retro;
 pub mod screenshot;
 pub mod worker;

@@ -34,88 +34,6 @@ pub fn tools() -> Vec<ToolDef> {
             }),
         },
         ToolDef {
-            name: "list_plans",
-            description: "List all plans (active + deleted). Returns id, goal, status, ownerRole.",
-            input_schema: json!({ "type": "object", "properties": {} }),
-        },
-        ToolDef {
-            name: "get_plan",
-            description: "Get a single plan by id. Returns full plan object with steps.",
-            input_schema: json!({
-                "type": "object",
-                "properties": { "planId": { "type": "string" } },
-                "required": ["planId"]
-            }),
-        },
-        ToolDef {
-            name: "approve_plan",
-            description: "Approve a pending plan. Transitions status pending → approved.",
-            input_schema: json!({
-                "type": "object",
-                "properties": { "planId": { "type": "string" } },
-                "required": ["planId"]
-            }),
-        },
-        ToolDef {
-            name: "delete_plan",
-            description: "Soft-delete a plan (status → deleted). Can be undone with undelete_plan.",
-            input_schema: json!({
-                "type": "object",
-                "properties": { "planId": { "type": "string" } },
-                "required": ["planId"]
-            }),
-        },
-        ToolDef {
-            name: "undelete_plan",
-            description: "Restore a soft-deleted plan.",
-            input_schema: json!({
-                "type": "object",
-                "properties": { "planId": { "type": "string" } },
-                "required": ["planId"]
-            }),
-        },
-        ToolDef {
-            name: "purge_deleted_plan",
-            description: "Permanently delete a soft-deleted plan (removes file + memory).",
-            input_schema: json!({
-                "type": "object",
-                "properties": { "planId": { "type": "string" } },
-                "required": ["planId"]
-            }),
-        },
-        ToolDef {
-            name: "mark_step_done",
-            description: "Mark a plan step as done. Auto-rollups plan status (all done → completed, any failed → failed).",
-            input_schema: json!({
-                "type": "object",
-                "properties": { "planId": { "type": "string" }, "stepId": { "type": "string" } },
-                "required": ["planId", "stepId"]
-            }),
-        },
-        ToolDef {
-            name: "clear_finished_plans",
-            description: "Soft-delete all plans with status completed, failed, or aborted.",
-            input_schema: json!({ "type": "object", "properties": {} }),
-        },
-        ToolDef {
-            name: "edit_plan_draft",
-            description: "Edit a pending plan's goal/steps. Only works on status=pending plans.",
-            input_schema: json!({
-                "type": "object",
-                "properties": { "planId": { "type": "string" }, "goal": { "type": "string" }, "steps": { "type": "array" } },
-                "required": ["planId"]
-            }),
-        },
-        ToolDef {
-            name: "plan_from_user",
-            description: "Create a draft plan from user input. Owner defaults to 'user'. Does not auto-approve.",
-            input_schema: json!({
-                "type": "object",
-                "properties": { "goal": { "type": "string" }, "steps": { "type": "array" } },
-                "required": ["goal"]
-            }),
-        },
-        ToolDef {
             name: "read_thread",
             description: "Read message thread history. Filter by participants (from/to), since timestamp, limit.",
             input_schema: json!({
@@ -163,7 +81,7 @@ pub fn tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "retro_generate",
-            description: "Generate a retrospective report: plan/dispatch/message stats + markdown summary.",
+            description: "Generate a retrospective report: dispatch/message stats + markdown summary.",
             input_schema: json!({ "type": "object", "properties": {} }),
         },
         ToolDef {

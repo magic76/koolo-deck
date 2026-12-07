@@ -44,8 +44,7 @@ export function bumpTerminals(): void {
 //   * `tag:<tag-name>` for default tag buckets
 //   * `ephemeral` / `shells` for the two bottom buckets
 // Legacy code used a plain object and never persisted state. We persist
-// now so a user's collapse choices survive reloads — matches the pattern
-// we used for plans collapse.
+// now so a user's collapse choices survive reloads.
 export const collapsedGroups = persisted<Record<string, boolean>>(
   'crew-deck.sidebar.groups.collapsed',
   { team: false, ephemeral: false, shells: false },

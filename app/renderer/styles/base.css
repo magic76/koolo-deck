@@ -1635,7 +1635,7 @@ body.chat-mode #crew-resizer {
   padding: 4px 10px;
   position: static;
 }
-/* Plans / Activity tabs stay visible in chat mode — user wants to keep
+/* Activity / Messages tabs stay visible in chat mode — user wants to keep
    project context handy without flipping back to terminal mode. The
    tab bar still works; only the terminal grid is hidden. */
 

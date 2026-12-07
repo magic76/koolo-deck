@@ -176,8 +176,7 @@
      component, so scoped CSS can only reach it via :global. Needs
      flex:1 + min-height:0 + flex column so #msglog-panel-inline
      (height:100%) has a bounded parent to resolve against. Without
-     this the inner #msglog-list scroll region collapses. Same fix
-     pattern as #plans-mount in styles/plans.css. */
+     this the inner #msglog-list scroll region collapses. */
   :global(#msglog-mount) {
     flex: 1;
     min-height: 0;

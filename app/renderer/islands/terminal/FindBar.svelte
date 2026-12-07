@@ -8,7 +8,7 @@
   behaviour byte-for-byte.
 
   First terminal-island leaf migrated (s10-prep). The heavy parts of
-  terminal.ts still wait for s9 plans to finish before their cutover.
+  terminal.ts wait for later cutover.
 -->
 <script lang="ts">
   import { tick } from 'svelte';

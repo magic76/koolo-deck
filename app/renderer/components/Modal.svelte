@@ -1,6 +1,6 @@
 <!--
   Modal — centred overlay with backdrop. Load-bearing across islands
-  (new-plan, settings, memory preview). Contract per
+  (settings, memory preview). Contract per
   CONVENTION.md §Shared components:
 
     - Bindable `open` drives visibility.

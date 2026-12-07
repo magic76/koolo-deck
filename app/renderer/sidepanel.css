@@ -15,7 +15,6 @@
 @import './styles/team-docs.css';
 /* msglog.css removed — Svelte island at islands/msglog/ now owns its
    own scoped styles (feat/renderer-svelte, s6). */
-@import './styles/plans.css';
 @import './styles/message-fly.css';
 /* workflows-editor.css removed — Svelte island at islands/workflows-editor/
    now owns its own scoped styles (feat/renderer-svelte, s4). */

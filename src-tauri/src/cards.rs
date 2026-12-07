@@ -24,7 +24,7 @@ pub struct Card {
     pub id: String,
     pub role: String,
     pub title: String,
-    /// What produced it: "report_done", later "plan".
+    /// What produced it: "report_done".
     pub source: String,
     /// Unix ms.
     pub at: u64,

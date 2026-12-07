@@ -24,13 +24,11 @@ import { initTeamDocs } from './team-docs.js';
 import { ensureClaudeIntegrationsInstalled } from './helper-bootstrap.js';
 import { migrateRoleMemoryMirror } from './islands/settings/store.js';
 import MsglogPanel from './islands/msglog/MsglogPanel.svelte';
-import PlansPanel from './islands/plans/PlansPanel.svelte';
 import ConsensusPane from './islands/consensus/ConsensusPane.svelte';
 import { pendingCount } from './islands/consensus/store';
 import { theme, applyThemeToDom } from './stores/theme.js';
 import { initCrewPanel } from './crew.js';
 import { initDiagnostics } from './diagnostics.js';
-import { initNewPlanModal } from './new-plan.js';
 import { initPresenceHeartbeat } from './presence.js';
 import { initTasks } from './tasks.js';
 import Workbench from './islands/terminal/Workbench.svelte';
@@ -130,16 +128,6 @@ initDiagnostics();
     catch (e) { console.error('[sidepanel] AgentSidebar mount failed:', e); }
   }
 }
-// Plans — Svelte island (feat/renderer-svelte, s9). Mounted BEFORE
-// initNewPlanModal so the rendered #btn-plans-new exists when that
-// init line wires its click handler via addEventListener.
-{
-  const target = document.getElementById('plans-mount');
-  if (target) {
-    try { mount(PlansPanel, { target }); }
-    catch (e) { console.error('[sidepanel] PlansPanel mount failed:', e); }
-  }
-}
 {
   const target = document.getElementById('consensus-mount');
   if (target) {
@@ -153,7 +141,6 @@ pendingCount.subscribe((count) => {
   badge.textContent = String(count);
   badge.hidden = count === 0;
 });
-initNewPlanModal();
 initTasks();
 
 // Refit + repaint every *visible* terminal. Hidden terminals (display:none

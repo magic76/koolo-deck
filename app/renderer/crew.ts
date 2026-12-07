@@ -2,13 +2,13 @@
 // collapse toggle, persistence, keyboard shortcut, responsive auto-collapse.
 //
 // This file owns ONLY the shell. Each tab's content is rendered by its
-// feature module (plans.ts / tasks.ts / msglog.ts) into a fixed pane id
+// feature module (tasks.ts / msglog.ts) into a fixed pane id
 // under #crew-content.
 
 import { markWorkbenchMessagesRead } from './terminal-badges';
 import { refreshWorkbenchGeometry, unparkNativeTerms } from './terminal';
 
-export type CrewTab = 'plans' | 'consensus' | 'tasks' | 'convos' | 'live';
+export type CrewTab = 'consensus' | 'tasks' | 'convos' | 'live';
 
 const STATE_KEY = 'crewPanelState';
 const DEFAULT_WIDTH = 340;
@@ -90,7 +90,7 @@ function applyActiveTab(): void {
   document.querySelectorAll<HTMLElement>('.crew-tab').forEach((el) => {
     el.classList.toggle('active', el.dataset.tab === state.activeTab);
   });
-  for (const tab of ['plans', 'consensus', 'tasks', 'convos', 'live'] as CrewTab[]) {
+  for (const tab of ['consensus', 'tasks', 'convos', 'live'] as CrewTab[]) {
     const pane = document.getElementById(`crew-${tab}-pane`);
     if (pane) pane.classList.toggle('hidden', tab !== state.activeTab);
   }
@@ -154,21 +154,6 @@ export function initCrewPanel(): void {
   // Incoming topics update their badge without opening the drawer over the terminal.
 
   applyActiveTab();
-
-  // Refresh the Plans tab-count badge whenever plans change. The badge
-  // lives in #crew-tab-plans-count and is hidden when the count is 0.
-  const refreshPlansBadge = () => {
-    import('./plans.js').then((mod) => {
-      if (typeof mod.getVisiblePlanCount !== 'function') return;
-      const n = mod.getVisiblePlanCount();
-      const el = document.getElementById('crew-tab-plans-count');
-      if (!el) return;
-      el.textContent = String(n);
-      el.toggleAttribute('hidden', n === 0);
-    }).catch(() => { /* ignore */ });
-  };
-  refreshPlansBadge();
-  window.addEventListener('plan-updated', refreshPlansBadge);
 
   document.querySelectorAll<HTMLElement>('.crew-tab').forEach((el) => {
     el.addEventListener('click', () => {

@@ -24,6 +24,15 @@
     demoHtml = null;
   }
 
+  function portal(node: HTMLElement) {
+    document.body.appendChild(node);
+    return {
+      destroy() {
+        if (node.parentElement === document.body) node.remove();
+      },
+    };
+  }
+
   function startRebut(did: string, oid: string) {
     editingId = did + '_' + oid;
     editKind = 'rebut';
@@ -168,13 +177,27 @@
   {/if}
 
   {#if demoHtml}
-    <div class="demo-overlay" onclick={closeDemo}>
-      <div class="demo-frame" onclick={(e) => e.stopPropagation()}>
+    <div
+      class="demo-overlay modal-root"
+      role="presentation"
+      use:portal
+      onclick={closeDemo}
+      onkeydown={(e) => { if (e.key === 'Escape') closeDemo(); }}
+    >
+      <div
+        class="demo-frame"
+        role="dialog"
+        aria-modal="true"
+        aria-label={s.consensus.demoTitle}
+        tabindex="-1"
+        onclick={(e) => e.stopPropagation()}
+        onkeydown={(e) => { if (e.key === 'Escape') closeDemo(); }}
+      >
         <div class="demo-bar">
           <span>{s.consensus.demoTitle}</span>
           <button onclick={closeDemo}>×</button>
         </div>
-        <iframe srcdoc={demoHtml} sandbox="allow-scripts allow-modals"></iframe>
+        <iframe srcdoc={demoHtml} title={s.consensus.demoTitle} sandbox="allow-scripts allow-modals"></iframe>
       </div>
     </div>
   {/if}
@@ -227,8 +250,8 @@
   .reached-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: color-mix(in srgb, var(--accent, #3fb950) 15%, transparent); border: 1px solid var(--accent, #3fb950); color: var(--accent, #3fb950); padding: 8px; border-radius: 6px; text-align: center; font-weight: 600; margin-top: 8px; }
   .clear-all { color: var(--danger, #f85149); font-size: 11px; }
 
-  .demo-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 100; display: flex; align-items: center; justify-content: center; }
-  .demo-frame { background: var(--bg-elev-1, #161b22); border: 1px solid var(--border, #30363d); border-radius: 8px; width: 90vw; max-width: 800px; height: 80vh; overflow: hidden; display: flex; flex-direction: column; }
+  .demo-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 10030; display: flex; align-items: center; justify-content: center; }
+  .demo-frame { background: var(--bg-elev-1, #161b22); border: 1px solid var(--border, #30363d); border-radius: 8px; width: 92vw; max-width: 1100px; height: 86vh; overflow: hidden; display: flex; flex-direction: column; }
   .demo-bar { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--border, #30363d); }
   .demo-frame iframe { flex: 1; border: none; width: 100%; }
 </style>

@@ -106,16 +106,6 @@ async fn handle_handoff(
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .trim();
-    let plan_id = params
-        .get("planId")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim();
-    let step_id = params
-        .get("stepId")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim();
     let meta = params.get("meta").and_then(Value::as_object);
 
     // A live binding also counts: renderer persistence can lag behind
@@ -184,10 +174,6 @@ async fn handle_handoff(
     if !context.is_empty() {
         lines.push(String::new());
         lines.push(format!("🧭 Context: {context}"));
-    }
-    if !plan_id.is_empty() && !step_id.is_empty() {
-        lines.push(String::new());
-        lines.push(format!("📋 Plan: {plan_id} step {step_id}. When you need formal sub-work from other roles, call append_plan_step({{planId:\"{plan_id}\", assignee, summary, context?, nextSteps?}}) — it appends the step AND dispatches the handoff in one call (default dispatch:true). Bare handoff to other roles leaves the plan tree incomplete. Informal mentions (send_message, quick FYI) are exempt."));
     }
     lines.push(String::new());
     lines.push("When done, call report_done() to signal completion.".into());
@@ -276,16 +262,6 @@ async fn handle_handoff(
         task_summary: task_preview.to_string(),
     });
 
-    if !plan_id.is_empty() && !step_id.is_empty() {
-        update_plan_step(
-            store,
-            plan_id,
-            step_id,
-            json!({ "status": "dispatched", "taskId": task_id, "dispatchSummary": summary }),
-        )
-        .await;
-    }
-
     let handoff_msg = json!({
         "id": store.msg_state.next_id().await,
         "from": from_role,
@@ -324,17 +300,17 @@ async fn handle_report_done(
     store: &SessionStore,
 ) -> Result<Value, String> {
     let role = params.get("role").and_then(|v| v.as_str()).unwrap_or("");
-    let mut summary = params
+    let summary = params
         .get("summary")
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
-    let mut status = params
+    let status = params
         .get("status")
         .and_then(|v| v.as_str())
         .unwrap_or("done")
         .to_string();
-    let mut error = params
+    let error = params
         .get("error")
         .and_then(|v| v.as_str())
         .unwrap_or("")
@@ -430,94 +406,6 @@ async fn handle_report_done(
         }
     }
 
-    if status == "done" {
-        if let Some((plan_id, step_id, verify)) =
-            find_verify_command(store, &resolved_task_id).await
-        {
-            if !verify.is_empty() {
-                let mut command = tokio::process::Command::new("sh");
-                command.arg("-c").arg(&verify).kill_on_drop(true);
-                match tokio::time::timeout(Duration::from_secs(60), command.output()).await {
-                    Ok(Ok(output)) if output.status.success() => {
-                        summary = if summary.is_empty() {
-                            "verify ✓".to_string()
-                        } else {
-                            format!("{summary} [verify ✓]")
-                        };
-                        update_plan_step(
-                            store,
-                            &plan_id,
-                            &step_id,
-                            json!({ "verifyStatus": "pass" }),
-                        )
-                        .await;
-                    }
-                    Ok(Ok(output)) => {
-                        let tail =
-                            String::from_utf8_lossy(&[output.stdout, output.stderr].concat())
-                                .lines()
-                                .rev()
-                                .take(25)
-                                .collect::<Vec<_>>()
-                                .into_iter()
-                                .rev()
-                                .collect::<Vec<_>>()
-                                .join("\n");
-                        status = "failed".to_string();
-                        error = format!(
-                            "verify failed (exit {:?}): {verify}\n{tail}",
-                            output.status.code()
-                        );
-                        summary = if summary.is_empty() {
-                            "verify FAILED".to_string()
-                        } else {
-                            format!("{summary} [verify FAILED]")
-                        };
-                        update_plan_step(
-                            store,
-                            &plan_id,
-                            &step_id,
-                            json!({ "verifyStatus": "fail", "verifyOutput": tail }),
-                        )
-                        .await;
-                    }
-                    Ok(Err(err)) => {
-                        status = "failed".to_string();
-                        error = format!("verify threw: {err}");
-                        summary = if summary.is_empty() {
-                            "verify ERROR".to_string()
-                        } else {
-                            format!("{summary} [verify ERROR]")
-                        };
-                        update_plan_step(
-                            store,
-                            &plan_id,
-                            &step_id,
-                            json!({ "verifyStatus": "error", "verifyOutput": error }),
-                        )
-                        .await;
-                    }
-                    Err(_) => {
-                        status = "failed".to_string();
-                        error = format!("verify timeout (>60s): {verify}");
-                        summary = if summary.is_empty() {
-                            "verify TIMEOUT".to_string()
-                        } else {
-                            format!("{summary} [verify TIMEOUT]")
-                        };
-                        update_plan_step(
-                            store,
-                            &plan_id,
-                            &step_id,
-                            json!({ "verifyStatus": "timeout" }),
-                        )
-                        .await;
-                    }
-                }
-            }
-        }
-    }
-
     // The browser test uses a real PTY. Do not enqueue a failed delivery.
     if let Some(target) = test_target {
         target
@@ -586,19 +474,6 @@ async fn handle_report_done(
         "artifacts": if artifacts.is_empty() { Value::Null } else { json!(artifacts) },
         "timestamp": now_ms(),
     })).await;
-
-    if !resolved_task_id.is_empty() {
-        update_plan_by_task(
-            store,
-            &resolved_task_id,
-            json!({
-                "status": if status == "failed" { "failed" } else { "done" },
-                "replySummary": if summary.is_empty() { Value::Null } else { json!(summary) },
-                "error": if error.is_empty() { Value::Null } else { json!(error) },
-            }),
-        )
-        .await;
-    }
 
     Ok(super::messaging::with_history_warning(
         json!({ "ok": true, "role": role, "queued": true, "taskId": if resolved_task_id.is_empty() { Value::Null } else { json!(resolved_task_id) }, "status": status, "attempt": attempt }),
@@ -701,7 +576,6 @@ async fn handle_emit_progress(
             progress: status.to_string(),
             timestamp: now_ms(),
         });
-        update_plan_by_task(store, &task_id, json!({ "status": "running" })).await;
     }
     let role = rec.role.lock().await.clone();
     Ok(json!({ "ok": true, "role": role, "status": status, "logLength": log_length }))
@@ -792,123 +666,6 @@ async fn latest_dispatch_task(from_role: &str, to_role: &str, store: &SessionSto
         }
     }
     task_id
-}
-
-async fn update_plan_step(store: &SessionStore, plan_id: &str, step_id: &str, patch: Value) {
-    let mut plans = store.plans.lock().await;
-    let Some(plan) = plans.get_mut(plan_id) else {
-        return;
-    };
-    let Some(steps) = plan.get_mut("steps").and_then(Value::as_array_mut) else {
-        return;
-    };
-    let Some(step) = steps
-        .iter_mut()
-        .find(|step| step.get("id").and_then(Value::as_str) == Some(step_id))
-    else {
-        return;
-    };
-    if let Some(obj) = patch.as_object() {
-        for (key, value) in obj {
-            if !value.is_null() {
-                step[key] = value.clone();
-            }
-        }
-    }
-    rollup_plan(plan);
-    let plan_clone = plan.clone();
-    drop(plans);
-    crate::ws_hub::emit_to_renderers(store, "plan_update", json!({ "plan": plan_clone })).await;
-}
-
-async fn update_plan_by_task(store: &SessionStore, task_id: &str, patch: Value) {
-    if task_id.is_empty() {
-        return;
-    }
-    let target = {
-        let plans = store.plans.lock().await;
-        plans.iter().find_map(|(plan_id, plan)| {
-            plan.get("steps")
-                .and_then(Value::as_array)
-                .and_then(|steps| {
-                    steps.iter().find_map(|step| {
-                        let matches = step.get("taskId").and_then(Value::as_str) == Some(task_id);
-                        if matches {
-                            step.get("id")
-                                .and_then(Value::as_str)
-                                .map(|step_id| (plan_id.clone(), step_id.to_string()))
-                        } else {
-                            None
-                        }
-                    })
-                })
-        })
-    };
-    if let Some((plan_id, step_id)) = target {
-        update_plan_step(store, &plan_id, &step_id, patch).await;
-    }
-}
-
-async fn find_verify_command(
-    store: &SessionStore,
-    task_id: &str,
-) -> Option<(String, String, String)> {
-    if task_id.is_empty() {
-        return None;
-    }
-    let plans = store.plans.lock().await;
-    plans.iter().find_map(|(plan_id, plan)| {
-        plan.get("steps")
-            .and_then(Value::as_array)
-            .and_then(|steps| {
-                steps.iter().find_map(|step| {
-                    let matches = step.get("taskId").and_then(Value::as_str) == Some(task_id);
-                    if matches {
-                        Some((
-                            plan_id.clone(),
-                            step.get("id")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_string(),
-                            step.get("verify")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_string(),
-                        ))
-                    } else {
-                        None
-                    }
-                })
-            })
-    })
-}
-
-fn rollup_plan(plan: &mut Value) {
-    if plan.get("status").and_then(Value::as_str) == Some("deleted") {
-        return;
-    }
-    let Some(steps) = plan.get("steps").and_then(Value::as_array) else {
-        return;
-    };
-    let any_active = steps
-        .iter()
-        .any(|step| step.get("status").and_then(Value::as_str) != Some("pending"));
-    let all_terminal = steps.iter().all(|step| {
-        matches!(
-            step.get("status").and_then(Value::as_str),
-            Some("done") | Some("failed") | Some("skipped")
-        )
-    });
-    let any_failed = steps
-        .iter()
-        .any(|step| step.get("status").and_then(Value::as_str) == Some("failed"));
-    if plan.get("status").and_then(Value::as_str) == Some("approved") && any_active {
-        plan["status"] = json!("executing");
-    }
-    if plan.get("status").and_then(Value::as_str) == Some("executing") && all_terminal {
-        plan["status"] = json!(if any_failed { "failed" } else { "completed" });
-        plan["completedAt"] = json!(now_ms());
-    }
 }
 
 fn rand_suffix() -> u32 {

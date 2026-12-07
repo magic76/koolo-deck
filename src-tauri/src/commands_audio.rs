@@ -43,6 +43,7 @@ pub fn stop_microphone() -> Result<(), String> {
 fn run_capture(app: &AppHandle) -> Result<(), String> {
     let host = cpal::default_host();
     let device = host.default_input_device().ok_or("no input device")?;
+    let dev_name = device.name().unwrap_or_else(|_| "unknown".into());
 
     // Prefer mono 16 kHz (Gemini Live's rate); otherwise take the device default
     // and down-mix / decimate to 16 kHz in the callback.
@@ -64,8 +65,12 @@ fn run_capture(app: &AppHandle) -> Result<(), String> {
         let dc = device.default_input_config().map_err(|e| e.to_string())?;
         (dc.config(), dc.sample_rate().0, dc.channels())
     };
+    log::info!(
+        "[audio] capture starting device={dev_name:?} in_rate={in_rate} in_channels={in_channels} supports_16k={supports_16k}"
+    );
 
     let app_cb = app.clone();
+    let mut logged_first_chunk = false;
     let stream = device
         .build_input_stream(
             &config,
@@ -93,6 +98,11 @@ fn run_capture(app: &AppHandle) -> Result<(), String> {
                         .collect()
                 };
                 if !samples.is_empty() {
+                    if !logged_first_chunk {
+                        logged_first_chunk = true;
+                        let peak = samples.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+                        log::info!("[audio] first chunk len={} peak={:.6}", samples.len(), peak);
+                    }
                     let _ = app_cb.emit("mic-chunk", samples);
                 }
             },

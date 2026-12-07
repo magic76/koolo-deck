@@ -13,7 +13,7 @@
    flex:1 on the mount div, the child flex layout collapses (the
    #settings-content pane has flex:1 but no flex parent to claim space
    from), so long panes overflow out of the viewport instead of
-   scrolling inside. Same fix pattern as #plans-mount / #msglog-mount. */
+   scrolling inside. Same fix pattern as #msglog-mount. */
 #settings-mount {
     flex: 1;
     min-height: 0;

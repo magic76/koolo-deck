@@ -102,10 +102,10 @@
       <!-- Preset FAB — quick prompt injection into active terminal.
            Mounted as Svelte island; floats bottom-right of terminal area. -->
       <div id="preset-fab-mount"></div>
-      <!-- Crew right-side panel — always-on container for Plans / Task
-           Timeline / Conversations. Tabs live in #crew-tabs, content in
-           #crew-content. Width resizable via #crew-resizer; collapse toggle
-           shrinks the panel to a 28px spine. Managed by crew.ts. -->
+      <!-- Crew right-side panel — always-on container for Task
+           Timeline / Conversations / Topic Board. Tabs live in #crew-tabs,
+           content in #crew-content. Width resizable via #crew-resizer;
+           collapse toggle shrinks the panel to a 28px spine. Managed by crew.ts. -->
       <div id="crew-panel">
         <div id="crew-resizer" title="Drag to resize" data-i18n-title="tooltip.dragResize"></div>
         <div id="crew-header">
@@ -113,11 +113,6 @@
 <button class="crew-tab" data-tab="convos">
               
               <span class="crew-tab-label" data-i18n="sidebar.messages">Messages</span>
-            </button>
-<button class="crew-tab" data-tab="plans">
-              
-              <span class="crew-tab-label" data-i18n="sidebar.plans">Plans</span>
-              <span class="crew-tab-count" id="crew-tab-plans-count" hidden>0</span>
             </button>
 <button class="crew-tab" data-tab="consensus">
               
@@ -137,9 +132,6 @@
           <button id="btn-crew-collapse" title="Collapse / expand (Cmd+\\)" data-i18n-title="tooltip.collapseExpand">&rsaquo;&rsaquo;</button>
         </div>
         <div id="crew-content">
-          <div class="crew-tab-pane hidden" id="crew-plans-pane">
-            <div id="plans-mount"></div>
-          </div>
           <div class="crew-tab-pane hidden" id="crew-consensus-pane">
             <div id="consensus-mount"></div>
           </div>
@@ -407,8 +399,8 @@
           </div>
           <div class="welcome-feature-card">
             <div class="welcome-feature-emoji">📋</div>
-            <div class="welcome-feature-name" data-i18n="featureGuide.plans.name">Plans & Topics</div>
-            <div class="welcome-feature-desc" data-i18n="featureGuide.plans.desc">Multi-step plans, topic board decisions, agent review workflows.</div>
+            <div class="welcome-feature-name" data-i18n="featureGuide.topics.name">Topics & Workflows</div>
+            <div class="welcome-feature-desc" data-i18n="featureGuide.topics.desc">Topic board decisions, agent review workflows.</div>
           </div>
         </div>
         <div class="welcome-actions">
@@ -642,55 +634,5 @@
   </div>
 
 
-  <!-- New-Plan Modal: "+ New Plan" on the Plans tab opens this. Submits
-       create a plan + auto-dispatch the single step to the picked role.
-       Acts like a minimal task ticket — fill in, pick assignee, Assign. -->
-  <div id="new-plan-modal" class="hidden">
-    <div id="new-plan-backdrop"></div>
-    <div id="new-plan-panel" role="dialog" aria-labelledby="new-plan-title">
-      <div id="new-plan-header">
-        <span id="new-plan-title">New Plan</span>
-        <button id="btn-new-plan-close" title="Close" data-i18n-title="tooltip.close">&times;</button>
-      </div>
-      <form id="new-plan-form" autocomplete="off">
-        <label class="new-plan-field">
-          <span class="new-plan-label">Goal <span class="new-plan-required">*</span></span>
-          <input id="new-plan-goal" type="text" maxlength="240" placeholder="e.g. add a copy button to the msglog header" required />
-        </label>
-        <!-- Workflow picker: multi-select checkbox list, hidden when no *.md
-             files exist under ~/.koolo-deck/workflows/. Toggling any checkbox
-             rebuilds the Context textarea with every selected workflow's md
-             stacked (separator + H2 per workflow name). Users wanting a
-             free-form context can edit Context after ticking; toggling a
-             checkbox again will overwrite those edits. Workflows are team
-             convention, not enforceable — the assignee reads them as part
-             of the plan and decides how to execute. -->
-        <div class="new-plan-field hidden" id="new-plan-workflow-field">
-          <div class="new-plan-label-row">
-            <span class="new-plan-label">Workflows</span>
-            <button type="button" id="btn-new-plan-manage-workflows" class="new-plan-manage-link" title="Open Settings → Workflows to add / edit templates">Manage…</button>
-          </div>
-          <div id="new-plan-workflow-list"></div>
-          <span class="new-plan-hint">Tick workflows to stack into Context below.</span>
-        </div>
-        <label class="new-plan-field">
-          <span class="new-plan-label">Description</span>
-          <textarea id="new-plan-context" rows="4" placeholder="Describe what this plan is about — background, files, API contracts, acceptance checks, things they shouldn't touch. Ticked workflow templates are appended automatically on submit, you don't need to paste them here."></textarea>
-        </label>
-        <label class="new-plan-field">
-          <span class="new-plan-label">Assignee <span class="new-plan-required">*</span></span>
-          <select id="new-plan-assignee" required>
-            <option value="">Loading peers…</option>
-          </select>
-          <span class="new-plan-hint" id="new-plan-assignee-hint"></span>
-        </label>
-        <div id="new-plan-error" class="hidden"></div>
-        <div id="new-plan-actions">
-          <button type="button" id="btn-new-plan-cancel">Cancel</button>
-          <button type="submit" id="btn-new-plan-submit">Save draft</button>
-        </div>
-      </form>
-    </div>
-  </div>
 </body>
 </html>

@@ -6,14 +6,11 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { registerImageHover } from "./image-hover.js";
 import { sessions, activeTabId, getSession } from "../../shared/state.js";
 import { getProjectRootSetting } from "./project-root.js";
-// agent_message / plan_update / plan_delete now flow
-// through stores/ws.ts — each island's store self-registers a
-// subscriber at module-load, so forwarding the raw payload below is
-// enough. Direct imports of pushMessage / pushPlan / removePlan /
-// isSeenAgentMessage / incrementUnreadBadges are
-// gone from this file.
+// agent_message now flows through stores/ws.ts — each island's store
+// self-registers a subscriber at module-load, so forwarding the raw
+// payload below is enough. Direct imports of pushMessage /
+// isSeenAgentMessage / incrementUnreadBadges are gone from this file.
 import { dispatchWsInbound } from "./stores/ws.js";
-import { deliverPlanFromUserResult } from "./new-plan.js";
 import { BUSY_TIMEOUT_MS, computeAgentState } from "./terminal-agent-state.js";
 import { bumpTerminals } from "./stores/terminals.js";
 import {
@@ -1261,7 +1258,6 @@ function connectTerminalWs(inst: TerminalInstance) {
     }
     // Broadcast fan-out via stores/ws.ts. Each listed type has a
     // subscriber in an island store that owns the handling end-to-end:
-    //   * plan_update / plan_delete    → islands/plans/store.ts
     //   * agent_message                → islands/msglog/store.ts (dedup
     //                                    by id, push, badge increment)
     //   * agent_update                 → islands/terminal/store.ts
@@ -1269,7 +1265,7 @@ function connectTerminalWs(inst: TerminalInstance) {
     //                                    dispatch / completion animations)
     // Dispatcher is a no-op for types nobody subscribed to, so the
     // per-terminal branches below still catch search_files_result /
-    // shell_* / role_conflict / plan_from_user_result.
+    // shell_* / role_conflict.
     // Any JSON with a "type" field is a system event → dispatch to WS
     // inbound handler, never print to terminal. Blacklist approach:
     // new broadcast types are filtered automatically. Types below have
@@ -1279,7 +1275,6 @@ function connectTerminalWs(inst: TerminalInstance) {
       data.startsWith('{"type":"') &&
       !data.startsWith('{"type":"switch_model_result"') &&
       !data.startsWith('{"type":"capture_terminal"') &&
-      !data.startsWith('{"type":"plan_from_user_result"') &&
       !data.startsWith('{"type":"role_conflict"') &&
       !data.startsWith('{"type":"search_files_result"') &&
       !data.startsWith('{"type":"shell_adopted"') &&
@@ -1485,20 +1480,6 @@ function connectTerminalWs(inst: TerminalInstance) {
       } catch (e: any) {
         finishCapture({ error: e?.message || 'capture failed' });
       }
-      return;
-    }
-    // Response to a user-initiated + New Plan form submission. Routed
-    // by requestId to the waiting promise inside new-plan.ts. Stays on
-    // the legacy path because it's a per-request correlation, not a
-    // broadcast — turning it into a subscriber would just add a layer.
-    if (
-      typeof data === "string" &&
-      data.startsWith('{"type":"plan_from_user_result"')
-    ) {
-      try {
-        const msg = JSON.parse(data);
-        deliverPlanFromUserResult(msg);
-      } catch {}
       return;
     }
     // Role conflict warning from pty-server (two terminals claimed the same role).
@@ -3305,7 +3286,7 @@ if (_cardModalMount) {
 
 // Every shared <Modal> teleports its root into <body> (components/Modal.svelte
 // `portal`), so watching for one there covers all of them at once — the model
-// picker on a role card, memory preview, new-plan — instead of each opener
+// picker on a role card, memory preview — instead of each opener
 // having to know the native views exist and park them itself.
 //
 // A modal opened from a role card is the case that needs this. The mousedown
