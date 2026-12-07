@@ -14,6 +14,20 @@
   let ordered = $derived((void $terminalsTick, [...terminals.values()].sort((a,b) =>
     (termOrder.indexOf(a.id) < 0 ? Number.MAX_SAFE_INTEGER : termOrder.indexOf(a.id)) -
     (termOrder.indexOf(b.id) < 0 ? Number.MAX_SAFE_INTEGER : termOrder.indexOf(b.id)))));
+  let activeId = $derived((void $terminalsTick, activeTermId));
+  let identities = $derived.by(() => {
+    void $terminalsTick;
+    return new Map([...terminals.values()].map(inst => [inst.id, {
+      name: inst.role || inst.label,
+      status: stateLabel(inst),
+      path: inst.shellCwd || inst.cwd || '',
+    }]));
+  });
+  let previews = $derived.by(() => {
+    void previewTick;
+    void $terminalsTick;
+    return overview ? new Map(ordered.map(inst => [inst.id, preview(inst)])) : new Map<number, string>();
+  });
   function stateLabel(inst: TerminalInstance) {
     const state = computeAgentState(inst);
     return inst.hasError ? $strings.sidebar.workbenchError : state === 'working' ? $strings.sidebar.workbenchWorking :
@@ -65,17 +79,17 @@
 {#snippet identity(inst: TerminalInstance)}
   <WorkbenchAvatar {inst}/>
   <span class="workbench-identity">
-    <strong>{(void $terminalsTick, inst.role || inst.label)}</strong>
-    <span class="workbench-status-text">{(void $terminalsTick, stateLabel(inst))}</span>
-    <span class="workbench-path" title={(void $terminalsTick, inst.shellCwd || inst.cwd || '')}>{(void $terminalsTick, inst.shellCwd || inst.cwd || '')}</span>
+    <strong>{identities.get(inst.id)?.name}</strong>
+    <span class="workbench-status-text">{identities.get(inst.id)?.status}</span>
+    <span class="workbench-path" title={identities.get(inst.id)?.path}>{identities.get(inst.id)?.path}</span>
   </span>
 {/snippet}
 {#if overview}
   <div class="workbench-overview-list">
     {#each ordered as inst (inst.id)}
-      <button type="button" class="workbench-preview" data-role={inst.role} class:active={inst.id === (void $terminalsTick, activeTermId)} onclick={() => select(inst)}>
+      <button type="button" class="workbench-preview" data-role={inst.role} class:active={inst.id === activeId} onclick={() => select(inst)}>
         <span class="workbench-preview-head">{@render identity(inst)}<span aria-hidden="true" class="workbench-preview-arrow">→</span></span>
-        <pre>{(void previewTick, preview(inst)) || $strings.sidebar.workbenchNoOutput}</pre>
+        <pre>{previews.get(inst.id) || $strings.sidebar.workbenchNoOutput}</pre>
       </button>
     {/each}
   </div>
