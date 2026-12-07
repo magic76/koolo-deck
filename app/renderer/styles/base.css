@@ -65,20 +65,7 @@ body {
   flex-direction: column;
 }
 
-#btn-toggle-annotator {
-  background: none;
-  border: none;
-  color: var(--fg-muted);
-  cursor: pointer;
-  padding: 2px;
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-}
 
-#btn-toggle-annotator:hover {
-  color: var(--fg);
-}
 
 /* Screenshot thumbnails */
 #screenshot-thumbs {
@@ -264,15 +251,6 @@ body.term-transparent {
 }
 body.term-transparent #terminal-container {
   background: rgba(30, 30, 30, var(--term-opacity, 1));
-}
-/* Row mode is the one sidebar layout that paints nothing of its own — it let
-   the body show through, which cost nothing while the body was opaque. With a
-   transparent body that same rule hands the desktop straight through the
-   sidebar's chrome (top row, My Pages, footer); only #agent-list has a
-   backdrop, which is why the list looked solid and the strips around it did
-   not. Opacity is for the terminal, not the sidebar. */
-body.term-transparent #agent-sidebar.sidebar-row {
-  background: var(--bg-elev-1);
 }
 /* #agent-sidebar stops 40px short of the bottom (`height: calc(100vh - 40px)`)
    and the fixed footer is only as tall as its buttons, so a band of the left
@@ -1566,20 +1544,7 @@ body.native-term-active #terminal-container { background: transparent; }
   color: var(--fg);
 }
 
-#btn-toggle-annotator {
-  background: none;
-  border: none;
-  color: var(--fg-muted);
-  cursor: pointer;
-  padding: 2px;
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-}
 
-#btn-toggle-annotator:hover {
-  color: var(--fg);
-}
 
 /* Start command input */
 #start-cmd-input {
