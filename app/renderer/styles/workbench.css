@@ -99,10 +99,10 @@ body.crew-layout-vertical #crew-panel { max-width:none; max-height:48%; width:10
 #crew-content { min-height:0; }
 @media(max-width:700px) {
   :root { --workbench-avatar-size:60px; }
-  #workbench-top { min-height:54px; gap:6px; padding:8px 10px; }
+  #workbench-top { min-height:54px; gap:6px; padding:8px 10px; flex-wrap:wrap; }
   .workbench-brand { font-size:16px; gap:5px; }
   .workbench-brand > span { width:27px;height:27px;border-radius:8px; }
-  .workbench-top-actions { gap:3px; }
+  .workbench-top-actions { gap:3px; flex-wrap:wrap; }
   #workbench-top button { padding:5px; font-size:12px; }
   #btn-workbench-search span { display:none; }
   #terminal-body,body.crew-layout-vertical #terminal-body { flex-direction:column; padding:9px; gap:9px; }
