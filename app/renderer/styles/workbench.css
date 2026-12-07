@@ -22,12 +22,11 @@ body { background:var(--bg); font-size:14px; }
 #workbench-top #btn-crew-restore { display:flex; width:auto; height:auto; color:var(--accent); background:var(--accent-soft); border-color:var(--border-strong); }
 #workbench-unread-count { color:white; background:#386b55; border-radius:20px; padding:1px 6px; min-width:20px; font-size:12px; text-align:center; }
 #terminal-body, body.crew-layout-vertical #terminal-body { display:flex; flex-direction:row; gap:16px; padding:16px 20px; height:auto; min-height:0; }
-#agent-sidebar,#agent-sidebar.sidebar-row,#agent-sidebar.sidebar-wide { width:244px!important; min-width:244px!important; max-height:none; height:auto; background:transparent; overflow:visible; gap:9px; }
+#agent-sidebar { width:244px!important; min-width:244px!important; max-height:none; height:auto; background:transparent; overflow:visible; gap:9px; }
 #agent-sidebar.sidebar-hidden { display:none; }
 #sidebar-top-row { justify-content:space-between; padding:4px 3px; font-size:16px; }
 #agent-sidebar #agent-list { display:block; padding:0 2px 4px; background:transparent; min-width:0; }
 #agent-sidebar #agent-sidebar-footer { position:relative; inset:auto; width:100%; padding:0; background:transparent; order:3; }
-#my-pages-sidebar-mount { order:2; }
 #agent-sidebar #agent-sidebar-footer button { border-radius:9px; min-height:34px; font-size:14px; }
 #agent-sidebar #btn-new-agent { background:#386b55; color:white; }
 #agent-sidebar #agent-list .agent-card { display:grid; grid-template-columns:var(--workbench-avatar-size) minmax(0,1fr); align-items:center; gap:6px 10px; background:var(--bg-elev-1); border:1px solid var(--border); border-radius:14px; padding:9px; margin:0 0 7px; width:100%; box-shadow:var(--shadow-sm); }
@@ -69,7 +68,16 @@ body { background:var(--bg); font-size:14px; }
 #terminal-top-bar #grid-config-toggle svg { flex:none; }
 #terminal-top-bar > #btn-workbench-new { color:white; background:#386b55; }
 #btn-workbench-overview[aria-pressed="true"] { background:var(--accent-soft); color:var(--accent); border-color:var(--accent); }
-#workspace-content { border-radius:0; gap:12px; min-width:0; }
+#workspace-content { border-radius:0; gap:12px; min-width:0; position:relative; }
+/* Overlay mounts must never consume a flex gap, even when populated. */
+#workspace-content > #card-modal-mount,
+#workspace-content > #term-find-bar-mount,
+#workspace-content > #term-propose-mount { position:absolute; width:0; height:0; }
+#workspace-content > #card-modal-mount:empty,
+#workspace-content > #term-find-bar-mount:empty,
+#workspace-content > #term-propose-mount:empty { display:none; }
+#workspace-content > #preset-fab-mount { position:absolute; }
+#crew-panel { z-index:21; }
 #workbench-terminal-column { display:flex; flex-direction:column; flex:1; min-width:0; min-height:0; padding:12px; background:var(--bg-elev-1); border:1px solid var(--border-strong); border-radius:18px; box-shadow:var(--shadow-sm); overflow:hidden; position:relative; }
 #workbench-mount { flex:none; min-width:0; }
 .workbench-active-head { display:flex; align-items:center; gap:14px; padding:0 4px 12px; --workbench-avatar-size:96px; }
@@ -112,7 +120,7 @@ body.crew-layout-vertical #crew-panel { max-width:none; max-height:48%; width:10
   #workbench-top button { padding:5px; font-size:12px; }
   #btn-workbench-search span { display:none; }
   #terminal-body,body.crew-layout-vertical #terminal-body { flex-direction:column; padding:9px; gap:9px; }
-  #agent-sidebar,#agent-sidebar.sidebar-row,#agent-sidebar.sidebar-wide { width:100%!important; min-width:0!important; max-width:100%; flex:none; gap:4px; }
+  #agent-sidebar { width:100%!important; min-width:0!important; max-width:100%; flex:none; gap:4px; }
   #agent-sidebar #agent-list { display:flex; flex:0 0 auto; align-items:flex-start; overflow-x:auto; overflow-y:hidden; gap:6px; max-width:100%; }
   #agent-sidebar #agent-list .team-dropzone { display:flex; gap:6px; align-items:flex-start; flex:none; }
   #agent-sidebar #agent-list .sidebar-group-header { flex:none; align-self:center; max-width:90px; }
@@ -122,7 +130,6 @@ body.crew-layout-vertical #crew-panel { max-width:none; max-height:48%; width:10
   #agent-sidebar #agent-list .agent-card-name { font-size:13px; }
   #agent-sidebar #agent-list .workbench-card-path,#agent-sidebar #agent-list .agent-card-task { display:none; }
   #agent-sidebar #agent-list .agent-card-unread { top:5px; left:calc(50% + 23px); }
-  #agent-sidebar #my-pages-sidebar-mount:empty { display:none; }
   #agent-sidebar #agent-sidebar-footer { flex:none; }
   #agent-sidebar #agent-sidebar-footer button { min-height:26px; height:26px; }
   #workspace-main { gap:7px; }
