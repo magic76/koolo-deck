@@ -7,11 +7,12 @@
 
   let { inst }: { inst: TerminalInstance } = $props();
   let config = $derived((void $terminalsTick, availableRoles.find(r => r.role === inst.role)));
-  let state = $derived((void $terminalsTick, inst.hasError ? 'error' : computeAgentState(inst) || 'offline'));
-  let label = $derived(state === 'error' ? $strings.sidebar.workbenchError :
-    state === 'working' ? $strings.sidebar.workbenchWorking :
-    state === 'thinking' ? $strings.sidebar.workbenchWaiting :
-    state === 'offline' ? $strings.sidebar.workbenchOffline : $strings.sidebar.workbenchIdle);
+  let agentState = $derived((void $terminalsTick, inst.hasError ? 'error' : computeAgentState(inst) || 'offline'));
+  let label = $derived(agentState === 'error' ? $strings.sidebar.workbenchError :
+    agentState === 'working' ? $strings.sidebar.workbenchWorking :
+    agentState === 'thinking' ? $strings.sidebar.workbenchWaiting :
+    agentState === 'offline' ? $strings.sidebar.workbenchOffline : $strings.sidebar.workbenchIdle);
+  let hasUnread = $derived((void $terminalsTick, (inst.unreadMessages || 0) > 0));
   let customSrc = $state('');
   let nonce = $state(0);
   $effect(() => {
@@ -39,7 +40,7 @@
   });
 </script>
 
-<span class="workbench-avatar" data-state={state} title={label}>
+<span class="workbench-avatar" data-state={agentState} title={label}>
   {#if customSrc}
     <img src={customSrc} alt="" />
   {:else if config?.sprite && !config.sprite.startsWith('custom:')}
@@ -48,5 +49,5 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>
   {/if}
   <span class="workbench-status-dot"></span>
-  {#if (void $terminalsTick, inst.unreadMessages || 0) > 0}<span class="workbench-unread"></span>{/if}
+  {#if hasUnread}<span class="workbench-unread"></span>{/if}
 </span>
