@@ -199,6 +199,34 @@ try {
   assert.ok(!(await screen('testa')).includes('BETA_ONLY'));
   assert.ok(!(await screen('testb')).includes('ALPHA_ONLY'));
   assert.ok(!(await screen('testb')).includes('DECK_SMOKE_OK'));
+
+  // Exercise the production workbench through real keyboard input.
+  const drawer = page.locator('#btn-crew-restore');
+  assert.equal(await drawer.getAttribute('aria-expanded'), 'false', 'drawer starts closed');
+  await page.locator('#agent-list .agent-card[data-role="testa"] .agent-card-name').click();
+  await page.locator('.workbench-active-head .workbench-avatar').waitFor({state:'visible'});
+  assert.equal(await page.locator('.workbench-active-head .workbench-avatar').evaluate(el => Math.round(el.getBoundingClientRect().width)), 96);
+  await page.locator('#terminal-container .term-instance:visible .xterm-helper-textarea').focus();
+  await page.keyboard.type("printf '%s%s\\n' 'WORKBENCH_' 'KEYBOARD_A'");
+  await page.keyboard.press('Enter');
+  await until(async () => (await screen('testa')).includes('WORKBENCH_KEYBOARD_A'), 'real keyboard input in workbench');
+  assert.ok(!(await screen('testb')).includes('WORKBENCH_KEYBOARD_A'));
+  await page.setViewportSize({width:400,height:800});
+  await until(async () => await page.locator('.workbench-active-head .workbench-avatar').evaluate(el => Math.round(el.getBoundingClientRect().width) === 76), 'mobile header avatar size');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 400), 'no mobile page overflow');
+  await drawer.click();
+  await page.locator('#crew-panel').waitFor({state:'visible'});
+  await page.locator('#agent-list .agent-card[data-role="testb"] .agent-card-name').click();
+  await until(async () => await drawer.getAttribute('aria-expanded') === 'false', 'mobile role switch closes drawer');
+  await page.locator('#btn-workbench-overview').click();
+  await page.locator('.workbench-preview[data-role="testb"]').click();
+  await page.locator('#terminal-container .term-instance:visible .xterm-helper-textarea').focus();
+  await page.keyboard.type("printf '%s%s\\n' 'WORKBENCH_' 'KEYBOARD_B'");
+  await page.keyboard.press('Enter');
+  await until(async () => (await screen('testb')).includes('WORKBENCH_KEYBOARD_B'), 'mobile overview returns to live keyboard input');
+  assert.ok(!(await screen('testa')).includes('WORKBENCH_KEYBOARD_B'));
+  await page.setViewportSize({width:1440,height:900});
+
   if (await page.locator('#btn-crew-restore').getAttribute('aria-expanded') !== 'true') {
     await page.locator('#btn-crew-restore').click();
   }
