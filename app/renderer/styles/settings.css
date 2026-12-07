@@ -308,46 +308,6 @@
     resize: vertical;
 }
 
-.model-list-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 4px 8px;
-    background: var(--bg-elev-1);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    margin-bottom: 4px;
-}
-.model-list-item code {
-    font-size: 11px;
-    color: var(--fg);
-}
-.model-tier-badge {
-    font-size: 9px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    padding: 1px 5px;
-    border-radius: 3px;
-    flex-shrink: 0;
-}
-.model-tier-badge.tier-standard { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
-.model-tier-badge.tier-advanced { background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--warning); }
-.model-tier-badge.tier-premium { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
-.model-remove-btn {
-    background: none;
-    border: none;
-    color: var(--fg-faint);
-    cursor: pointer;
-    font-size: 14px;
-    padding: 0 4px;
-    line-height: 1;
-    margin-left: auto;
-}
-.model-remove-btn:hover {
-    color: var(--danger);
-}
-
 /* Profile card in settings */
 .settings-profile {
     background: var(--bg-elev-1);

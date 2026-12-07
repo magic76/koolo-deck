@@ -86,16 +86,11 @@ export type SettingsPane =
   | 'appearance'
   | 'general'
   | 'roles'
-  | 'models'
-  | 'workflows'
   | 'presets'
   | 'integrations'
-  | 'mcp-servers'
   | 'notifications'
   | 'advanced'
-  | 'hooks'
   | 'system'
-  | 'workspace-io'
   | 'help';
 
 export const activePane = writable<SettingsPane>('general');

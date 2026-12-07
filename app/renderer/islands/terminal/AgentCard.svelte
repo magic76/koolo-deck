@@ -62,7 +62,6 @@
   });
 
   import InlineTitleEditor from './InlineTitleEditor.svelte';
-  import Modal from '../../components/Modal.svelte';
 
   interface Props {
     inst: TerminalInstance;
@@ -220,55 +219,6 @@ const cliLabel = $derived.by(() => {
   const taskPreview = $derived((void _tick,
     inst.lastTask ? inst.lastTask.slice(0, 30) + (inst.lastTask.length > 30 ? '…' : '') : ''
   ));
-
-  // Model indicator — inst.currentModel (updated on switch), fallback to config
-  const currentModel = $derived.by(() => {
-    void _tick;
-    if (inst.currentModel) return inst.currentModel;
-    const cmd = config?.startCommand || '';
-    const m = cmd.match(/(?:--model|-m)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/)
-      || cmd.match(/(?:--model|-m)\s+(\S+)/);
-    if (!m) return '';
-    return (m[1] || m[2] || m[3] || '');
-  });
-  // Display the model name compactly. Just strip the `bedrock-claude-`
-  // / `bedrock-` prefix (long, redundant — every Claude card would
-  // start with the same letters) and keep the rest verbatim. The old
-  // regex `/-\d.*$/` truncated short names like `gpt-5.5` to `gpt`.
-  const shortModel = $derived(
-    currentModel
-      ? currentModel.replace(/^bedrock-claude-/, '').replace(/^bedrock-/, '')
-      : ''
-  );
-  // Badge stays clickable even when we can't extract a current model
-  // from the user's startCommand (custom wrappers without --model). The
-  // pty-side replaceModelInCmd will auto-append --model X on switch, so
-  // the entry point should always be available — better to fail loudly
-  // on relaunch than silently hide the button forever. Empty-state label
-  // signals "no model detected" without claiming a value.
-  const modelBadgeLabel = $derived(shortModel || 'model');
-  let modelPickerOpen = $state(false);
-  let modelOptions: string[] = $state([]);
-  let modelTiers: Record<string, string> = $state({});
-
-  function openModelPicker(e: MouseEvent): void {
-    e.stopPropagation();
-    const cmd = config?.startCommand || '';
-    const isOpencode = /(?:^|[\s"'(=])(?:[\w./-]*\/)?opencode(?:\s|$)/.test(cmd);
-    const listKey = isOpencode ? 'opencodeModelList' : 'modelList';
-    const tierKey = isOpencode ? 'opencodeModelTiers' : 'modelTiers';
-    chrome.storage.local.get([listKey, tierKey], (r) => {
-      modelOptions = Array.isArray(r[listKey]) ? r[listKey] : [];
-      modelTiers = (r[tierKey] && typeof r[tierKey] === 'object') ? r[tierKey] : {};
-      modelPickerOpen = true;
-    });
-  }
-
-  function selectModel(model: string): void {
-    modelPickerOpen = false;
-    if (!inst.role || !inst.ws || inst.ws.readyState !== WebSocket.OPEN) return;
-    inst.ws.send(JSON.stringify({ type: 'switch_model', model }));
-  }
 
   const cardTitle = $derived((void _tick,
     (inst.hasError && inst.lastErrorSnippet ? `⚠️ ${inst.lastErrorSnippet}` : '')
@@ -464,7 +414,7 @@ const cliLabel = $derived.by(() => {
             alt=""
           />
          {:else}
-           <div class="avatar-static {spriteState}" style="width:44px;height:44px;"></div>
+           <div class="avatar-static {spriteState}" style="width:100%;height:100%;"></div>
          {/if}
        {:else}
          <div
@@ -485,18 +435,7 @@ const cliLabel = $derived.by(() => {
       class="agent-card-name"
       title={displayName}
     >{displayName}</div>
-    <div class="workbench-card-path" title={inst.shellCwd || inst.cwd || config?.cwd || ''}>{(void _tick, inst.shellCwd || inst.cwd || config?.cwd || '')}</div>
     <div class="workbench-card-status" data-state={workbenchState}>{workbenchLabel}</div>
-
-    {#if role && !isCodexCommand(config?.startCommand || '')}
-      <button
-        type="button"
-        class="agent-card-model"
-        class:model-badge-empty={!shortModel}
-        title={currentModel || 'No model detected in startCommand — click to pick. Switching will auto-append `--model <name>` on relaunch.'}
-        onclick={openModelPicker}
-      >{modelBadgeLabel} <span class="model-arrow">▾</span></button>
-    {/if}
 
     {#if contextPercent !== null && contextTrustworthy && !ctxNoiseBand}
       <div class="agent-card-ctx-bar" title={`Context ${contextPercent}%`}>
@@ -528,40 +467,12 @@ const cliLabel = $derived.by(() => {
   {/if}
 </div>
 
-<!-- Model picker modal — opens when clicking the model badge on a role-assigned card. -->
-<Modal
-  bind:open={modelPickerOpen}
-  title={`Switch model — ${displayName}`}
-  maxWidth="380px"
-  onClose={() => (modelPickerOpen = false)}
->
-  {#snippet children()}
-    {#if modelOptions.length > 0}
-      <div class="model-picker-list">
-        {#each modelOptions as m}
-          <button
-            type="button"
-            class="model-picker-option"
-            class:active={currentModel === m}
-            onclick={() => selectModel(m)}
-          >
-            <span class="model-picker-name">{m}</span>
-            {#if modelTiers[m]}<span class="model-tier-badge tier-{modelTiers[m]}">{modelTiers[m]}</span>{/if}
-          </button>
-        {/each}
-      </div>
-    {:else}
-      <p class="model-picker-empty">No models configured — add in Settings</p>
-    {/if}
-  {/snippet}
-</Modal>
-
 <style>
   /* Under the 📨 unread pill, same size. Dimmed until a card is unseen. */
   .agent-card-cards {
     position: absolute;
-    top: 34px;
-    right: 3px;
+    top: 26px;
+    right: 4px;
     font-size: 9px;
     font-weight: 600;
     line-height: 1.2;

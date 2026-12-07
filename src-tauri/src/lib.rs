@@ -29,6 +29,9 @@ pub fn run() {
 
             spawn_ws_hub();
 
+            #[cfg(target_os = "macos")]
+            set_macos_dock_icon();
+
             // Register the crew MCP into claude / codex / opencode so a fresh
             // install works without manual setup. Idempotent; self-heals the
             // mcp_proxy path each launch. Best-effort — never blocks boot.
@@ -743,6 +746,25 @@ fn spawn_ws_hub() {
             std::future::pending::<()>().await;
         });
     });
+}
+
+/// Set the macOS Dock / app-switcher icon at runtime so unbundled dev builds
+/// (`cargo run` / `target/debug/app`) show the Koolo Deck icon instead of a
+/// generic executable icon.
+#[cfg(target_os = "macos")]
+fn set_macos_dock_icon() {
+    use objc2::AnyThread;
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::{MainThreadMarker, NSData};
+
+    const ICON_BYTES: &[u8] = include_bytes!("../icons/icon.png");
+    if let Some(mtm) = MainThreadMarker::new() {
+        let data = NSData::with_bytes(ICON_BYTES);
+        if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
+            let ns_app = NSApplication::sharedApplication(mtm);
+            unsafe { ns_app.setApplicationIconImage(Some(&image)) };
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]

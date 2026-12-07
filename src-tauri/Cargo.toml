@@ -82,5 +82,5 @@ vt100 = "0.15"
 # so we read NSDragPboard directly to recover real file paths).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSPasteboardItem", "NSWindow", "NSView", "NSResponder"] }
-objc2-foundation = { version = "0.3", features = ["NSArray", "NSString"] }
+objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSPasteboardItem", "NSWindow", "NSView", "NSResponder", "NSApplication", "NSImage"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSString", "NSData"] }

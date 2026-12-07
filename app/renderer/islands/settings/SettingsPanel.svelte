@@ -4,16 +4,11 @@
   import AppearancePane from './AppearancePane.svelte';
   import GeneralPane from './GeneralPane.svelte';
   import RolesPane from './RolesPane.svelte';
-  import ModelsPane from './ModelsPane.svelte';
-  import WorkflowsPane from './WorkflowsPane.svelte';
   import PresetsPane from './PresetsPane.svelte';
   import IntegrationsPane from './IntegrationsPane.svelte';
-  import McpServersPane from './McpServersPane.svelte';
   import NotificationsPane from './NotificationsPane.svelte';
   import AdvancedPane from './AdvancedPane.svelte';
-  import HooksPane from './HooksPane.svelte';
   import SystemPane from './SystemPane.svelte';
-  import WorkspaceIOPane from './WorkspaceIOPane.svelte';
   import HelpPane from './HelpPane.svelte';
   import { effectiveLocale } from '../../i18n/locale';
   import { t, strings } from '../../i18n/strings';
@@ -52,8 +47,6 @@
       items: [
         { id: 'general', label: s.settings.navItems.general, icon: '⚙️' },
         { id: 'roles', label: s.settings.navItems.roles, icon: '🤖', count: roleCount || undefined },
-        { id: 'models', label: s.settings.navItems.models, icon: '🧠' },
-        { id: 'workflows', label: s.settings.navItems.workflows, icon: '📝' },
         { id: 'presets', label: 'Presets', icon: '⚡' },
       ],
     },
@@ -61,7 +54,6 @@
       label: s.settings.navGroups.integrations,
       items: [
         { id: 'integrations', label: s.settings.navItems.integrations, icon: '🔌' },
-        { id: 'mcp-servers', label: s.settings.navItems.mcpServers, icon: '🛜' },
         { id: 'notifications', label: s.settings.navItems.notifications, icon: '🔔' },
       ],
     },
@@ -69,9 +61,7 @@
       label: s.settings.navGroups.advanced,
       items: [
         { id: 'advanced', label: s.settings.navItems.advanced, icon: '🔧' },
-        { id: 'hooks', label: s.settings.navItems.hooks, icon: '🪝' },
         { id: 'system', label: s.settings.navItems.system, icon: '🖥️' },
-        { id: 'workspace-io', label: s.settings.navItems.workspaceIO, icon: '📦' },
         { id: 'help', label: s.settings.navItems.help, icon: '❓' },
       ],
     },
@@ -96,24 +86,17 @@
     { pane: 'general', category: 'Agents', section: 'Agent Roles', label: 'Agent Roles', keywords: ['role', 'agent', 'config', 'manage'] },
     { pane: 'general', category: 'Agents', section: 'Help', label: 'Help', keywords: ['help', 'onboarding', 'welcome'] },
     { pane: 'roles', category: 'Agents', section: 'Agent Roles', label: 'Agent Roles', keywords: ['role', 'agent', 'config', 'manage', 'sidebar'] },
-    { pane: 'models', category: 'Agents', section: 'Claude models', label: 'Claude models', keywords: ['model', 'claude', 'ai', 'sonnet', 'opus'] },
-    { pane: 'models', category: 'Agents', section: 'OpenCode models', label: 'OpenCode models', keywords: ['model', 'opencode', 'glm'] },
-    { pane: 'workflows', category: 'Agents', section: 'Workflow templates', label: 'Workflow templates', keywords: ['workflow', 'template', 'markdown'] },
     { pane: 'presets', category: 'Agents', section: 'Presets', label: 'Presets', keywords: ['preset', 'quick', 'fab', 'prompt', 'shortcut'] },
     { pane: 'integrations', category: 'Integrations', section: 'Browser Extension', label: 'Browser Extension', keywords: ['browser', 'extension', 'chrome', 'companion'] },
-    { pane: 'mcp-servers', category: 'Integrations', section: 'MCP Servers', label: 'MCP Servers', keywords: ['mcp', 'server', 'tool', 'registry'] },
     { pane: 'notifications', category: 'Integrations', section: 'Sound', label: 'Notification Sound', keywords: ['sound', 'ding', 'notify', 'audio', 'glass'] },
     { pane: 'notifications', category: 'Integrations', section: 'Telegram', label: 'Telegram', keywords: ['telegram', 'bot', 'notification', 'token', 'chat'] },
     { pane: 'advanced', category: 'Advanced', section: 'Commands', label: 'Worker Default Command', keywords: ['worker', 'command', 'spawn', 'adhoc'] },
     { pane: 'advanced', category: 'Advanced', section: 'Commands', label: 'Context Polling', keywords: ['context', 'poll', 'cpu', 'transcript'] },
     { pane: 'advanced', category: 'Advanced', section: 'Context Bar', label: 'Context Bar (statusline)', keywords: ['statusline', 'context', 'bar', 'shell', 'prompt'] },
     { pane: 'advanced', category: 'Advanced', section: 'Opencode Context Bar', label: 'Opencode Context Bar', keywords: ['opencode', 'context', 'bar', 'tui', 'plugin'] },
-    { pane: 'hooks', category: 'Advanced', section: 'Claude Hooks', label: 'Claude Code Hooks', keywords: ['hook', 'claude', 'notification', 'stop', 'idle'] },
-    { pane: 'hooks', category: 'Advanced', section: 'Codex Hooks', label: 'Codex CLI Hooks', keywords: ['hook', 'codex', 'cli', 'stop', 'session'] },
     { pane: 'system', category: 'Advanced', section: 'Prerequisites', label: 'Prerequisites', keywords: ['xcode', 'git', 'prerequisite', 'cli', 'tools'] },
     { pane: 'system', category: 'Advanced', section: 'Memory', label: 'Memory', keywords: ['memory', 'remember', 'agent', 'scan', 'folder'] },
     { pane: 'system', category: 'Advanced', section: 'Diagnostics', label: 'Diagnostics', keywords: ['diagnostic', 'pty', 'mcp', 'troubleshoot', 'port', '18316'] },
-    { pane: 'workspace-io', category: 'Advanced', section: 'Workspace', label: 'Workspace Export/Import', keywords: ['workspace', 'export', 'import', 'backup', 'restore', 'json'] },
     { pane: 'appearance', category: 'Appearance', section: 'Appearance', label: 'Appearance', keywords: ['theme', 'appearance', 'look'] },
   ];
 
@@ -234,16 +217,11 @@
     {#if $activePane === 'appearance'}          <AppearancePane />
     {:else if $activePane === 'general'}        <GeneralPane />
     {:else if $activePane === 'roles'}         <RolesPane />
-    {:else if $activePane === 'models'}        <ModelsPane />
-    {:else if $activePane === 'workflows'}     <WorkflowsPane />
     {:else if $activePane === 'presets'}      <PresetsPane />
     {:else if $activePane === 'integrations'}  <IntegrationsPane />
-    {:else if $activePane === 'mcp-servers'}   <McpServersPane />
     {:else if $activePane === 'notifications'} <NotificationsPane />
     {:else if $activePane === 'advanced'}      <AdvancedPane />
-    {:else if $activePane === 'hooks'}         <HooksPane />
     {:else if $activePane === 'system'}        <SystemPane />
-    {:else if $activePane === 'workspace-io'}  <WorkspaceIOPane />
     {:else if $activePane === 'help'}         <HelpPane />
     {/if}
   </div>

@@ -207,17 +207,6 @@ interface TokenChipStrings {
   generatedStamp: (time: string) => string;
 }
 
-interface WorkflowsStrings {
-  newButton: string;
-  loadDefaults: string;
-  emptyState: string;
-  saveButton: string;
-  deleteButton: string;
-  newIdPlaceholder: string;
-  listEmptyState: string;
-  editorPlaceholder: string;
-}
-
 interface ConsensusStrings {
   panelTitle: string;
   emptyState: string;
@@ -289,30 +278,6 @@ interface PaneStrings {
     darkLabel: string;
     lightLabel: string;
   };
-  claudeHooks: {
-    title: string;
-    installBtn: string;
-    installingBtn: string;
-    uninstallBtn: string;
-    uninstallingBtn: string;
-    loadingHint: string;
-    installedHint: string;
-    partialHint: string;
-    notInstalledHint: string;
-  };
-  codexHooks: {
-    title: string;
-    installBtn: string;
-    installingBtn: string;
-    uninstallBtn: string;
-    uninstallingBtn: string;
-    loadingHint: string;
-    codexNotInstalledHint: string;
-    activeHint: string;
-    partialHint: string;
-    notInstalledHint: string;
-    mainHint: string;
-  };
   extension: {
     title: string;
     showInFinderBtn: string;
@@ -345,18 +310,6 @@ interface PaneStrings {
     showOnboardingBtn: string;
     helpHint: string;
   };
-  mcp: {
-    title: string;
-    hint: string;
-    loadingHint: string;
-    emptyHint: string;
-    savingBtn: string;
-    saveBtn: string;
-    cancelBtn: string;
-    enabledLabel: string;
-    editBtn: string;
-    deleteBtn: string;
-  };
   memoryScan: {
     title: string;
     emptyHint: string;
@@ -364,20 +317,6 @@ interface PaneStrings {
     pickBtnTitle: string;
     addBtn: string;
     hint: string;
-  };
-  models: {
-    claudeTitle: string;
-    syncClaudeBtnTitle: string;
-    syncBtn: string;
-    configuredLabel: string;
-    removeBtnTitle: string;
-    claudeInputPlaceholder: string;
-    addBtn: string;
-    claudeHint: string;
-    opencodeTitle: string;
-    syncOpencodeBtnTitle: string;
-    opencodeInputPlaceholder: string;
-    opencodeHint: string;
   };
   notifications: {
     soundTitle: string;
@@ -471,16 +410,6 @@ interface PaneStrings {
     saveBtn: string;
     testBtn: string;
   };
-  workflows: {
-    title: string;
-    hint: string;
-  };
-  workspaceIO: {
-    title: string;
-    hint: string;
-    exportBtn: string;
-    importBtn: string;
-  };
 }
 
 interface Strings {
@@ -505,15 +434,10 @@ interface Strings {
       appearance: string;
       general: string;
       roles: string;
-      models: string;
-      workflows: string;
       integrations: string;
-      mcpServers: string;
       notifications: string;
       advanced: string;
-      hooks: string;
       system: string;
-      workspaceIO: string;
       help: string;
     };
     paneMeta: Record<string, PaneMetaEntry>;
@@ -525,7 +449,6 @@ interface Strings {
   liveVoice: LiveVoiceStrings;
   msglog: MsglogStrings;
   tokenChip: TokenChipStrings;
-  workflows: WorkflowsStrings;
   consensus: ConsensusStrings;
   proposeTopic: ProposeTopicStrings;
   presets: PresetsStrings;
@@ -569,31 +492,21 @@ const en: Strings = {
       appearance: 'Theme',
       general: 'General',
       roles: 'Roles',
-      models: 'Models',
-      workflows: 'Workflows',
       integrations: 'Browser Extension',
-      mcpServers: 'MCP Servers',
       notifications: 'Notifications',
       advanced: 'Commands',
-      hooks: 'Hooks',
       system: 'System',
-      workspaceIO: 'Workspace I/O',
       help: 'Help',
     },
     paneMeta: {
       'appearance':     { title: 'Theme', sub: 'Appearance preferences' },
       'general':        { title: 'General', sub: 'Quick start, agent behaviour, onboarding' },
       'roles':          { title: 'Roles', sub: 'Pre-configured agent role cards' },
-      'models':         { title: 'Models', sub: 'Claude and OpenCode model lists' },
-      'workflows':      { title: 'Workflows', sub: 'Workflow templates' },
       'presets':        { title: 'Presets', sub: 'Quick prompt presets for the 💭 FAB' },
       'integrations':   { title: 'Browser Extension', sub: 'Chrome companion extension' },
-      'mcp-servers':    { title: 'MCP Servers', sub: 'Model Context Protocol server registry' },
       'notifications':  { title: 'Notifications', sub: 'Sound and Telegram delivery' },
       'advanced':       { title: 'Commands', sub: 'Worker defaults, context bar, statusline' },
-      'hooks':          { title: 'Hooks', sub: 'Claude Code and Codex CLI hook bridges' },
       'system':         { title: 'System', sub: 'Updates, memory, diagnostics' },
-      'workspace-io':   { title: 'Workspace I/O', sub: 'Export and import workspace settings' },
       'help':           { title: 'Help', sub: 'Feature guide / 功能手冊' },
     },
   },
@@ -703,30 +616,6 @@ const en: Strings = {
       darkLabel: 'Dark',
       lightLabel: 'Light',
     },
-    claudeHooks: {
-      title: 'Claude Code Hooks',
-      installBtn: 'Install',
-      installingBtn: 'Installing…',
-      uninstallBtn: 'Uninstall',
-      uninstallingBtn: 'Uninstalling…',
-      loadingHint: 'Loading…',
-      installedHint: 'Hook installed. Bridges Claude Code\'s Stop event into Koolo Deck so the agent grid knows when a turn actually ended (instead of inferring idleness from PTY silence). Also forwards idle alerts to Telegram when configured.',
-      partialHint: 'Partially installed — click Install to repair (overwrites any prior install of the same hooks).',
-      notInstalledHint: 'Bridges Claude Code\'s Stop event into Koolo Deck so the agent grid knows when a turn actually ended (instead of inferring idleness from PTY silence). Also forwards idle alerts to Telegram when configured. Click Install to wire the hook into ~/.claude/settings.json.',
-    },
-    codexHooks: {
-      title: 'Codex Hooks',
-      installBtn: 'Install',
-      installingBtn: 'Installing…',
-      uninstallBtn: 'Uninstall',
-      uninstallingBtn: 'Uninstalling…',
-      loadingHint: 'Loading…',
-      codexNotInstalledHint: 'Codex CLI not detected. Install Codex CLI first, then reload.',
-      activeHint: '✓ Codex hooks are active. Stop, SessionStart, and PermissionRequest events bridge into Koolo Deck.',
-      partialHint: '⚠ Partially installed — click Install to repair (overwrites any prior install of the same hooks).',
-      notInstalledHint: 'ⓘ Not installed. Click Install to bridge Codex CLI hooks into Koolo Deck.',
-      mainHint: 'Bridges Codex CLI\'s Stop, SessionStart, and PermissionRequest events into Koolo Deck so the agent grid tracks turn-end and permission prompts. On first Codex launch after install, open Codex and run <code>/hooks</code> to approve crew-deck hooks (trust gate).',
-    },
     extension: {
       title: 'Browser Extension',
       showInFinderBtn: 'Show in Finder →',
@@ -765,18 +654,6 @@ const en: Strings = {
       showOnboardingBtn: 'Show onboarding →',
       helpHint: 'Re-run the welcome checklist — useful after re-installing or when something seems off.',
     },
-    mcp: {
-      title: 'MCP Servers',
-      hint: 'MCP (Model Context Protocol) — third-party tool servers that your agents can call from any Koolo Deck terminal. The crew MCP server (built-in) is auto-registered; this panel lists servers from <code>~/.claude.json</code>, <code>~/.config/opencode/opencode.jsonc</code>, and <code>~/.codex/config.toml</code>. Toggle, edit config, or delete. Install new ones via your agent or by editing those files. Restart agents after changes.',
-      loadingHint: 'Loading…',
-      emptyHint: 'No MCP servers installed.',
-      savingBtn: 'Saving…',
-      saveBtn: 'Save',
-      cancelBtn: 'Cancel',
-      enabledLabel: 'enabled',
-      editBtn: 'Edit',
-      deleteBtn: 'Delete',
-    },
     memoryScan: {
       title: 'Additional Memory Scan Folders',
       emptyHint: 'None — using Default Working Directory + any role cwds.',
@@ -784,20 +661,6 @@ const en: Strings = {
       pickBtnTitle: 'Pick folder…',
       addBtn: 'Add',
       hint: 'Other project folders to include when scanning memory. Useful when you work across <code>crew</code>, <code>mono</code>, etc. without switching the Default Working Directory.',
-    },
-    models: {
-      claudeTitle: 'Claude models',
-      syncClaudeBtnTitle: 'Spawn `claude` and replace this list with its model menu',
-      syncBtn: 'Sync models',
-      configuredLabel: 'Configured model IDs',
-      removeBtnTitle: 'Remove',
-      claudeInputPlaceholder: 'e.g. bedrock-claude-4-6-sonnet',
-      addBtn: 'Add',
-      claudeHint: 'Available in the sidebar model switcher, and the agent <code>switch_model</code> MCP tool. Used by roles with <code>claude</code> startCommand.',
-      opencodeTitle: 'OpenCode models',
-      syncOpencodeBtnTitle: 'Spawn `opencode` and replace this list with its model menu',
-      opencodeInputPlaceholder: 'e.g. GLM-5.2',
-      opencodeHint: 'Used by roles with <code>opencode</code> startCommand. Pass bare model id (e.g. <code>GLM-5.2</code>) — no provider prefix needed.',
     },
     notifications: {
       soundTitle: 'Sound',
@@ -890,16 +753,6 @@ const en: Strings = {
       chatIdHint: 'If blank: message your bot from Telegram first, then click <b>Auto-detect</b>.',
       saveBtn: 'Save',
       testBtn: 'Send test ping',
-    },
-    workflows: {
-      title: 'Workflow templates',
-      hint: 'Markdown files under <code>~/.koolo-deck/workflows/</code>.',
-    },
-    workspaceIO: {
-      title: 'Workspace',
-      hint: '<strong>Export</strong> — bundle all workspace settings into a single JSON download. Includes: <ul style="margin:6px 0 6px 18px; line-height:1.6"><li>Agent role config (cwd, system context, model, start command, avatar)</li><li>Sidebar layout (role ordering, groups, teams)</li><li>Header profiles (terminal command, project root)</li><li>All app settings (context poller, worker cmd, workflows, MCP servers)</li></ul> <strong>Import</strong> — pick a JSON file → confirm → overwrite chrome.storage.local. Reload the app to apply. <br><br><strong>Not included</strong>: memory files (<code>~/.claude/memory/</code> are per-project, not workspace-level). <br><br>Use cases: migrate settings to a new machine without re-configuring, commit the JSON for version control, share config across a team.',
-      exportBtn: 'Export workspace',
-      importBtn: 'Import workspace…',
     },
   },
   liveVoice: {
@@ -994,16 +847,6 @@ const en: Strings = {
     totalTokensLabel: (range) => `${range} · total tokens`,
     generatedStamp: (time) => `Generated ${time} · token volume from transcripts (not billing)`,
   },
-  workflows: {
-    newButton: '+ New',
-    loadDefaults: 'Load defaults…',
-    emptyState: 'Pick a workflow on the left, or create a new one.',
-    saveButton: 'Save',
-    deleteButton: 'Delete',
-    newIdPlaceholder: 'new-workflow-id',
-    listEmptyState: 'No workflows yet — create one below.',
-    editorPlaceholder: '# Workflow title\n\n`Scope: one-line description of what layer this covers`\n\n...',
-  },
   consensus: {
     panelTitle: 'Topic Board',
     emptyState: 'Waiting for agent to propose options…',
@@ -1095,30 +938,20 @@ const zhTW: Strings = {
       appearance: '主題',
       general: '一般',
       roles: 'Roles',
-      models: 'Models',
-      workflows: 'Workflows',
       integrations: '瀏覽器擴充',
-      mcpServers: 'MCP Servers',
       notifications: '通知',
       advanced: '指令',
-      hooks: 'Hooks',
       system: '系統',
-      workspaceIO: 'Workspace I/O',
       help: '說明',
     },
     paneMeta: {
       'appearance':     { title: '主題', sub: '外觀偏好' },
       'general':        { title: '一般', sub: '快速開始、agent 行為、onboarding' },
       'roles':          { title: 'Roles', sub: '預設 agent role 卡片' },
-      'models':         { title: 'Models', sub: 'Claude 與 OpenCode model 清單' },
-      'workflows':      { title: 'Workflows', sub: 'Workflow 模板' },
       'integrations':   { title: '瀏覽器擴充', sub: 'Chrome companion 擴充' },
-      'mcp-servers':    { title: 'MCP Servers', sub: 'Model Context Protocol server 登錄' },
       'notifications':  { title: '通知', sub: '音效與 Telegram 推送' },
       'advanced':       { title: '指令', sub: 'Worker 預設、context bar、statusline' },
-      'hooks':          { title: 'Hooks', sub: 'Claude Code 與 Codex CLI hook 橋接' },
       'system':         { title: '系統', sub: '更新、記憶、診斷' },
-      'workspace-io':   { title: 'Workspace I/O', sub: '匯出與匯入 workspace 設定' },
       'help':           { title: '說明', sub: '功能手冊 / 功能手冊' },
     },
   },
@@ -1228,30 +1061,6 @@ const zhTW: Strings = {
       darkLabel: '深色',
       lightLabel: '淺色',
     },
-    claudeHooks: {
-      title: 'Claude Code Hooks',
-      installBtn: '安裝',
-      installingBtn: '安裝中…',
-      uninstallBtn: '解除安裝',
-      uninstallingBtn: '解除安裝中…',
-      loadingHint: '載入中…',
-      installedHint: 'Hook 已安裝。將 Claude Code 的 Stop 事件橋接進 Koolo Deck，讓 agent grid 知道一個 turn 何時真正結束（而非從 PTY 靜默推論閒置）。同時在設定後轉發閒置警報到 Telegram。',
-      partialHint: '部分安裝 — 點擊安裝來修復（會覆寫先前相同 hook 的安裝）。',
-      notInstalledHint: '將 Claude Code 的 Stop 事件橋接進 Koolo Deck，讓 agent grid 知道一個 turn 何時真正結束（而非從 PTY 靜默推論閒置）。同時在設定後轉發閒置警報到 Telegram。點擊安裝將 hook 寫入 ~/.claude/settings.json。',
-    },
-    codexHooks: {
-      title: 'Codex Hooks',
-      installBtn: '安裝',
-      installingBtn: '安裝中…',
-      uninstallBtn: '解除安裝',
-      uninstallingBtn: '解除安裝中…',
-      loadingHint: '載入中…',
-      codexNotInstalledHint: '未偵測到 Codex CLI。請先安裝 Codex CLI，再重新載入。',
-      activeHint: '✓ Codex hooks 已啟用。Stop、SessionStart 和 PermissionRequest 事件已橋接進 Koolo Deck。',
-      partialHint: '⚠ 部分安裝 — 點擊安裝來修復（會覆寫先前相同 hook 的安裝）。',
-      notInstalledHint: 'ⓘ 尚未安裝。點擊安裝將 Codex CLI hooks 橋接進 Koolo Deck。',
-      mainHint: '將 Codex CLI 的 Stop、SessionStart 和 PermissionRequest 事件橋接進 Koolo Deck，讓 agent grid 追蹤 turn 結束與 permission 提示。安裝後首次啟動 Codex 時，請開啟 Codex 並執行 <code>/hooks</code> 來核准 crew-deck hooks（信任閘道）。',
-    },
     extension: {
       title: '瀏覽器擴充',
       showInFinderBtn: '在 Finder 中顯示 →',
@@ -1290,18 +1099,6 @@ const zhTW: Strings = {
       showOnboardingBtn: '顯示 onboarding →',
       helpHint: '重跑歡迎檢查清單 — 重新安裝後或覺得哪裡怪怪的時很有用。',
     },
-    mcp: {
-      title: 'MCP Servers',
-      hint: 'MCP（Model Context Protocol）— 你的 agent 可以從任何 Koolo Deck terminal 呼叫的第三方工具 server。內建的 crew MCP server 會自動註冊；此面板列出 <code>~/.claude.json</code>、<code>~/.config/opencode/opencode.jsonc</code> 和 <code>~/.codex/config.toml</code> 中的 server。可切換、編輯設定或刪除。透過 agent 或直接編輯這些檔案來安裝新的。修改後請重啟 agent。',
-      loadingHint: '載入中…',
-      emptyHint: '尚未安裝 MCP server。',
-      savingBtn: '儲存中…',
-      saveBtn: '儲存',
-      cancelBtn: '取消',
-      enabledLabel: '啟用',
-      editBtn: '編輯',
-      deleteBtn: '刪除',
-    },
     memoryScan: {
       title: '額外 Memory 掃描資料夾',
       emptyHint: '無 — 使用預設工作目錄 + 任何 role cwd。',
@@ -1309,20 +1106,6 @@ const zhTW: Strings = {
       pickBtnTitle: '選擇資料夾…',
       addBtn: '新增',
       hint: '掃描 memory 時要額外包含的專案資料夾。當你跨 <code>crew</code>、<code>mono</code> 等多個專案工作但不想切換預設工作目錄時很有用。',
-    },
-    models: {
-      claudeTitle: 'Claude models',
-      syncClaudeBtnTitle: '執行 `claude` 並用其 model 選單取代此清單',
-      syncBtn: '同步模型',
-      configuredLabel: '已設定的 model ID',
-      removeBtnTitle: '移除',
-      claudeInputPlaceholder: '例如 bedrock-claude-4-6-sonnet',
-      addBtn: '新增',
-      claudeHint: '可用於側欄 model 切換器和 agent 的 <code>switch_model</code> MCP 工具。供使用 <code>claude</code> startCommand 的 role 使用。',
-      opencodeTitle: 'OpenCode models',
-      syncOpencodeBtnTitle: '執行 `opencode` 並用其 model 選單取代此清單',
-      opencodeInputPlaceholder: '例如 GLM-5.2',
-      opencodeHint: '供使用 <code>opencode</code> startCommand 的 role 使用。傳入純 model id（例如 <code>GLM-5.2</code>）— 不需 provider 前綴。',
     },
     notifications: {
       soundTitle: '音效',
@@ -1415,16 +1198,6 @@ const zhTW: Strings = {
       chatIdHint: '若為空：先從 Telegram 傳訊給你的 bot，再點擊 <b>自動偵測</b>。',
       saveBtn: '儲存',
       testBtn: '發送測試 ping',
-    },
-    workflows: {
-      title: 'Workflow 模板',
-      hint: '<code>~/.koolo-deck/workflows/</code> 下的 Markdown 檔案。',
-    },
-    workspaceIO: {
-      title: 'Workspace',
-      hint: '<strong>匯出</strong> — 將所有 workspace 設定打包成單一 JSON 下載。包含：<ul style="margin:6px 0 6px 18px; line-height:1.6"><li>Agent role 設定（cwd、system context、model、start command、avatar）</li><li>側欄版面（role 排序、group、team）</li><li>Header profile（terminal 指令、project root）</li><li>所有 app 設定（context poller、worker cmd、workflow、MCP server）</li></ul> <strong>匯入</strong> — 選擇 JSON 檔 → 確認 → 覆寫 chrome.storage.local。重新載入 app 以套用。<br><br><strong>不包含</strong>：memory 檔案（<code>~/.claude/memory/</code> 是 per-project，非 workspace 層級）。<br><br>使用情境：遷移設定到新機器免重新設定、commit JSON 做版本控制、跨 team 共享設定。',
-      exportBtn: '匯出 workspace',
-      importBtn: '匯入 workspace…',
     },
   },
   liveVoice: {
@@ -1519,16 +1292,6 @@ const zhTW: Strings = {
     totalTokensLabel: (range) => `${range} · 總 token`,
     generatedStamp: (time) => `產生於 ${time} · token 量來自 transcript（非計費）`,
   },
-  workflows: {
-    newButton: '+ 新增',
-    loadDefaults: '載入預設…',
-    emptyState: '從左側選擇 workflow，或建立一個新的。',
-    saveButton: '儲存',
-    deleteButton: '刪除',
-    newIdPlaceholder: 'new-workflow-id',
-    listEmptyState: '尚無 workflow — 在下方建立一個。',
-    editorPlaceholder: '# Workflow 標題\n\n`Scope: 一行描述此 workflow 涵蓋的層級`\n\n...',
-  },
   consensus: {
     panelTitle: '議題版',
     emptyState: '等 agent 出選項…',
@@ -1619,30 +1382,20 @@ const vn: Strings = {
       appearance: 'Chủ đề',
       general: 'Chung',
       roles: 'Roles',
-      models: 'Models',
-      workflows: 'Workflows',
       integrations: 'Tiện ích trình duyệt',
-      mcpServers: 'MCP Servers',
       notifications: 'Thông báo',
       advanced: 'Lệnh',
-      hooks: 'Hooks',
       system: 'Hệ thống',
-      workspaceIO: 'Workspace I/O',
       help: 'Trợ giúp',
     },
     paneMeta: {
       'appearance':     { title: 'Chủ đề', sub: 'Tùy chọn giao diện' },
       'general':        { title: 'Chung', sub: 'Bắt đầu nhanh, hành vi agent, onboarding' },
       'roles':          { title: 'Roles', sub: 'Thẻ agent role đã cấu hình sẵn' },
-      'models':         { title: 'Models', sub: 'Danh sách model Claude và OpenCode' },
-      'workflows':      { title: 'Workflows', sub: 'Mẫu workflow' },
       'integrations':   { title: 'Tiện ích trình duyệt', sub: 'Tiện ích companion Chrome' },
-      'mcp-servers':    { title: 'MCP Servers', sub: 'Đăng ký server Model Context Protocol' },
       'notifications':  { title: 'Thông báo', sub: 'Âm thanh và gửi qua Telegram' },
       'advanced':       { title: 'Lệnh', sub: 'Mặc định worker, context bar, statusline' },
-      'hooks':          { title: 'Hooks', sub: 'Cầu nối hook Claude Code và Codex CLI' },
       'system':         { title: 'Hệ thống', sub: 'Cập nhật, bộ nhớ, chẩn đoán' },
-      'workspace-io':   { title: 'Workspace I/O', sub: 'Xuất và nhập cài đặt workspace' },
       'help':           { title: 'Trợ giúp', sub: 'Hướng dẫn tính năng / 功能手冊' },
     },
   },
@@ -1753,30 +1506,6 @@ const vn: Strings = {
       darkLabel: 'Tối',
       lightLabel: 'Sáng',
     },
-    claudeHooks: {
-      title: 'Claude Code Hooks',
-      installBtn: 'Cài đặt',
-      installingBtn: 'Đang cài…',
-      uninstallBtn: 'Gỡ cài đặt',
-      uninstallingBtn: 'Đang gỡ…',
-      loadingHint: 'Đang tải…',
-      installedHint: 'Hook đã cài. Chuyển Stop event của Claude Code vào Koolo Deck để agent grid biết khi một turn thực sự kết thúc (thay vì suy luận nhàn rỗi từ PTY im lặng). Cũng chuyển tiếp cảnh báo idle đến Telegram khi được cấu hình.',
-      partialHint: 'Cài một phần — nhấn Cài đặt để sửa (ghi đè mọi lần cài trước của cùng hook).',
-      notInstalledHint: 'Chuyển Stop event của Claude Code vào Koolo Deck để agent grid biết khi một turn thực sự kết thúc (thay vì suy luận nhàn rỗi từ PTY im lặng). Cũng chuyển tiếp cảnh báo idle đến Telegram khi được cấu hình. Nhấn Cài đặt để kết nối hook vào ~/.claude/settings.json.',
-    },
-    codexHooks: {
-      title: 'Codex Hooks',
-      installBtn: 'Cài đặt',
-      installingBtn: 'Đang cài…',
-      uninstallBtn: 'Gỡ cài đặt',
-      uninstallingBtn: 'Đang gỡ…',
-      loadingHint: 'Đang tải…',
-      codexNotInstalledHint: 'Không phát hiện Codex CLI. Cài Codex CLI trước, rồi tải lại.',
-      activeHint: '✓ Codex hooks đang hoạt động. Sự kiện Stop, SessionStart, và PermissionRequest đã chuyển vào Koolo Deck.',
-      partialHint: '⚠ Cài một phần — nhấn Cài đặt để sửa (ghi đè mọi lần cài trước của cùng hook).',
-      notInstalledHint: 'ⓘ Chưa cài. Nhấn Cài đặt để chuyển Codex CLI hooks vào Koolo Deck.',
-      mainHint: 'Chuyển sự kiện Stop, SessionStart, và PermissionRequest của Codex CLI vào Koolo Deck để agent grid theo dõi kết thúc turn và prompt permission. Khi khởi động Codex lần đầu sau khi cài, mở Codex và chạy <code>/hooks</code> để duyệt crew-deck hooks (cổng tin cậy).',
-    },
     extension: {
       title: 'Tiện ích trình duyệt',
       showInFinderBtn: 'Hiện trong Finder →',
@@ -1815,18 +1544,6 @@ const vn: Strings = {
       showOnboardingBtn: 'Hiện onboarding →',
       helpHint: 'Chạy lại checklist chào mừng — hữu ích sau khi cài lại hoặc khi thấy gì đó lạ.',
     },
-    mcp: {
-      title: 'MCP Servers',
-      hint: 'MCP (Model Context Protocol) — server công cụ bên thứ ba mà agent của bạn có thể gọi từ bất kỳ terminal Koolo Deck nào. Server crew MCP (tích hợp) tự đăng ký; bảng này liệt kê server từ <code>~/.claude.json</code>, <code>~/.config/opencode/opencode.jsonc</code>, và <code>~/.codex/config.toml</code>. Bật/tắt, sửa config, hoặc xóa. Cài mới qua agent hoặc chỉnh các tệp đó. Khởi động lại agent sau khi thay đổi.',
-      loadingHint: 'Đang tải…',
-      emptyHint: 'Chưa cài MCP server nào.',
-      savingBtn: 'Đang lưu…',
-      saveBtn: 'Lưu',
-      cancelBtn: 'Hủy',
-      enabledLabel: 'bật',
-      editBtn: 'Sửa',
-      deleteBtn: 'Xóa',
-    },
     memoryScan: {
       title: 'Thư mục quét Memory bổ sung',
       emptyHint: 'Không — dùng Thư mục làm việc mặc định + mọi cwd theo role.',
@@ -1834,20 +1551,6 @@ const vn: Strings = {
       pickBtnTitle: 'Chọn thư mục…',
       addBtn: 'Thêm',
       hint: 'Thư mục dự án khác để bao gồm khi quét memory. Hữu ích khi bạn làm việc trên <code>crew</code>, <code>mono</code>, v.v. mà không đổi Thư mục làm việc mặc định.',
-    },
-    models: {
-      claudeTitle: 'Claude models',
-      syncClaudeBtnTitle: 'Chạy `claude` và thay danh sách này bằng menu model của nó',
-      syncBtn: 'Đồng bộ model',
-      configuredLabel: 'Model ID đã cấu hình',
-      removeBtnTitle: 'Xóa',
-      claudeInputPlaceholder: 'vd bedrock-claude-4-6-sonnet',
-      addBtn: 'Thêm',
-      claudeHint: 'Có trong bộ chuyển model sidebar, và MCP tool <code>switch_model</code> của agent. Dùng cho role có startCommand <code>claude</code>.',
-      opencodeTitle: 'OpenCode models',
-      syncOpencodeBtnTitle: 'Chạy `opencode` và thay danh sách này bằng menu model của nó',
-      opencodeInputPlaceholder: 'vd GLM-5.2',
-      opencodeHint: 'Dùng cho role có startCommand <code>opencode</code>. Truyền model id thuần (vd <code>GLM-5.2</code>) — không cần tiền tố provider.',
     },
     notifications: {
       soundTitle: 'Âm thanh',
@@ -1940,16 +1643,6 @@ const vn: Strings = {
       chatIdHint: 'Nếu trống: nhắn tin bot từ Telegram trước, rồi nhấn <b>Tự động phát hiện</b>.',
       saveBtn: 'Lưu',
       testBtn: 'Gửi ping test',
-    },
-    workflows: {
-      title: 'Mẫu Workflow',
-      hint: 'Tệp Markdown trong <code>~/.koolo-deck/workflows/</code>.',
-    },
-    workspaceIO: {
-      title: 'Workspace',
-      hint: '<strong>Xuất</strong> — đóng gói tất cả cài đặt workspace thành một JSON tải xuống. Bao gồm: <ul style="margin:6px 0 6px 18px; line-height:1.6"><li>Cấu hình agent role (cwd, system context, model, lệnh start, avatar)</li><li>Bố cục sidebar (thứ tự role, group, team)</li><li>Header profile (lệnh terminal, project root)</li><li>Tất cả cài đặt app (context poller, worker cmd, workflow, MCP server)</li></ul> <strong>Nhập</strong> — chọn tệp JSON → xác nhận → ghi đè chrome.storage.local. Tải lại app để áp dụng.<br><br><strong>Không bao gồm</strong>: tệp memory (<code>~/.claude/memory/</code> là per-project, không workspace-level).<br><br>Trường hợp: di chuyển cài đặt sang máy mới mà không cấu hình lại, commit JSON cho version control, chia sẻ config trong team.',
-      exportBtn: 'Xuất workspace',
-      importBtn: 'Nhập workspace…',
     },
   },
   liveVoice: {
@@ -2044,16 +1737,6 @@ const vn: Strings = {
     totalTokensLabel: (range) => `${range} · tổng token`,
     generatedStamp: (time) => `Tạo lúc ${time} · lượng token từ transcript (không phải hóa đơn)`,
   },
-  workflows: {
-    newButton: '+ Mới',
-    loadDefaults: 'Tải mặc định…',
-    emptyState: 'Chọn workflow bên trái, hoặc tạo mới.',
-    saveButton: 'Lưu',
-    deleteButton: 'Xóa',
-    newIdPlaceholder: 'new-workflow-id',
-    listEmptyState: 'Chưa có workflow — tạo một cái bên dưới.',
-    editorPlaceholder: '# Tiêu đề Workflow\n\n`Scope: mô tả một dòng về lớp mà workflow này bao phủ`\n\n...',
-  },
   consensus: {
     panelTitle: 'Bảng chủ đề',
     emptyState: 'Đợi agent đề xuất tùy chọn…',
@@ -2145,30 +1828,20 @@ const zhCN: Strings = {
       appearance: '主题',
       general: '通用',
       roles: 'Roles',
-      models: 'Models',
-      workflows: 'Workflows',
       integrations: '浏览器扩展',
-      mcpServers: 'MCP Servers',
       notifications: '通知',
       advanced: '命令',
-      hooks: 'Hooks',
       system: '系统',
-      workspaceIO: 'Workspace I/O',
       help: '帮助',
     },
     paneMeta: {
       'appearance':     { title: '主题', sub: '外观偏好' },
       'general':        { title: '通用', sub: '快速开始、agent 行为、onboarding' },
       'roles':          { title: 'Roles', sub: '预设 agent role 卡片' },
-      'models':         { title: 'Models', sub: 'Claude 与 OpenCode model 清单' },
-      'workflows':      { title: 'Workflows', sub: 'Workflow 模板' },
       'integrations':   { title: '浏览器扩展', sub: 'Chrome companion 扩展' },
-      'mcp-servers':    { title: 'MCP Servers', sub: 'Model Context Protocol server 注册' },
       'notifications':  { title: '通知', sub: '音效與 Telegram 推送' },
       'advanced':       { title: '命令', sub: 'Worker 默认、context bar、statusline' },
-      'hooks':          { title: 'Hooks', sub: 'Claude Code 与 Codex CLI hook 桥接' },
       'system':         { title: '系统', sub: '更新、记忆、诊断' },
-      'workspace-io':   { title: 'Workspace I/O', sub: '导出与导入 workspace 设置' },
       'help':           { title: '帮助', sub: '功能手册 / 功能手冊' },
     },
   },
@@ -2278,30 +1951,6 @@ const zhCN: Strings = {
       darkLabel: '深色',
       lightLabel: '浅色',
     },
-    claudeHooks: {
-      title: 'Claude Code Hooks',
-      installBtn: '安装',
-      installingBtn: '安装中…',
-      uninstallBtn: '卸载',
-      uninstallingBtn: '卸载中…',
-      loadingHint: '加载中…',
-      installedHint: 'Hook 已安装。将 Claude Code 的 Stop 事件桥接进 Koolo Deck，让 agent grid 知道一个 turn 何时真正结束（而非从 PTY 静默推论闲置）。同时在配置后转发闲置警报到 Telegram。',
-      partialHint: '部分安装 — 点击安装来修复（会覆盖先前相同 hook 的安装）。',
-      notInstalledHint: '将 Claude Code 的 Stop 事件桥接进 Koolo Deck，让 agent grid 知道一个 turn 何时真正结束（而非从 PTY 静默推论闲置）。同时在配置后转发闲置警报到 Telegram。点击安装将 hook 写入 ~/.claude/settings.json。',
-    },
-    codexHooks: {
-      title: 'Codex Hooks',
-      installBtn: '安装',
-      installingBtn: '安装中…',
-      uninstallBtn: '卸载',
-      uninstallingBtn: '卸载中…',
-      loadingHint: '加载中…',
-      codexNotInstalledHint: '未检测到 Codex CLI。请先安装 Codex CLI，再重新加载。',
-      activeHint: '✓ Codex hooks 已启用。Stop、SessionStart 和 PermissionRequest 事件已桥接进 Koolo Deck。',
-      partialHint: '⚠ 部分安装 — 点击安装来修复（会覆盖先前相同 hook 的安装）。',
-      notInstalledHint: 'ⓘ 尚未安装。点击安装将 Codex CLI hooks 桥接进 Koolo Deck。',
-      mainHint: '将 Codex CLI 的 Stop、SessionStart 和 PermissionRequest 事件桥接进 Koolo Deck，让 agent grid 追踪 turn 结束与 permission 提示。安装后首次启动 Codex 时，请打开 Codex 并执行 <code>/hooks</code> 来核准 crew-deck hooks（信任网关）。',
-    },
     extension: {
       title: '浏览器扩展',
       showInFinderBtn: '在 Finder 中显示 →',
@@ -2340,18 +1989,6 @@ const zhCN: Strings = {
       showOnboardingBtn: '显示 onboarding →',
       helpHint: '重跑欢迎检查清单 — 重新安装后或觉得哪里怪怪的时候很有用。',
     },
-    mcp: {
-      title: 'MCP Servers',
-      hint: 'MCP（Model Context Protocol）— 你的 agent 可以从任何 Koolo Deck terminal 调用的第三方工具 server。内置的 crew MCP server 会自动注册；此面板列出 <code>~/.claude.json</code>、<code>~/.config/opencode/opencode.jsonc</code> 和 <code>~/.codex/config.toml</code> 中的 server。可切换、编辑设置或删除。通过 agent 或直接编辑这些文件来安装新的。修改后请重启 agent。',
-      loadingHint: '加载中…',
-      emptyHint: '尚未安装 MCP server。',
-      savingBtn: '保存中…',
-      saveBtn: '保存',
-      cancelBtn: '取消',
-      enabledLabel: '启用',
-      editBtn: '编辑',
-      deleteBtn: '删除',
-    },
     memoryScan: {
       title: '额外 Memory 扫描文件夹',
       emptyHint: '无 — 使用默认工作目录 + 任何 role cwd。',
@@ -2359,20 +1996,6 @@ const zhCN: Strings = {
       pickBtnTitle: '选择文件夹…',
       addBtn: '添加',
       hint: '扫描 memory 时要额外包含的项目文件夹。当你跨 <code>crew</code>、<code>mono</code> 等多个项目工作但不想切换默认工作目录时很有用。',
-    },
-    models: {
-      claudeTitle: 'Claude models',
-      syncClaudeBtnTitle: '运行 `claude` 并用其 model 菜单替换此列表',
-      syncBtn: '同步模型',
-      configuredLabel: '已设定的 model ID',
-      removeBtnTitle: '移除',
-      claudeInputPlaceholder: '例如 bedrock-claude-4-6-sonnet',
-      addBtn: '添加',
-      claudeHint: '可用于侧栏 model 切换器和 agent 的 <code>switch_model</code> MCP 工具。供使用 <code>claude</code> startCommand 的 role 使用。',
-      opencodeTitle: 'OpenCode models',
-      syncOpencodeBtnTitle: '运行 `opencode` 并用其 model 菜单替换此列表',
-      opencodeInputPlaceholder: '例如 GLM-5.2',
-      opencodeHint: '供使用 <code>opencode</code> startCommand 的 role 使用。传入纯 model id（例如 <code>GLM-5.2</code>）— 不需 provider 前缀。',
     },
     notifications: {
       soundTitle: '音效',
@@ -2466,16 +2089,6 @@ const zhCN: Strings = {
       saveBtn: '保存',
       testBtn: '发送测试 ping',
     },
-    workflows: {
-      title: 'Workflow 模板',
-      hint: '<code>~/.koolo-deck/workflows/</code> 下的 Markdown 档案。',
-    },
-    workspaceIO: {
-      title: 'Workspace',
-      hint: '<strong>导出</strong> — 将所有 workspace 设定打包成单一 JSON 下载。包含：<ul style="margin:6px 0 6px 18px; line-height:1.6"><li>Agent role 设定（cwd、system context、model、start command、avatar）</li><li>侧栏版面（role 排序、group、team）</li><li>Header profile（terminal 命令、project root）</li><li>所有 app 设定（context poller、worker cmd、workflow、MCP server）</li></ul> <strong>导入</strong> — 选择 JSON 档 → 确认 → 覆写 chrome.storage.local。重新载入 app 以套用。<br><br><strong>不包含</strong>：memory 档案（<code>~/.claude/memory/</code> 是 per-project，非 workspace 层级）。<br><br>使用情境：迁移设定到新机器免重新设定、commit JSON 做版本控制、跨 team 共享设定。',
-      exportBtn: '导出 workspace',
-      importBtn: '导入 workspace…',
-    },
   },
   liveVoice: {
     title: 'Live',
@@ -2568,16 +2181,6 @@ const zhCN: Strings = {
     reloadTitle: '重新加载',
     totalTokensLabel: (range) => `${range} · 总 token`,
     generatedStamp: (time) => `产生于 ${time} · token 量来自 transcript（非计费）`,
-  },
-  workflows: {
-    newButton: '+ 新增',
-    loadDefaults: '载入预设…',
-    emptyState: '从左侧选择 workflow，或建立一个新的。',
-    saveButton: '保存',
-    deleteButton: '删除',
-    newIdPlaceholder: 'new-workflow-id',
-    listEmptyState: '尚无 workflow — 在下方建立一个。',
-    editorPlaceholder: '# Workflow 标题\n\n`Scope: 一行描述此 workflow 涵盖的层级`\n\n...',
   },
   consensus: {
     panelTitle: '议题板',
