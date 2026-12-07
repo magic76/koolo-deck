@@ -34,7 +34,7 @@ import { initNewPlanModal } from './new-plan.js';
 import { initDigest } from './digest.js';
 import { initPresenceHeartbeat } from './presence.js';
 import { initTasks } from './tasks.js';
-import { initChatMode } from './chat-mode.js';
+import Workbench from './islands/terminal/Workbench.svelte';
 import { mount } from 'svelte';
 import SettingsPanel from './islands/settings/SettingsPanel.svelte';
 import MyPagesSidebar from './islands/my-pages/MyPagesSidebar.svelte';
@@ -186,7 +186,12 @@ function repaintAllTerminals(): void {
 (window as any).crewDeckAPI?.onFocusRole?.((payload: { role: string; message?: string }) => {
   focusRoleTerminal(payload?.role, payload?.message);
 });
-void initChatMode();
+const workbenchTarget = document.getElementById('workbench-mount');
+if (workbenchTarget) mount(Workbench, { target: workbenchTarget });
+document.getElementById('btn-workbench-search')?.addEventListener('click', showQuickCommand);
+document.getElementById('btn-workbench-roles')?.addEventListener('click', () => openRolesView('main'));
+document.getElementById('btn-workbench-settings')?.addEventListener('click', () => document.getElementById('btn-settings')?.click());
+document.getElementById('btn-workbench-new')?.addEventListener('click', () => document.getElementById('btn-new-agent')?.click());
 
 const btnAnnotate = document.getElementById('btn-annotate');
 btnAnnotate?.addEventListener('click', async () => {
@@ -343,7 +348,7 @@ applyThemeToDom(((): 'dark' | 'light' => {
       if (v === 'light' || v === 'dark') return v;
     }
   } catch { /* fall back to dark */ }
-  return 'dark';
+  return 'light';
 })());
 theme.subscribe((t) => applyThemeToDom(t));
 
