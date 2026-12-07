@@ -6,8 +6,8 @@
   import { computeAgentState } from '../../terminal-agent-state';
 
   let { inst }: { inst: TerminalInstance } = $props();
-  let config = $derived(($terminalsTick, availableRoles.find(r => r.role === inst.role)));
-  let state = $derived(($terminalsTick, inst.hasError ? 'error' : computeAgentState(inst) || 'offline'));
+  let config = $derived((void $terminalsTick, availableRoles.find(r => r.role === inst.role)));
+  let state = $derived((void $terminalsTick, inst.hasError ? 'error' : computeAgentState(inst) || 'offline'));
   let label = $derived(state === 'error' ? $strings.sidebar.workbenchError :
     state === 'working' ? $strings.sidebar.workbenchWorking :
     state === 'thinking' ? $strings.sidebar.workbenchWaiting :
@@ -48,5 +48,5 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>
   {/if}
   <span class="workbench-status-dot"></span>
-  {#if ($terminalsTick, inst.unreadMessages || 0) > 0}<span class="workbench-unread"></span>{/if}
+  {#if (void $terminalsTick, inst.unreadMessages || 0) > 0}<span class="workbench-unread"></span>{/if}
 </span>
