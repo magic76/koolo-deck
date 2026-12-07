@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { terminals, activeTermId, switchTerminal, termOrder, openFindBar } from '../../terminal';
+  import { terminals, activeTermId, switchTerminal, termOrder, openFindBar, unparkNativeTerms } from '../../terminal';
   import type { TerminalInstance } from '../../terminal';
   import { applyGridSpec } from '../../terminal-grid';
   import { terminalsTick } from '../../stores/terminals';
@@ -10,8 +10,8 @@
 
   let overview = $state(false);
   let previewTick = $state(0);
-  let active = $derived(($terminalsTick, terminals.get(activeTermId)));
-  let ordered = $derived(($terminalsTick, [...terminals.values()].sort((a,b) =>
+  let active = $derived((void $terminalsTick, terminals.get(activeTermId)));
+  let ordered = $derived((void $terminalsTick, [...terminals.values()].sort((a,b) =>
     (termOrder.indexOf(a.id) < 0 ? Number.MAX_SAFE_INTEGER : termOrder.indexOf(a.id)) -
     (termOrder.indexOf(b.id) < 0 ? Number.MAX_SAFE_INTEGER : termOrder.indexOf(b.id)))));
   function stateLabel(inst: TerminalInstance) {
@@ -28,6 +28,7 @@
     return lines.slice(-10).join('\n');
   }
   function setOverview(value: boolean) {
+    if (overview === value) return;
     overview = value;
     document.body.classList.toggle('workbench-overview', value);
     document.getElementById('btn-workbench-overview')?.setAttribute('aria-pressed', String(value));
@@ -41,9 +42,10 @@
     setOverview(false);
     applyGridSpec('1');
     switchTerminal(inst.id);
+    unparkNativeTerms();
   }
   onMount(() => {
-    const toggle = () => setOverview(!overview);
+    const toggle = () => { setOverview(!overview); if (!overview) unparkNativeTerms(); };
     const close = () => setOverview(false);
     const btn = document.getElementById('btn-workbench-overview');
     btn?.addEventListener('click', toggle);
@@ -63,17 +65,17 @@
 {#snippet identity(inst: TerminalInstance)}
   <WorkbenchAvatar {inst}/>
   <span class="workbench-identity">
-    <strong>{($terminalsTick, inst.role || inst.label)}</strong>
-    <span class="workbench-status-text">{($terminalsTick, stateLabel(inst))}</span>
-    <span class="workbench-path" title={($terminalsTick, inst.shellCwd || inst.cwd || '')}>{($terminalsTick, inst.shellCwd || inst.cwd || '')}</span>
+    <strong>{(void $terminalsTick, inst.role || inst.label)}</strong>
+    <span class="workbench-status-text">{(void $terminalsTick, stateLabel(inst))}</span>
+    <span class="workbench-path" title={(void $terminalsTick, inst.shellCwd || inst.cwd || '')}>{(void $terminalsTick, inst.shellCwd || inst.cwd || '')}</span>
   </span>
 {/snippet}
 {#if overview}
   <div class="workbench-overview-list">
     {#each ordered as inst (inst.id)}
-      <button type="button" class="workbench-preview" class:active={inst.id === ($terminalsTick, activeTermId)} onclick={() => select(inst)}>
+      <button type="button" class="workbench-preview" class:active={inst.id === (void $terminalsTick, activeTermId)} onclick={() => select(inst)}>
         <span class="workbench-preview-head">{@render identity(inst)}<span aria-hidden="true" class="workbench-preview-arrow">→</span></span>
-        <pre>{(previewTick, preview(inst)) || $strings.sidebar.workbenchNoOutput}</pre>
+        <pre>{(void previewTick, preview(inst)) || $strings.sidebar.workbenchNoOutput}</pre>
       </button>
     {/each}
   </div>
