@@ -5,7 +5,6 @@
 // together multiple filesystem hops themselves.
 
 interface RoleViewFile { name: string; bytes: number; content: string; }
-interface AutoMemEntry { name: string; bytes: number; mtime: number; fmName?: string; fmDescription?: string; fmType?: string; }
 interface RoleViewResponse {
   ok: boolean;
   role?: string;
@@ -14,7 +13,6 @@ interface RoleViewResponse {
   rolePrivate?:   { path: string; exists: boolean; content: string; bytes: number };
   crewShared?:    { dir: string; files: RoleViewFile[] };
   crewRole?:      { path: string; exists: boolean; content: string; bytes: number };
-  autoMemory?:    { dir: string; indexPath: string; indexContent: string; files: AutoMemEntry[] };
   error?: string;
 }
 
@@ -76,14 +74,6 @@ export async function openMemoryPreview(args: { role: string; cwd: string }): Pr
 }
 
 function render(el: HTMLDivElement, args: { role: string; cwd: string }, v: RoleViewResponse) {
-  const countAutoByType: Record<string, number> = {};
-  for (const f of v.autoMemory?.files || []) {
-    const t = f.fmType || 'other';
-    countAutoByType[t] = (countAutoByType[t] ?? 0) + 1;
-  }
-  const autoTypesSummary = Object.entries(countAutoByType)
-    .map(([t, n]) => `${t} ${n}`).join(' · ') || '(no files)';
-
   const sections = [
     section('Project shared (AGENTS.md)', 'badge-shared',
       v.projectShared?.exists
@@ -108,11 +98,6 @@ function render(el: HTMLDivElement, args: { role: string; cwd: string }, v: Role
         ? `<pre class="mp-pre">${escapeHtml(v.crewRole.content)}</pre>`
         : `<div class="rm-dim">No cross-project memory for this role yet.</div>`,
       v.crewRole?.bytes ? formatBytes(v.crewRole.bytes) : '—',
-    ),
-    section('Claude Code auto-memory (MEMORY.md + files)', 'badge-cc-project',
-      `<details class="mp-det" open><summary>MEMORY.md (${formatBytes(v.autoMemory?.indexContent?.length || 0)})</summary><pre class="mp-pre">${escapeHtml(v.autoMemory?.indexContent || '(none)')}</pre></details>
-       ${(v.autoMemory?.files || []).map((f) => `<div class="mp-file-row"><span class="mem-row-badge badge-cc-project">${escapeHtml(f.fmType || '?')}</span><code>${escapeHtml(f.name)}</code> <span class="rm-dim">${formatBytes(f.bytes)}${f.fmDescription ? ' — ' + escapeHtml(f.fmDescription).slice(0, 120) : ''}</span></div>`).join('')}`,
-      `${(v.autoMemory?.files || []).length} files · ${autoTypesSummary}`,
     ),
   ].join('');
 
