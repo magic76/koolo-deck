@@ -15,7 +15,7 @@
 // time the UI fires the first event.
 
 import type { TerminalInstance } from './terminal.js';
-import { terminals, activeTermId, availableRoles } from './terminal.js';
+import { terminals, availableRoles } from './terminal.js';
 import { bumpTerminals } from './stores/terminals';
 
 // ---------- Find-in-scrollback (Cmd+F) ----------
@@ -91,13 +91,31 @@ export function isSeenAgentMessage(id: number): boolean {
 
 // ---------- Unread/error badge management ----------
 
+let workbenchUnread = 0;
+function paintWorkbenchUnread(): void {
+  const el = document.getElementById('workbench-unread-count');
+  if (el) el.textContent = String(workbenchUnread);
+}
+export function markWorkbenchMessagesRead(): void {
+  workbenchUnread = 0;
+  paintWorkbenchUnread();
+  let changed = false;
+  for (const inst of terminals.values()) {
+    if (inst.unreadMessages) { inst.unreadMessages = 0; changed = true; }
+  }
+  if (changed) bumpTerminals();
+}
 export function incrementUnreadBadges(to: string, from: string): void {
+  const pane = document.getElementById('crew-convos-pane');
+  if (!document.body.classList.contains('crew-collapsed') &&
+      pane && !pane.classList.contains('hidden') && pane.getClientRects().length) return;
+  workbenchUnread++;
+  paintWorkbenchUnread();
   const tagMatch = to.startsWith('tag:') ? to.slice(4) : '';
   let dirty = false;
   for (const t of terminals.values()) {
     if (!t.role) continue;
     if (t.role === from) continue;
-    if (t.id === activeTermId) continue;
     let matches = false;
     if (to === '*') matches = true;
     else if (to === t.role) matches = true;
