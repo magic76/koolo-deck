@@ -17,14 +17,11 @@
    own scoped styles (feat/renderer-svelte, s6). */
 @import './styles/plans.css';
 @import './styles/message-fly.css';
-/* user-pages.css removed — Svelte island at islands/my-pages/ now owns
-   its scoped styles (feat/renderer-svelte, s5). */
 /* workflows-editor.css removed — Svelte island at islands/workflows-editor/
    now owns its own scoped styles (feat/renderer-svelte, s4). */
 @import './styles/role-conflict.css';
 /* token-stats.css removed — Svelte island at islands/token-chip/ now
    owns its scoped styles (feat/renderer-svelte, s7). */
-@import './styles/digest.css';
 @import './styles/tasks.css';
 @import './styles/image-hover.css';
 @import './styles/hover.css';
