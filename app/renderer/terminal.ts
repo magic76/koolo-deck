@@ -865,53 +865,9 @@ setInterval(() => {
   if (dirty) bumpTerminals();
 }, 2000);
 
-// Sidebar width cycle: narrow (avatar-only) → standard → wide (2-col grid).
-// Mode stored in chrome.storage; old sidebarCollapsed=true maps to 'narrow'
-// for backward compat. Button label reflects the current mode.
-type SidebarMode = "standard" | "row" | "wide";
-const btnSidebarCollapse = document.getElementById("btn-sidebar-collapse");
+// A v2 has one sidebar presentation; old sidebarMode values are ignored.
 const btnSidebarShow = document.getElementById("btn-sidebar-show");
 const agentSidebarEl = document.getElementById("agent-sidebar");
-const SIDEBAR_MODES: SidebarMode[] = ["standard", "row", "wide"];
-const SIDEBAR_LABELS: Record<SidebarMode, string> = {
-  standard: "▦",
-  row: "☰",
-  wide: "‹",
-};
-function applySidebarMode(mode: SidebarMode) {
-  if (!agentSidebarEl) return;
-  // Not `sidebar-hidden`: that is a separate switch (the top-bar button), and
-  // clearing it here would make choosing a layout undo the hiding.
-  agentSidebarEl.classList.remove("collapsed", "sidebar-wide", "sidebar-row");
-  agentSidebarEl.style.width = "";
-  agentSidebarEl.style.minWidth = "";
-  if (mode === "wide") agentSidebarEl.classList.add("sidebar-wide");
-  else if (mode === "row") agentSidebarEl.classList.add("sidebar-row");
-  agentSidebarEl.dataset.mode = mode;
-  if (btnSidebarCollapse) {
-    const svg = mode === "row"
-      ? '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="2" y="3" width="12" height="2" rx="1" fill="currentColor"/><rect x="2" y="7" width="8" height="2" rx="1" fill="currentColor"/><rect x="2" y="11" width="5" height="2" rx="1" fill="currentColor"/></svg>'
-      : '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="3" y="8" width="3" height="6" rx="1" fill="currentColor"/><rect x="7" y="5" width="3" height="9" rx="1" fill="currentColor"/><rect x="11" y="2" width="3" height="12" rx="1" fill="currentColor"/></svg>';
-    btnSidebarCollapse.innerHTML = svg;
-  }
-  setTimeout(() => getActiveTerminal()?.fitAddon?.fit(), 100);
-}
-chrome.storage.local.get(["sidebarMode"], (r) => {
-  const stored = (r.sidebarMode as SidebarMode) || "standard";
-  applySidebarMode(SIDEBAR_MODES.includes(stored) ? stored : "standard");
-});
-btnSidebarCollapse?.addEventListener("click", () => {
-  const current = (agentSidebarEl?.dataset.mode as SidebarMode) || "standard";
-  const next =
-    SIDEBAR_MODES[(SIDEBAR_MODES.indexOf(current) + 1) % SIDEBAR_MODES.length];
-  applySidebarMode(next);
-  chrome.storage.local.set({ sidebarMode: next });
-});
-// Hiding the sidebar is its own switch, not a fourth layout. It has to be a
-// separate control anyway: the collapse button lives *in* the sidebar, so a
-// "hidden" mode would take away the only way back. This one is in the top bar
-// and toggles, which keeps the layout cycle meaning one thing (how the cards
-// are laid out) and the button meaning another (whether the column is there).
 let sidebarHidden = false;
 function applySidebarHidden(on: boolean) {
   sidebarHidden = on;
@@ -919,7 +875,7 @@ function applySidebarHidden(on: boolean) {
   document.body.classList.toggle("sidebar-hidden", on);
   btnSidebarShow?.classList.toggle("is-on", on);
   btnSidebarShow?.setAttribute("aria-pressed", on ? "true" : "false");
-  setTimeout(() => getActiveTerminal()?.fitAddon?.fit(), 100);
+  refreshWorkbenchGeometry();
 }
 chrome.storage.local.get(["sidebarHidden"], (r) => {
   applySidebarHidden(!!r.sidebarHidden);
@@ -2996,10 +2952,9 @@ function _setNativeOwnsPane(on: boolean) {
 function _nativeVisiblePanes(): TerminalInstance[] {
   if (_nativeParked) return [];
   if (document.body.classList.contains("chat-mode")) return [];
-  // The narrow workbench drawer overlays the terminal instead of resizing it.
-  // Native views sit above DOM overlays, so hide them while the sheet is open.
-  if (document.body.classList.contains("crew-forced-open") &&
-      window.matchMedia("(max-width: 700px)").matches) return [];
+  // NSViews sit above the entire webview. Keep them offscreen while
+  // collaboration is open, including desktop widths.
+  if (document.body.classList.contains("crew-forced-open")) return [];
   const out: TerminalInstance[] = [];
   for (const inst of terminals.values()) {
     if (!inst.sessionId || !inst.termEl) continue;
@@ -3232,6 +3187,17 @@ export function unparkNativeTerms(): void {
 // (a divider drag is one per frame), so collapse a burst into a single pass on
 // the next frame rather than one IPC round per mutation.
 let _nativeSyncQueued = false;
+export function refreshWorkbenchGeometry(): void {
+  // Hide native views immediately on opening, before the next paint.
+  syncNativeTerms();
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    for (const inst of terminals.values()) {
+      if (inst.termEl?.offsetWidth && inst.termEl.offsetHeight) inst.fitAddon?.fit();
+    }
+    syncNativeTerms();
+  }));
+}
+
 function queueNativeSync(): void {
   if (_nativeSyncQueued) return;
   _nativeSyncQueued = true;
@@ -3285,7 +3251,7 @@ window.addEventListener(
     if (el?.closest("#terminal-top-bar, #workbench-top #btn-crew-restore, #workbench-top #btn-workbench-search, .workbench-active-head")) return;
     // Closing the drawer restores native geometry via the body class observer;
     // do not strand its views parked because the close button was clicked.
-    if (el?.closest("#crew-panel") && window.matchMedia("(max-width: 700px)").matches) return;
+    if (el?.closest("#crew-panel")) return;
     // An agent's card popup has no backdrop, so the clicks below land beside
     // it — and unparking there brought the panes back over the popup, out of
     // sight and out of reach. It holds the panes away until it is closed.
