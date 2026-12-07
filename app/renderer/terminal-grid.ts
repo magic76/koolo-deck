@@ -162,6 +162,8 @@ export function applyGridSpec(spec: string): void {
   const parsed = parseLayoutSpec(spec);
   if (!parsed) return;
   gridLayoutSpec = spec;
+  const input = document.getElementById('grid-spec-input') as HTMLInputElement | null;
+  if (input) input.value = spec;
   const totalSlots = parsed.reduce((a, b) => a + b, 0);
 
   // Spec "1" = single terminal = exit grid, back to normal tab mode.
@@ -189,9 +191,6 @@ export function applyGridSpec(spec: string): void {
   }
   persistGridState();
   chrome.storage.local.set({ gridLayoutSpec: spec, gridSlotRoles });
-  // Update toolbar input
-  const input = document.getElementById('grid-spec-input') as HTMLInputElement | null;
-  if (input) input.value = spec;
 }
 
 // Paint (or clear) a team accent on a grid tile: a colored ring plus a
