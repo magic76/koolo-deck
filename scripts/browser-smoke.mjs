@@ -246,6 +246,17 @@ try {
     await toggle.click();
     await popup.waitFor({state:'hidden'});
   }
+  let focusCheckSequence = 0;
+  async function checkTypingAfterDrawer(width, method) {
+    // Do not click/focus xterm in the test: the drawer close action must do it.
+    await until(async () => await page.evaluate(() => document.activeElement?.classList.contains('xterm-helper-textarea')),
+      'terminal focus restored after ' + method + ' at ' + width);
+    const suffix = 'DRAWER_' + width + '_' + method + '_' + (++focusCheckSequence);
+    await page.keyboard.type("printf '%s%s\\n' 'WORKBENCH_' '" + suffix + "'");
+    await page.keyboard.press('Enter');
+    await until(async () => (await screen('testa')).includes('WORKBENCH_' + suffix), 'PTY receives direct typing after ' + method);
+    assert.ok(!(await screen('testb')).includes('WORKBENCH_' + suffix));
+  }
   async function checkDrawer(width) {
     const before = await terminalHeight();
     await drawer.click();
@@ -267,6 +278,7 @@ try {
     await page.locator('#btn-crew-collapse').click();
     await panel.waitFor({state:'hidden'});
     await until(async () => Math.abs(await terminalHeight() - before) <= 1, 'terminal height restored at ' + width);
+    await checkTypingAfterDrawer(width, 'panel_button');
   }
 
   async function checkSidebarAndMessages(width) {
@@ -275,8 +287,11 @@ try {
     assert.equal(await page.locator('#btn-sidebar-collapse, #my-pages-sidebar-mount, #user-page-view, #btn-annotate, #btn-annotate-monitor, #btn-feature-guide, #feature-guide-modal, #btn-digest, #digest-modal').count(), 0, 'removed features have no DOM entries');
     assert.equal(await page.locator('#welcome-modal').count(), 1, 'onboarding retained');
     assert.equal(await sidebar.evaluate(el => el.classList.contains('sidebar-wide') || el.classList.contains('sidebar-row')), false);
+    const topMore = page.locator('#btn-workbench-more');
+    await topMore.waitFor({state:'hidden'});
     await show.click();
     await sidebar.waitFor({state:'hidden'});
+    await topMore.waitFor({state:'visible'});
     const left = await page.evaluate(() => {
       const main = document.querySelector('#workspace-main').getBoundingClientRect();
       const column = document.querySelector('#workbench-terminal-column').getBoundingClientRect();
@@ -288,8 +303,44 @@ try {
     await page.locator('#crew-panel').waitFor({state:'visible'});
     await page.keyboard.press('Control+Backslash');
     await page.locator('#crew-panel').waitFor({state:'hidden'});
+    await checkTypingAfterDrawer(width, 'ctrl');
+    await drawer.click();
+    await page.locator('#crew-panel').waitFor({state:'visible'});
+    await drawer.click();
+    await page.locator('#crew-panel').waitFor({state:'hidden'});
+    await checkTypingAfterDrawer(width, 'top_button');
+    await drawer.click();
+    await page.locator('#crew-panel').waitFor({state:'visible'});
+    await page.keyboard.press('Meta+Backslash');
+    await page.locator('#crew-panel').waitFor({state:'hidden'});
+    await checkTypingAfterDrawer(width, 'meta');
+    // Closing from a focused search input must not steal focus to xterm.
+    await drawer.click();
+    await page.locator('.msglog-search').focus();
+    await page.keyboard.press('Control+Backslash');
+    await page.locator('#crew-panel').waitFor({state:'hidden'});
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+    assert.equal(await page.evaluate(() => !!document.activeElement?.classList.contains('xterm-helper-textarea')), false, 'do not steal focus from input');
+    const buttonBounds = await topMore.boundingBox();
+    const view = page.viewportSize();
+    assert.ok(buttonBounds && buttonBounds.x >= 0 && buttonBounds.x + buttonBounds.width <= width + 1 &&
+      buttonBounds.y >= 0 && buttonBounds.y + buttonBounds.height <= view.height + 1, 'More button inside viewport');
+    await topMore.click();
+    const more = page.locator('#workbench-more #more-menu');
+    await more.waitFor({state:'visible'});
+    const bounds = await more.boundingBox();
+    assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1 &&
+      bounds.y >= 0 && bounds.y + bounds.height <= view.height + 1, 'More menu inside viewport');
+    for (const id of ['btn-more-settings','btn-manage-roles','btn-sidebar-memory']) {
+      await more.locator('#' + id).waitFor({state:'visible'});
+    }
+    await more.locator('#btn-more-settings').click();
+    await page.locator('#settings-view').waitFor({state:'visible'});
+    await page.locator('#btn-settings-back').click();
+    await page.locator('#terminal-view').waitFor({state:'visible'});
     await show.click();
     await sidebar.waitFor({state:'visible'});
+    await topMore.waitFor({state:'hidden'});
     const scopes = await page.locator('#mem-new-scope option').evaluateAll(nodes => nodes.map(el => el.value).sort());
     assert.deepEqual(scopes, ['crew-role','crew-shared','role','shared'], 'only Deck memory scopes can be created');
   }
@@ -299,7 +350,7 @@ try {
   assert.equal(await drawer.getAttribute('aria-expanded'), 'false', 'drawer starts closed');
   await page.locator('#agent-list .agent-card[data-role="testa"] .agent-card-name').click();
   await page.locator('.workbench-active-head .workbench-avatar').waitFor({state:'visible'});
-  assert.equal(await page.locator('.workbench-active-head .workbench-avatar').evaluate(el => Math.round(el.getBoundingClientRect().width)), 96);
+  assert.equal(await page.locator('.workbench-active-head .workbench-avatar').evaluate(el => Math.round(el.getBoundingClientRect().width)), 44);
   await page.locator('#terminal-container .term-instance:visible .xterm-helper-textarea').focus();
   await page.keyboard.type("printf '%s%s\\n' 'WORKBENCH_' 'KEYBOARD_A'");
   await page.keyboard.press('Enter');
@@ -317,7 +368,7 @@ try {
   await page.keyboard.press('Enter');
   await until(async () => (await screen('testa')).includes('WORKBENCH_AFTER_DRAWER_A'), 'desktop keyboard after drawer and grid');
   await page.setViewportSize({width:400,height:800});
-  await until(async () => await page.locator('.workbench-active-head .workbench-avatar').evaluate(el => Math.round(el.getBoundingClientRect().width) === 76), 'mobile header avatar size');
+  await until(async () => await page.locator('.workbench-active-head .workbench-avatar').evaluate(el => Math.round(el.getBoundingClientRect().width) === 38), 'mobile header avatar size');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 400), 'no mobile page overflow');
   await checkWorkbenchControls(400);
   await checkDrawer(400);
