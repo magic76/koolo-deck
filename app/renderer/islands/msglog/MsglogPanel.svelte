@@ -10,6 +10,7 @@
 -->
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { nativeConfirm } from '../../lib/confirm';
   import { get } from 'svelte/store';
   import MsglogRow from './MsglogRow.svelte';
   import MsglogFilters from './MsglogFilters.svelte';
@@ -107,7 +108,7 @@
   });
 
   async function onClear(): Promise<void> {
-    const deep = window.confirm(s.msglog.clearConfirm);
+    const deep = await nativeConfirm(s.msglog.clearConfirm);
     if (!deep) return;
     clearAll();
     const api = getApi();
