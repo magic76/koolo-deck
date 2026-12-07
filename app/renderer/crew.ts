@@ -70,7 +70,7 @@ function applyCollapsed(): void {
   document.getElementById('btn-crew-restore')?.setAttribute('aria-expanded', String(!state.collapsed));
   if (!state.collapsed && state.activeTab === 'convos') markWorkbenchMessagesRead();
   if (state.collapsed && !document.getElementById('terminal-view')?.classList.contains('hidden')) unparkNativeTerms();
-  refreshWorkbenchGeometry();
+  refreshWorkbenchGeometry(state.collapsed);
 }
 
 function applyLayout(): void {
@@ -197,6 +197,7 @@ export function initCrewPanel(): void {
   };
   restoreBtn?.addEventListener('click', toggleMessages);
   window.addEventListener('keydown', (event) => {
+    if (document.getElementById('terminal-view')?.classList.contains('hidden')) return;
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.code === 'Backslash') {
       event.preventDefault();
       event.stopPropagation();
