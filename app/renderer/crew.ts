@@ -6,6 +6,7 @@
 // under #crew-content.
 
 import { markWorkbenchMessagesRead } from './terminal-badges';
+import { refreshWorkbenchGeometry, unparkNativeTerms } from './terminal';
 
 export type CrewTab = 'plans' | 'consensus' | 'tasks' | 'convos' | 'live';
 
@@ -68,6 +69,8 @@ function applyCollapsed(): void {
   if (btn) btn.textContent = '×';
   document.getElementById('btn-crew-restore')?.setAttribute('aria-expanded', String(!state.collapsed));
   if (!state.collapsed && state.activeTab === 'convos') markWorkbenchMessagesRead();
+  if (state.collapsed && !document.getElementById('terminal-view')?.classList.contains('hidden')) unparkNativeTerms();
+  refreshWorkbenchGeometry();
 }
 
 function applyLayout(): void {
@@ -186,12 +189,20 @@ export function initCrewPanel(): void {
 
   // Restore button lives in the top bar; only visible while collapsed.
   const restoreBtn = document.getElementById('btn-crew-restore');
-  restoreBtn?.addEventListener('click', () => {
+  const toggleMessages = () => {
     if (!state.collapsed) { toggleCrewCollapsed(); return; }
     state.activeTab = 'convos';
     toggleCrewCollapsed();
     applyActiveTab();
-  });
+  };
+  restoreBtn?.addEventListener('click', toggleMessages);
+  window.addEventListener('keydown', (event) => {
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.code === 'Backslash') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) toggleMessages();
+    }
+  }, true);
   const closeOnMobile = () => {
     if (window.matchMedia('(max-width: 700px)').matches && !state.collapsed) {
       state.collapsed = true;
