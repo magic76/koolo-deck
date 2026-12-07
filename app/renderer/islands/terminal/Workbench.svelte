@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { terminals, activeTermId, switchTerminal, termOrder, openFindBar, unparkNativeTerms } from '../../terminal';
+  import { terminals, activeTermId, switchTerminal, termOrder, unparkNativeTerms } from '../../terminal';
   import type { TerminalInstance } from '../../terminal';
   import { applyGridSpec } from '../../terminal-grid';
   import { terminalsTick } from '../../stores/terminals';
@@ -96,9 +96,5 @@
 {:else if active}
   <div class="workbench-active-head">
     {@render identity(active)}
-    <button class="workbench-find" type="button" title={$strings.sidebar.workbenchFind} aria-label={$strings.sidebar.workbenchFind} onclick={() => openFindBar()}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>
-      <span>{$strings.sidebar.workbenchFind}</span>
-    </button>
   </div>
 {/if}

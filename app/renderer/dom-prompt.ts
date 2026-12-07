@@ -26,6 +26,7 @@ export function domPrompt(label: string, defaultValue: string = '', placeholder?
 
     const overlay = document.createElement('div');
     overlay.id = 'dom-prompt-overlay';
+    overlay.className = 'modal-root';
     overlay.style.cssText = 'position:fixed;inset:0;z-index:10010;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;';
 
     const panel = document.createElement('div');

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { presets, loadPresets, getDefaultPresets, type PresetItem } from './store';
-  import { getActiveTerminal, unparkNativeTerms } from '../../terminal';
+  import { getActiveTerminal, parkNativeTerms, unparkNativeTerms } from '../../terminal';
   import { strings } from '../../i18n/strings';
   import { effectiveLocale } from '../../i18n/locale';
 
@@ -49,6 +49,7 @@
   });
 
   function openMenu() {
+    parkNativeTerms();
     menuOpen = true;
   }
 

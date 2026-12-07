@@ -171,9 +171,6 @@ function repaintAllTerminals(): void {
 });
 const workbenchTarget = document.getElementById('workbench-mount');
 if (workbenchTarget) mount(Workbench, { target: workbenchTarget });
-document.getElementById('btn-workbench-search')?.addEventListener('click', showQuickCommand);
-document.getElementById('btn-workbench-roles')?.addEventListener('click', () => openRolesView('main'));
-document.getElementById('btn-workbench-settings')?.addEventListener('click', () => document.getElementById('btn-settings')?.click());
 document.getElementById('btn-workbench-new')?.addEventListener('click', () => document.getElementById('btn-new-agent')?.click());
 
 // Live Voice — Svelte island (Gemini Live voice chat with task assign)

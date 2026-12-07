@@ -217,6 +217,43 @@ let _nativeSyncQueued = false;
 const NATIVE_FONT_FAMILIES =
   "MesloLGS NF,Hack Nerd Font,FiraCode Nerd Font,SF Mono,Menlo,Monaco";
 
+const _cardModalMount = document.getElementById("card-modal-mount");
+
+const BLOCKING_OVERLAY_SELECTOR = [
+  ".modal-root",
+  "#spawn-picker-modal:not(.hidden)",
+  "#shortcuts-modal:not(.hidden)",
+  "#welcome-modal:not(.hidden)",
+  "#mem-modal:not(.hidden)",
+  "#sysctx-editor-modal:not(.hidden)",
+  "#grid-config-panel:not(.hidden)",
+  "#more-menu:not(.hidden)",
+  ".find-bar",
+  ".propose-bar",
+  ".preset-menu",
+  ".popover",
+  ".context-menu",
+].join(", ");
+
+const PERSISTENT_MODAL_SELECTOR = [
+  ".modal-root",
+  "#spawn-picker-modal:not(.hidden)",
+  "#shortcuts-modal:not(.hidden)",
+  "#welcome-modal:not(.hidden)",
+  "#mem-modal:not(.hidden)",
+  "#sysctx-editor-modal:not(.hidden)",
+].join(", ");
+
+function hasBlockingOverlay(): boolean {
+  if (_cardModalMount && _cardModalMount.childElementCount > 0) return true;
+  return Boolean(document.querySelector(BLOCKING_OVERLAY_SELECTOR));
+}
+
+function hasPersistentModal(): boolean {
+  if (_cardModalMount && _cardModalMount.childElementCount > 0) return true;
+  return Boolean(document.querySelector(PERSISTENT_MODAL_SELECTOR));
+}
+
 // ── Terminal font zoom (Cmd +/-/0) ─────────────────────────────────
 // One font size shared by every pane. New terminals pick it up at
 // creation; existing ones are re-fit when it changes. Persisted so the
@@ -2788,28 +2825,6 @@ function _nativeApplyDetached(inst: TerminalInstance, on: boolean): void {
   }
 }
 
-/** Pop the active pane into a window of its own, or put it back. */
-function togglePaneDetach(): void {
-  const inst = getActiveTerminal();
-  const st = inst ? nativePanes.get(inst.id) : undefined;
-  if (!inst || !st) return;
-  void (async () => {
-    if (!st.onScreen) {
-      // Parked (a panel was open) or not up yet. A hidden view moved into a new
-      // window would come up blank, so bring it on screen first.
-      unparkNativeTerms();
-      await _nativeShow(inst, st);
-      if (!st.onScreen) return;
-    }
-    _nativeApplyDetached(inst, !st.detached);
-    await _nativeInvoke("native_term_detach", { session_id: st.sessionId });
-  })();
-}
-
-document.getElementById("btn-detach-pane")?.addEventListener("click", () => {
-  togglePaneDetach();
-});
-
 /// Native views own the panes: hide the webview terminals (their canvases would
 /// bleed through a translucent native background) and drop the container veil so
 /// opacity isn't applied twice.
@@ -2943,6 +2958,7 @@ function _setNativeOwnsPane(on: boolean) {
  *  cannot disagree with what the user sees. */
 function _nativeVisiblePanes(): TerminalInstance[] {
   if (_nativeParked) return [];
+  if (hasBlockingOverlay()) return [];
   if (document.body.classList.contains("chat-mode")) return [];
   // NSViews sit above the entire webview. Keep them offscreen while
   // collaboration is open, including desktop widths.
@@ -3121,7 +3137,7 @@ function syncNativeTerms(): void {
   // frame or two before anything native is drawn — and the container is
   // transparent under this class, so that gap shows the desktop.
   const anyDrawn = Array.from(nativePanes.values()).some((s) => s.onScreen && s.rect !== "");
-  _setNativeOwnsPane(!_nativeParked && anyDrawn);
+  _setNativeOwnsPane(!_nativeParked && !hasBlockingOverlay() && anyDrawn);
 }
 
 /** Take every native view off screen so the webview can draw over the pane.
@@ -3173,6 +3189,7 @@ export function parkNativeTerms(): void {
 }
 
 export function unparkNativeTerms(): void {
+  if (hasBlockingOverlay()) return;
   if (!_nativeParked) return;
   _nativeParked = false;
   syncNativeTerms();
@@ -3235,8 +3252,6 @@ window.addEventListener("resize", queueNativeSync);
 // a font-size or opacity change, a window moved between displays.
 setInterval(syncNativeTerms, 400);
 
-const _cardModalMount = document.getElementById("card-modal-mount");
-
 // An NSView sits above the whole webview and holds first responder, so anything
 // the app draws in HTML — settings, the role manager, a modal — is both covered
 // and unable to take the keyboard. Park on the way in, unpark on the way back.
@@ -3252,14 +3267,14 @@ window.addEventListener(
     // The top bar is a strip above the panes that no native view ever covers,
     // so a click there is not a request to hide the terminals — parking on it
     // stranded the views every time someone reached for one of its buttons.
-    if (el?.closest("#terminal-top-bar, #workbench-top #btn-crew-restore, #workbench-top #btn-workbench-search, .workbench-active-head")) return;
+    if (el?.closest("#terminal-top-bar, .workbench-active-head")) return;
     // Closing the drawer restores native geometry via the body class observer;
     // do not strand its views parked because the close button was clicked.
     if (el?.closest("#crew-panel")) return;
     // An agent's card popup has no backdrop, so the clicks below land beside
     // it — and unparking there brought the panes back over the popup, out of
     // sight and out of reach. It holds the panes away until it is closed.
-    if (_cardModalMount && _cardModalMount.childElementCount > 0) {
+    if (hasPersistentModal()) {
       parkNativeTerms();
       return;
     }
@@ -3294,19 +3309,37 @@ if (_cardModalMount) {
 // unparks, so the modal that click goes on to open renders underneath the pane
 // the same click just brought back.
 new MutationObserver((muts) => {
-  if (document.querySelector(".modal-root")) {
+  if (hasBlockingOverlay()) {
     parkNativeTerms();
     return;
   }
-  // Only the removal of a modal earns an unpark — a body mutation on its own
+  // Only the removal of a modal/popover earns an unpark — a body mutation on its own
   // says nothing about whether some *other* overlay (the settings panel, a
   // context menu) is the reason the views are parked.
   for (const m of muts) {
     for (const n of Array.from(m.removedNodes)) {
-      if (n instanceof Element && (n.matches(".modal-root") || n.querySelector(".modal-root"))) {
+      if (n instanceof Element && (n.matches(".modal-root, .popover, .context-menu") || n.querySelector(".modal-root, .popover, .context-menu"))) {
         unparkNativeTerms();
         return;
       }
     }
   }
 }).observe(document.body, { childList: true });
+
+// Watch static HTML modals and dropdown panels whose visibility is toggled via `.hidden`.
+for (const id of [
+  "spawn-picker-modal",
+  "shortcuts-modal",
+  "welcome-modal",
+  "mem-modal",
+  "sysctx-editor-modal",
+  "grid-config-panel",
+  "more-menu",
+]) {
+  const modalEl = document.getElementById(id);
+  if (!modalEl) continue;
+  new MutationObserver(() => {
+    if (!modalEl.classList.contains("hidden")) parkNativeTerms();
+    else if (!hasBlockingOverlay()) unparkNativeTerms();
+  }).observe(modalEl, { attributes: true, attributeFilter: ["class"] });
+}

@@ -46,6 +46,7 @@ export async function openFindBar(): Promise<void> {
   // Lazy import to avoid pulling terminal.ts into the store's eager
   // dep graph and creating a circular dependency.
   const mod = await import('../../terminal.js');
+  mod.parkNativeTerms();
   const target = mod.getActiveTerminal()?.termEl ?? mod.terminalContainer;
   if (target && mount.parentElement !== target) target.appendChild(mount);
   findBarOpen.set(true);
@@ -63,6 +64,7 @@ export async function closeFindBar(): Promise<void> {
   const mod = await import('../../terminal.js');
   const inst = mod.getActiveTerminal();
   try { inst?.searchAddon?.clearDecorations(); } catch { /* addon may be stale */ }
+  mod.unparkNativeTerms();
   inst?.term?.focus();
 }
 
@@ -83,6 +85,7 @@ export async function openProposeBar(): Promise<void> {
   const mount = document.getElementById('term-propose-mount');
   if (!mount) return;
   const mod = await import('../../terminal.js');
+  mod.parkNativeTerms();
   const target = mod.getActiveTerminal()?.termEl ?? mod.terminalContainer;
   if (target && mount.parentElement !== target) target.appendChild(mount);
   proposeBarQuery.set('');
@@ -93,6 +96,7 @@ export async function closeProposeBar(): Promise<void> {
   proposeBarOpen.set(false);
   proposeBarQuery.set('');
   const mod = await import('../../terminal.js');
+  mod.unparkNativeTerms();
   mod.getActiveTerminal()?.term?.focus();
 }
 

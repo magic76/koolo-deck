@@ -79,6 +79,15 @@
     if (e.target === e.currentTarget) closePalette();
   }
 
+  function portal(node: HTMLElement) {
+    document.body.appendChild(node);
+    return {
+      destroy() {
+        if (node.parentElement === document.body) node.remove();
+      },
+    };
+  }
+
   function onItemClick(i: number): void { pickMatch(i); }
 
   // Vanilla: mouseenter updated selectedIdx + re-rendered. In Svelte
@@ -89,7 +98,8 @@
 
 {#if $paletteOpen}
   <div
-    class="cmdk-palette"
+    class="cmdk-palette modal-root"
+    use:portal
     onclick={onBackdropClick}
     role="presentation"
   >
@@ -150,7 +160,7 @@
     align-items: flex-start;
     justify-content: center;
     padding-top: 15vh;
-    z-index: 1000;
+    z-index: 99999;
   }
   .cmdk-box {
     width: 480px;
