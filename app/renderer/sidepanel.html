@@ -35,30 +35,13 @@
 
   <!-- ========== Terminal View (always visible) ========== -->
   <div id="terminal-view">
-    <header id="workbench-top"><div class="workbench-brand"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/></svg></span><strong>Koolo Deck</strong></div><div class="workbench-top-actions"><button id="btn-crew-restore" type="button" aria-expanded="false" data-i18n-title="tooltip.showCrewPanel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 1-8 8H4l2-4a8 8 0 1 1 14-4Z"/></svg><span data-i18n="sidebar.messages">Messages</span><span id="workbench-unread-count">0</span></button><button id="btn-workbench-search" type="button" data-i18n-title="sidebar.workbenchSearch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><span data-i18n="sidebar.workbenchSearch">Quick search</span></button><button id="btn-workbench-roles" type="button" data-i18n-title="tooltip.manageRoles"><span data-i18n="sidebar.roles">Roles</span></button><button id="btn-workbench-settings" type="button" data-i18n-title="tooltip.settings"><span data-i18n="tooltip.settings">Settings</span></button></div></header>
+    <header id="workbench-top"><div class="workbench-brand"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/></svg></span><strong>Koolo Deck</strong></div><div class="workbench-top-actions"><button id="btn-crew-restore" type="button" aria-keyshortcuts="Meta+Backslash Control+Backslash" aria-expanded="false" data-i18n-title="tooltip.showCrewPanel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 1-8 8H4l2-4a8 8 0 1 1 14-4Z"/></svg><span data-i18n="sidebar.messages">Messages</span><span id="workbench-unread-count">0</span></button><button id="btn-workbench-search" type="button" data-i18n-title="sidebar.workbenchSearch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><span data-i18n="sidebar.workbenchSearch">Quick search</span></button><button id="btn-workbench-roles" type="button" data-i18n-title="tooltip.manageRoles"><span data-i18n="sidebar.roles">Roles</span></button><button id="btn-workbench-settings" type="button" data-i18n-title="tooltip.settings"><span data-i18n="tooltip.settings">Settings</span></button></div></header>
     <div id="terminal-body">
       <div id="agent-sidebar">
         <div id="sidebar-top-row"><strong data-i18n="sidebar.workbenchTeam">Agent team</strong>
-          <button id="btn-sidebar-collapse" title="Sidebar mode" data-i18n-title="tooltip.collapseSidebar">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-              <rect x="3" y="8" width="3" height="6" rx="1" fill="currentColor"/>
-              <rect x="7" y="5" width="3" height="9" rx="1" fill="currentColor"/>
-              <rect x="11" y="2" width="3" height="12" rx="1" fill="currentColor"/>
-            </svg>
-          </button>
         </div>
 
 
-        <!-- User Pages — personal config-dir-driven launcher. Section is
-             hidden entirely when the config dir is empty / absent, so the
-             distributed packaged app stays clean for users who don't
-             populate ~/.config/crew-deck/user-pages/.
-             Placed ABOVE the agent list per user preference — quick access
-             to personal shortcuts without scrolling past all the terminals. -->
-        <!-- My Pages — Svelte island (feat/renderer-svelte s5). Sidebar
-             section self-hides when the page list is empty; collapse
-             state persisted via stores/persisted.ts. -->
-        <div id="my-pages-sidebar-mount"></div>
 
         <div id="agent-list"></div>
 
@@ -71,7 +54,6 @@
           <div id="more-menu" class="hidden">
             <button id="btn-manage-roles" title="Manage agent roles" data-i18n-title="tooltip.manageRoles">👥 <span data-i18n="sidebar.roles">Roles</span></button>
             <button id="btn-sidebar-memory" title="Browse agent memory files" data-i18n-title="tooltip.browseMemory">🧠 <span data-i18n="sidebar.memory">Memory</span></button>
-            <button id="btn-digest" title="Daily digest (today's team activity)" data-i18n-title="tooltip.dailyDigest">📊 <span data-i18n="sidebar.digest">Digest</span></button>
           </div>
         </div>
       </div>
@@ -83,7 +65,6 @@
               <path d="M6 2v12" stroke="currentColor" stroke-width="1.5"/>
             </svg>
           </button>
-          <button id="btn-feature-guide" title="Feature guide" type="button">?</button>
           <span id="running-agents-mount" class="terminal-top-bar-spacer"></span>
           <button id="btn-window-reload" title="Refresh window layout" data-i18n-title="tooltip.reloadWindow">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0014.85 3.51"/></svg>
@@ -91,7 +72,6 @@
           <button id="btn-detach-pane" title="Detach pane to its own window" data-i18n-title="tooltip.detachPane">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="3.5" width="8" height="9" rx="1.5"/><rect x="9.5" y="1.5" width="5" height="7" rx="1.5"/></svg>
           </button>
-          <button id="btn-annotate" title="Screen monitor" data-i18n-title="tooltip.annotate"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="4" width="13" height="8" rx="1"/><path d="M5 1.5L8 4L11 1.5"/><path d="M6 15h4"/></svg></button>
           <div id="grid-config">
             <button id="grid-config-toggle" title="Layout config" data-i18n-title="tooltip.layoutConfig"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg><span data-i18n="sidebar.workbenchGrid">Grid</span></button>
             <div id="grid-config-panel" class="hidden">
@@ -107,10 +87,6 @@
           </div>
         </div>
         <div id="workspace-content">
-      <!-- Annotate monitor FAB — appears when a screen region is being
-           monitored. Click injects a preset prompt into the focused
-           terminal, asking the agent to call crew_capture_region. -->
-      <button id="btn-annotate-monitor" class="annotate-monitor-fab hidden" type="button" data-i18n-title="annotate.monitorFabLabel">📺</button>
       <!-- CardModal — agent-triggered HTML modal (show_card MCP tool).
            Sandboxed iframe renders agent-provided HTML without access
            to the parent app DOM. -->
@@ -233,17 +209,6 @@
          triggers are still wired from settings.ts since they live outside
          this view. -->
     <div id="settings-mount"></div>
-  </div>
-
-  <!-- ========== My Pages main view — Svelte island mount ========== -->
-  <!-- s5 feat/renderer-svelte: vanilla user-page-view markup was
-       hand-rolled DOM. The island's MyPageView.svelte now lives inside
-       this container and renders shell output / iframe based on the
-       currently-open page's type. The container's hidden/visible toggle
-       stays imperative (store.ts openPage/closePage call classList)
-       until s10 lands stores/ui.ts. -->
-  <div id="user-page-view" class="hidden">
-    <div id="my-page-view-mount"></div>
   </div>
 
   <!-- Command palette (Cmd+K) — Svelte island mount. The Palette
@@ -462,34 +427,6 @@
     </div>
   </div>
 
-  <!-- Feature guide modal -->
-  <div id="feature-guide-modal" class="hidden">
-    <div id="feature-guide-backdrop"></div>
-    <div id="feature-guide-panel">
-      <div id="feature-guide-header">
-        <span data-i18n="featureGuide.title">Koolo Deck Features</span>
-        <button id="btn-feature-guide-close" title="Close">&times;</button>
-      </div>
-      <div class="welcome-features">
-        <div class="welcome-feature-card">
-          <div class="welcome-feature-emoji">🤖</div>
-          <div class="welcome-feature-name" data-i18n="featureGuide.multiAgent.name">Multi-Agent</div>
-          <div class="welcome-feature-desc" data-i18n="featureGuide.multiAgent.desc">Run Claude/Codex side by side. Shared memory, cross-agent messaging, task dispatch.</div>
-        </div>
-        <div class="welcome-feature-card">
-          <div class="welcome-feature-emoji">🌐</div>
-          <div class="welcome-feature-name" data-i18n="featureGuide.browser.name">Browser</div>
-          <div class="welcome-feature-desc" data-i18n="featureGuide.browser.desc">Chrome extension: inspect DOM, take screenshots, mock APIs, evaluate scripts.</div>
-        </div>
-        <div class="welcome-feature-card">
-          <div class="welcome-feature-emoji">📋</div>
-          <div class="welcome-feature-name" data-i18n="featureGuide.plans.name">Plans & Topics</div>
-          <div class="welcome-feature-desc" data-i18n="featureGuide.plans.desc">Multi-step plans, topic board decisions, agent review workflows.</div>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- Memory viewer modal -->
   <div id="mem-modal" class="hidden">
     <div id="mem-backdrop"></div>
@@ -531,19 +468,19 @@
                 <tbody>
                   <tr>
                     <th>Only this role sees it</th>
-                    <td><span class="mem-row-badge badge-cc-project">cc-project</span></td>
                     <td><span class="mem-row-badge badge-role">role</span></td>
+                    <td><span class="mem-row-badge badge-crew-role">crew-role</span></td>
                   </tr>
                   <tr>
                     <th>All roles see it</th>
-                    <td><span class="mem-row-badge badge-global">global</span></td>
+                    <td><span class="mem-row-badge badge-shared">shared</span></td>
                     <td><span class="mem-row-badge badge-crew-shared">crew-shared</span></td>
                   </tr>
                 </tbody>
               </table>
               <div class="mem-scope-map-hint">
                 Write via <code>remember({scope})</code>. <code>recall()</code>
-                returns all 4 layers the role can see + Claude auto-memory.
+                returns Deck memory.
               </div>
             </div>
           </details>
@@ -586,14 +523,10 @@
               <option value="crew-role">👤 Crew-role (only this role, across all projects) — ~/.claude/crew/roles/&lt;name&gt;.md</option>
               <option value="crew-shared">🌐 Crew-shared (all roles, across all projects) — ~/.claude/crew/shared/&lt;name&gt;.md</option>
             </optgroup>
-            <optgroup label="Advanced — Claude Code native" class="mem-advanced-scope">
-              <option value="global">🌍 CLAUDE Global — ~/.claude/memory/&lt;name&gt;.md</option>
-              <option value="cc-project">📋 CLAUDE auto-memory — ~/.claude/projects/&lt;slug&gt;/memory/&lt;name&gt;.md</option>
-            </optgroup>
           </select>
           <label class="mem-advanced-toggle">
             <input type="checkbox" id="mem-new-show-advanced" />
-            Show advanced scopes (cross-project + Claude Code native)
+            Show advanced scopes
           </label>
 
           <label id="mem-new-cwd-label">Project cwd</label>
@@ -711,21 +644,6 @@
     </div>
   </div>
 
-
-  <!-- Daily Digest Modal (today's activity: msgs, tokens, urgent, PR,
-       memories — pure aggregation, no LLM) -->
-  <div id="digest-modal" class="hidden">
-    <div id="digest-panel">
-      <div id="digest-header">
-        <strong>Daily Digest</strong>
-        <input id="digest-date" type="date" title="Pick date (defaults to today)" />
-        <div class="digest-header-spacer"></div>
-        <button id="btn-digest-refresh" title="Reload" data-i18n-title="tooltip.reload">↻</button>
-        <button id="btn-digest-close" title="Close" data-i18n-title="tooltip.close">&times;</button>
-      </div>
-      <div id="digest-body"></div>
-    </div>
-  </div>
 
   <!-- New-Plan Modal: "+ New Plan" on the Plans tab opens this. Submits
        create a plan + auto-dispatch the single step to the picked role.
