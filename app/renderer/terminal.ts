@@ -2999,6 +2999,12 @@ async function _nativeShow(inst: TerminalInstance, st: NativePane): Promise<void
   // create is retried by the next sync — and, until one succeeds, no pane
   // claims to be drawn, which is what keeps the web terminals visible.
   if (!ok) return;
+  // An in-flight native show may finish after the drawer opened.
+  if (document.body.classList.contains("crew-forced-open")) {
+    st.onScreen = false;
+    void _nativeInvoke("native_term_hide", { session_id: st.sessionId });
+    return;
+  }
   // The native view is now the thing on screen for this pane, so the webview
   // terminal underneath will never be painted again — give its WebGL context
   // back. Chromium allows ~16 per page and a full grid was spending one per
@@ -3192,7 +3198,9 @@ export function refreshWorkbenchGeometry(): void {
   syncNativeTerms();
   requestAnimationFrame(() => requestAnimationFrame(() => {
     for (const inst of terminals.values()) {
-      if (inst.termEl?.offsetWidth && inst.termEl.offsetHeight) inst.fitAddon?.fit();
+      if (inst.termEl?.offsetWidth && inst.termEl.offsetHeight) {
+        try { inst.fitAddon?.fit(); } catch (error) { console.warn("[workbench] fit failed", error); }
+      }
     }
     syncNativeTerms();
   }));
