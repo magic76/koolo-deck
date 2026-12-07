@@ -2996,6 +2996,10 @@ function _setNativeOwnsPane(on: boolean) {
 function _nativeVisiblePanes(): TerminalInstance[] {
   if (_nativeParked) return [];
   if (document.body.classList.contains("chat-mode")) return [];
+  // The narrow workbench drawer overlays the terminal instead of resizing it.
+  // Native views sit above DOM overlays, so hide them while the sheet is open.
+  if (document.body.classList.contains("crew-forced-open") &&
+      window.matchMedia("(max-width: 700px)").matches) return [];
   const out: TerminalInstance[] = [];
   for (const inst of terminals.values()) {
     if (!inst.sessionId || !inst.termEl) continue;
@@ -3278,7 +3282,10 @@ window.addEventListener(
     // The top bar is a strip above the panes that no native view ever covers,
     // so a click there is not a request to hide the terminals — parking on it
     // stranded the views every time someone reached for one of its buttons.
-    if (el?.closest("#terminal-top-bar, #workbench-top #btn-crew-restore, #workbench-top #btn-workbench-search, #workbench-active-head")) return;
+    if (el?.closest("#terminal-top-bar, #workbench-top #btn-crew-restore, #workbench-top #btn-workbench-search, .workbench-active-head")) return;
+    // Closing the drawer restores native geometry via the body class observer;
+    // do not strand its views parked because the close button was clicked.
+    if (el?.closest("#crew-panel") && window.matchMedia("(max-width: 700px)").matches) return;
     // An agent's card popup has no backdrop, so the clicks below land beside
     // it — and unparking there brought the panes back over the popup, out of
     // sight and out of reach. It holds the panes away until it is closed.
