@@ -158,6 +158,7 @@ export function applyTermLayout(mode: 'tab' | 'grid') {
 // ---------- Spec-driven grid tile placement ----------
 
 export function applyGridSpec(spec: string): void {
+  window.dispatchEvent(new Event('workbench-grid-selected'));
   const parsed = parseLayoutSpec(spec);
   if (!parsed) return;
   gridLayoutSpec = spec;
