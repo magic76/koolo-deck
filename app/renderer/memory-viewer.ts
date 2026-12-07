@@ -286,8 +286,7 @@ async function selectEntry(e: MemoryEntry) {
 
 // ---------- Role-perspective view ----------
 //
-// "By role" mode renders what a specific role would see (crew recall() + the
-// Claude Code auto-memory pool) as collapsible sections. Wires into the
+// "By role" mode renders the Deck memory layers as collapsible sections. Wires into the
 // same #mem-list container so the editor pane on the right keeps working —
 // clicking a file row selects it exactly like all-files mode.
 async function renderRoleView() {
@@ -578,9 +577,9 @@ export function initMemoryViewer(): void {
     if (newStatus) newStatus.textContent = '';
   }
 
-  // Advanced-scope toggle: hide crew-* and Claude-native scopes by default
+  // Advanced-scope toggle: hide cross-project Deck scopes by default
   // so newcomers only see the 2 common choices (role / shared). 90% of use
-  // cases fit those two; the other 4 are opt-in via the checkbox.
+  // cases fit those two; the other 2 are opt-in via the checkbox.
   const advancedToggle = document.getElementById('mem-new-show-advanced') as HTMLInputElement | null;
   function applyAdvancedVisibility() {
     if (!scopeSelect) return;
@@ -600,7 +599,6 @@ export function initMemoryViewer(): void {
     if (!newDialog) return;
     await populateCwds();
     // Default to `role` (the most common scope for our 1:1 role-cwd users).
-    // Was `global` historically but that's an advanced scope we now hide.
     if (scopeSelect) scopeSelect.value = 'role';
     if (advancedToggle) advancedToggle.checked = false;
     applyAdvancedVisibility();
@@ -617,7 +615,8 @@ export function initMemoryViewer(): void {
 
   document.getElementById('btn-mem-new-create')?.addEventListener('click', async () => {
     if (!newDialog || !scopeSelect) return;
-    const scope = scopeSelect.value as 'shared' | 'role' | 'global' | 'cc-project' | 'crew-shared' | 'crew-role';
+    const scope = scopeSelect.value as MemoryEntry['scope'];
+    if (!['shared', 'role', 'crew-shared', 'crew-role'].includes(scope)) return;
     const name = nameInput?.value.trim() || '';
     const cwd = cwdSelect?.value || '';
     const content = contentInput?.value || '';
