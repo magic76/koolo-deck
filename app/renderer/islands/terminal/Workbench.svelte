@@ -73,7 +73,7 @@
 {#if overview}
   <div class="workbench-overview-list">
     {#each ordered as inst (inst.id)}
-      <button type="button" class="workbench-preview" class:active={inst.id === (void $terminalsTick, activeTermId)} onclick={() => select(inst)}>
+      <button type="button" class="workbench-preview" data-role={inst.role} class:active={inst.id === (void $terminalsTick, activeTermId)} onclick={() => select(inst)}>
         <span class="workbench-preview-head">{@render identity(inst)}<span aria-hidden="true" class="workbench-preview-arrow">→</span></span>
         <pre>{(void previewTick, preview(inst)) || $strings.sidebar.workbenchNoOutput}</pre>
       </button>
