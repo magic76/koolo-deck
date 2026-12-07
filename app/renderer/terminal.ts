@@ -3193,7 +3193,7 @@ export function unparkNativeTerms(): void {
 // (a divider drag is one per frame), so collapse a burst into a single pass on
 // the next frame rather than one IPC round per mutation.
 let _nativeSyncQueued = false;
-export function refreshWorkbenchGeometry(): void {
+export function refreshWorkbenchGeometry(focusActive = false): void {
   // Hide native views immediately on opening, before the next paint.
   syncNativeTerms();
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -3203,6 +3203,14 @@ export function refreshWorkbenchGeometry(): void {
       }
     }
     syncNativeTerms();
+    if (focusActive && !document.body.classList.contains('crew-forced-open') && !document.body.classList.contains('workbench-overview')) {
+      const active = getActiveTerminal();
+      if (active?.termEl?.offsetWidth && active.termEl.offsetHeight) {
+        const native = nativePanes.get(active.id);
+        if (native) void _nativeInvoke('native_term_focus', { session_id: native.sessionId });
+        else active.term?.focus();
+      }
+    }
   }));
 }
 
