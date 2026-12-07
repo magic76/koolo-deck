@@ -200,6 +200,75 @@ try {
   assert.ok(!(await screen('testb')).includes('ALPHA_ONLY'));
   assert.ok(!(await screen('testb')).includes('DECK_SMOKE_OK'));
 
+  // Validate rendered geometry and actual click targets, not just DOM existence.
+  const terminalHeight = () => page.locator('#terminal-container').evaluate(el => el.getBoundingClientRect().height);
+  async function checkWorkbenchControls(width) {
+    for (const id of ['btn-workbench-overview', 'btn-workbench-new', 'grid-config-toggle']) {
+      const result = await page.locator('#' + id).evaluate(el => {
+        const box = el.getBoundingClientRect();
+        const childrenFit = Array.from(el.children).filter(child => getComputedStyle(child).display !== 'none')
+          .every(child => {
+            const r = child.getBoundingClientRect();
+            return r.left >= box.left - 1 && r.right <= box.right + 1;
+          });
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return { left:box.left, right:box.right, childrenFit, hit:!!hit && el.contains(hit) };
+      });
+      assert.ok(result.left >= 0 && result.right <= width + 1 && result.childrenFit && result.hit,
+        'workbench control is visible and clickable: ' + id + ' at ' + width + ' ' + JSON.stringify(result));
+    }
+  }
+  async function checkGridPresets(width) {
+    const toggle = page.locator('#grid-config-toggle');
+    const popup = page.locator('#grid-config-panel');
+    const slots = popup.locator('#grid-slot-config select');
+    await toggle.click();
+    await popup.waitFor({state:'visible'});
+    for (const [spec, count] of [['1:1',2], ['1:2',3], ['2:2',4], ['1',1]]) {
+      const bounds = await popup.boundingBox();
+      assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1,
+        'grid popup is inside viewport at ' + width + ' for ' + spec);
+      await popup.locator('.grid-preset[data-spec="' + spec + '"]').click();
+      await until(async () => await slots.count() === count, 'grid slot controls for ' + spec);
+      assert.equal(await popup.locator('#grid-spec-input').inputValue(), spec);
+      if (count > 1) {
+        await slots.nth(0).selectOption('testa');
+        await slots.nth(1).selectOption('testb');
+        await until(async () =>
+          await page.locator('#terminal-container.grid-mode .term-instance:visible').count() === 2 &&
+          await page.locator('#terminal-container.grid-mode .grid-empty-slot:visible').count() === count - 2,
+          'real grid panes and empty slots for ' + spec + ' at ' + width);
+      } else {
+        await until(async () => await page.locator('#terminal-container:not(.grid-mode) .term-instance:visible').count() === 1,
+          'single terminal restored at ' + width);
+      }
+    }
+    await toggle.click();
+    await popup.waitFor({state:'hidden'});
+  }
+  async function checkDrawer(width) {
+    const before = await terminalHeight();
+    await drawer.click();
+    const panel = page.locator('#crew-panel');
+    await panel.waitFor({state:'visible'});
+    const list = await page.locator('#msglog-list').evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return { y:box.top, bottom:box.bottom, height:box.height, overflow:getComputedStyle(el).overflowY };
+    });
+    const bounds = await panel.boundingBox();
+    const view = page.viewportSize();
+    assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= view.height + 1 &&
+      list.height > 100 && list.y >= 0 && list.bottom <= view.height + 1 &&
+      ['auto','scroll'].includes(list.overflow), 'drawer has visible scroll region at ' + width + ' ' + JSON.stringify(list));
+    if (width === 400) {
+      assert.ok(bounds.height >= view.height * 0.55 && bounds.height <= view.height * 0.70, 'mobile bottom sheet height');
+      assert.ok(Math.abs(await terminalHeight() - before) <= 1, 'mobile sheet does not shrink PTY');
+    }
+    await page.locator('#btn-crew-collapse').click();
+    await panel.waitFor({state:'hidden'});
+    await until(async () => Math.abs(await terminalHeight() - before) <= 1, 'terminal height restored at ' + width);
+  }
+
   // Exercise the production workbench through real keyboard input.
   const drawer = page.locator('#btn-crew-restore');
   assert.equal(await drawer.getAttribute('aria-expanded'), 'false', 'drawer starts closed');
@@ -211,9 +280,17 @@ try {
   await page.keyboard.press('Enter');
   await until(async () => (await screen('testa')).includes('WORKBENCH_KEYBOARD_A'), 'real keyboard input in workbench');
   assert.ok(!(await screen('testb')).includes('WORKBENCH_KEYBOARD_A'));
+  await checkWorkbenchControls(1440);
+  await checkDrawer(1440);
+  await page.locator('#btn-workbench-overview').click();
+  await page.locator('.workbench-preview[data-role="testa"]').click();
+  await checkGridPresets(1440);
   await page.setViewportSize({width:400,height:800});
   await until(async () => await page.locator('.workbench-active-head .workbench-avatar').evaluate(el => Math.round(el.getBoundingClientRect().width) === 76), 'mobile header avatar size');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 400), 'no mobile page overflow');
+  await checkWorkbenchControls(400);
+  await checkDrawer(400);
+  await checkGridPresets(400);
   await drawer.click();
   await page.locator('#crew-panel').waitFor({state:'visible'});
   await page.locator('#agent-list .agent-card[data-role="testb"] .agent-card-name').click();
