@@ -199,6 +199,9 @@ try {
   assert.ok(!(await screen('testa')).includes('BETA_ONLY'));
   assert.ok(!(await screen('testb')).includes('ALPHA_ONLY'));
   assert.ok(!(await screen('testb')).includes('DECK_SMOKE_OK'));
+  if (await page.locator('#btn-crew-restore').getAttribute('aria-expanded') !== 'true') {
+    await page.locator('#btn-crew-restore').click();
+  }
   await page.locator('.crew-tab[data-tab="convos"]').click();
   const panel = page.locator('#msglog-panel-inline');
   assert.equal(await panel.locator('textarea, .chat-send-btn, #msglog-chat-input').count(), 0);
@@ -307,6 +310,9 @@ try {
   // Reload reads the real JSONL from the isolated home, not synthetic rows.
   await page.reload();
   await page.locator('#msglog-panel-inline').waitFor({state:'attached'});
+  if (await page.locator('#btn-crew-restore').getAttribute('aria-expanded') !== 'true') {
+    await page.locator('#btn-crew-restore').click();
+  }
   await page.locator('.crew-tab[data-tab="convos"]').click();
   await until(async () => await rows.count() === 4, 'persisted history after reload');
   assert.equal(await rows.locator('.msg-meta .msg-time').count(), 4);
@@ -365,6 +371,9 @@ try {
   await write('testa', 'rm "$HOME/.koolo-deck/messages" && mv "$HOME/.koolo-deck/messages.smoke-backup" "$HOME/.koolo-deck/messages" && printf "%s%s\\n" HISTORY_ RESTORED');
   await until(async () => (await screen('testa')).includes('HISTORY_RESTORED'), 'history restored');
 
+  if (await page.locator('#btn-crew-restore').getAttribute('aria-expanded') !== 'true') {
+    await page.locator('#btn-crew-restore').click();
+  }
   await page.locator('.crew-tab[data-tab="tasks"]').click();
   await until(async () => (await page.locator('#tasks-body').innerText()).includes('not supported in browser verification mode'), 'honest Activity fallback');
   assert.equal(await page.locator('#tasks-body .tasks-error').count(), 0);
