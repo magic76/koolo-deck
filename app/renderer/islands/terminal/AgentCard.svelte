@@ -141,6 +141,8 @@
   const isGossiped = $derived((void _tick, !!inst.gossipAt && Date.now() - inst.gossipAt < GOSSIP_DISPLAY_TTL));
   const roleTitle = $derived((void _tick, titleOf(inst.role)));
   const spriteState = $derived((void _tick, computeAgentState(inst)));
+  const workbenchState = $derived((void _tick, inst.hasError) ? 'error' : spriteState || 'offline');
+  const workbenchLabel = $derived(workbenchState === 'error' ? $strings.sidebar.workbenchError : workbenchState === 'working' ? $strings.sidebar.workbenchWorking : workbenchState === 'thinking' ? $strings.sidebar.workbenchWaiting : workbenchState === 'offline' ? $strings.sidebar.workbenchOffline : $strings.sidebar.workbenchIdle);
   const lastStopRelative = $derived.by(() => {
     void _tick;
     const ts = inst.lastStopAt || inst.lastActivityAt;
@@ -415,7 +417,7 @@ const cliLabel = $derived.by(() => {
     <span
       class="agent-card-unread"
       title={`${unreadMessages} unread message${unreadMessages === 1 ? '' : 's'}`}
-    >📨 {unreadMessages}</span>
+    ><span class="workbench-sr-only">{unreadMessages}</span></span>
   {/if}
 
   {#if cardInfo}
@@ -451,7 +453,7 @@ const cliLabel = $derived.by(() => {
        floats above the sprite's head. Title rendering lives INSIDE the
        avatar wrapper so it's absolute-positioned relative to the sprite,
        not the card, keeping clear of the corner indicator dots. -->
-    <div class="agent-card-avatar ctx-ring-{pctClass || 'none'}" style={contextPercent !== null && contextTrustworthy && !ctxNoiseBand ? `--ctx-pct:${contextPercent}%` : ''}>
+    <div class="agent-card-avatar ctx-ring-{pctClass || 'none'}" data-state={workbenchState} style={contextPercent !== null && contextTrustworthy && !ctxNoiseBand ? `--ctx-pct:${contextPercent}%` : ''}>
      <div class="agent-card-last-stop {lastStopRelative.cls}">{lastStopRelative.text}</div>
      {#if config?.sprite}
        {#if config.sprite.startsWith('custom:')}
@@ -483,6 +485,8 @@ const cliLabel = $derived.by(() => {
       class="agent-card-name"
       title={displayName}
     >{displayName}</div>
+    <div class="workbench-card-path" title={inst.shellCwd || inst.cwd || config?.cwd || ''}>{(void _tick, inst.shellCwd || inst.cwd || config?.cwd || '')}</div>
+    <div class="workbench-card-status" data-state={workbenchState}>{workbenchLabel}</div>
 
     {#if role && !isCodexCommand(config?.startCommand || '')}
       <button
