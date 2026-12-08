@@ -15,7 +15,7 @@
 <script lang="ts">
   import ContextMenu from '../../components/ContextMenu.svelte';
   import { menuState, closeMenu, openTitleEditor } from './stores/context-menu';
-  import { availableRoles, clearRoleClaudeSession, clearRoleOpencodeSession, clearRoleCodexSession, markRoleFreshStart } from '../../terminal';
+  import { availableRoles, clearRoleClaudeSession, clearRoleOpencodeSession, clearRoleCodexSession, clearRoleAgySession, markRoleFreshStart } from '../../terminal';
   import { titleOf } from '../../mood';
   import { domPrompt } from '../../dom-prompt';
 
@@ -65,6 +65,7 @@
       clearRoleClaudeSession(i.role),
       clearRoleOpencodeSession(i.role),
       clearRoleCodexSession(i.role),
+      clearRoleAgySession(i.role),
       markRoleFreshStart(i.role),
     ]);
     // Hand the actual relaunch to the single canonical path:

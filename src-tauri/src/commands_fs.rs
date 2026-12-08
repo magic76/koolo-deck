@@ -2425,6 +2425,48 @@ fn register_gemini_mcp(bridge_path: &Path) -> Result<(), String> {
     register_gemini_mcp_at(&gemini_dir, bridge_path)
 }
 
+/// Register `SessionStart` and `PreInvocation` hooks in `~/.gemini/config/hooks.json`
+/// (used by `agy`) when `~/.gemini` exists. Calls `~/.koolo-deck/bin/crew agy-hook`,
+/// which immediately exits with `{}` outside Koolo Deck (`CREW_DECK_SESSION_ID` unset).
+fn register_gemini_hooks_at(gemini_dir: &Path, crew_bin_path: &Path) -> Result<(), String> {
+    if !gemini_dir.exists() {
+        return Ok(());
+    }
+    let path = gemini_dir.join("config/hooks.json");
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let mut cfg = read_json_file(&path).unwrap_or_else(|| json!({}));
+    let object = cfg
+        .as_object_mut()
+        .ok_or_else(|| format!("{} is not an object", path_string(&path)))?;
+    let cmd = format!("\"{}\" agy-hook", path_string(crew_bin_path));
+    let handler = json!([{
+        "type": "command",
+        "command": cmd,
+        "timeout": 3
+    }]);
+    object.insert(
+        "koolo-deck".to_string(),
+        json!({
+            "SessionStart": handler,
+            "PreInvocation": handler,
+        }),
+    );
+    fs::write(
+        path,
+        serde_json::to_string_pretty(&cfg).map_err(|error| error.to_string())? + "\n",
+    )
+    .map_err(|error| error.to_string())
+}
+
+fn register_gemini_hooks() -> Result<(), String> {
+    let home = home_dir()?;
+    let gemini_dir = home.join(".gemini");
+    let crew_bin = home.join(".koolo-deck/bin/crew");
+    register_gemini_hooks_at(&gemini_dir, &crew_bin)
+}
+
 /// Register the crew MCP (mcp_proxy sidecar) into every CLI the user might run:
 /// claude, codex, opencode, gemini/agy. Best-effort — a failure for one CLI
 /// doesn't block the others. Idempotent: overwrites the `crew` entry, so it
@@ -2435,7 +2477,11 @@ fn register_all_mcp(app: &tauri::AppHandle) -> Result<Value, String> {
     let codex = register_codex_mcp(&bridge);
     let opencode = register_opencode_mcp(&bridge);
     let gemini = register_gemini_mcp(&bridge);
+    let gemini_hooks = register_gemini_hooks();
     let role_configs = register_role_config_mcp(&bridge);
+    if let Err(e) = &gemini_hooks {
+        log::warn!("[hooks] gemini hooks register failed: {e}");
+    }
     if let Err(e) = &role_configs {
         log::warn!("[mcp] role-config register failed: {e}");
     }
@@ -2649,6 +2695,41 @@ mod tests {
         assert_eq!(crew["env"]["CREW_DECK_WS_URL"], "ws://127.0.0.1:18316");
         assert_eq!(crew["env"]["CUSTOM_FLAG"], "1");
         assert_eq!(written["mcpServers"]["other"]["command"], "/usr/local/bin/other");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn register_gemini_hooks_preserves_other_hooks() {
+        let dir = std::env::temp_dir().join(format!(
+            "koolo_gemini_hooks_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let config_dir = dir.join("config");
+        fs::create_dir_all(&config_dir).unwrap();
+        let hooks_path = config_dir.join("hooks.json");
+        fs::write(
+            &hooks_path,
+            r#"{"user-hook":{"Stop":[{"type":"command","command":"echo hi"}]}}"#,
+        )
+        .unwrap();
+
+        let crew = Path::new("/Users/home/.koolo-deck/bin/crew");
+        register_gemini_hooks_at(&dir, crew).unwrap();
+
+        let written: Value = serde_json::from_str(&fs::read_to_string(&hooks_path).unwrap()).unwrap();
+        assert_eq!(written["user-hook"]["Stop"][0]["command"], "echo hi");
+        assert_eq!(
+            written["koolo-deck"]["SessionStart"][0]["command"],
+            "\"/Users/home/.koolo-deck/bin/crew\" agy-hook"
+        );
+        assert_eq!(
+            written["koolo-deck"]["PreInvocation"][0]["command"],
+            "\"/Users/home/.koolo-deck/bin/crew\" agy-hook"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -1,7 +1,10 @@
 use serde_json::{json, Map, Value};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+const PERSONA_FENCE_BEGIN: &str = "<!-- BEGIN koolo-deck persona -->";
+const PERSONA_FENCE_END: &str = "<!-- END koolo-deck persona -->";
 
 fn state_path() -> Result<PathBuf, String> {
     dirs::home_dir()
@@ -120,6 +123,11 @@ pub fn helper_bootstrap(args: Value) -> Result<Value, String> {
 pub fn mirror_role_system_context(args: Value) -> Result<Value, String> {
     let role = string_arg(&args, "role")?;
     let system_context = string_arg(&args, "content")?;
+    let cwd = args
+        .get("cwd")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let mut state = read_state().unwrap_or_else(|_| json!({}));
     let obj = state_object_mut(&mut state)?;
     let roles = obj
@@ -128,6 +136,7 @@ pub fn mirror_role_system_context(args: Value) -> Result<Value, String> {
         .as_array_mut()
         .ok_or_else(|| "agentRoles not an array".to_string())?;
 
+    let mut matched_cwd = cwd;
     for entry in roles {
         let Some(entry_obj) = entry.as_object_mut() else {
             continue;
@@ -135,13 +144,241 @@ pub fn mirror_role_system_context(args: Value) -> Result<Value, String> {
         let matches_role = entry_obj.get("role").and_then(Value::as_str) == Some(role.as_str());
         if matches_role {
             entry_obj.insert("systemContext".to_string(), json!(system_context));
+            if matched_cwd.trim().is_empty() {
+                matched_cwd = entry_obj
+                    .get("cwd")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+            }
             write_state(&state)?;
+            let _ = sync_role_persona_files(&role, &matched_cwd, &system_context, &state);
             return Ok(json!({ "ok": true }));
         }
     }
 
     write_state(&state)?;
+    let _ = sync_role_persona_files(&role, &matched_cwd, &system_context, &state);
     Ok(json!({ "ok": true }))
+}
+
+fn sanitize_role_filename(role: &str) -> String {
+    let clean: String = role
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let clean = clean.trim_matches('.').to_string();
+    if clean.is_empty() {
+        "role".to_string()
+    } else {
+        clean
+    }
+}
+
+fn expand_home_path(raw: &str, home: &Path) -> PathBuf {
+    let trimmed = raw.trim();
+    if trimmed == "~" {
+        return home.to_path_buf();
+    }
+    if let Some(rest) = trimmed.strip_prefix("~/") {
+        return home.join(rest);
+    }
+    PathBuf::from(trimmed)
+}
+
+fn normalize_cwd_for_compare(raw: &str, home: &Path) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let expanded = expand_home_path(trimmed, home);
+    let canonical = fs::canonicalize(&expanded).unwrap_or(expanded);
+    Some(canonical.to_string_lossy().trim_end_matches('/').to_string())
+}
+
+fn count_roles_sharing_cwd(state: &Value, role: &str, cwd: &str, home: &Path) -> bool {
+    let Some(target) = normalize_cwd_for_compare(cwd, home) else {
+        return false;
+    };
+    let Some(roles) = state.get("agentRoles").and_then(Value::as_array) else {
+        return false;
+    };
+    for entry in roles {
+        let Some(other_role) = entry.get("role").and_then(Value::as_str) else {
+            continue;
+        };
+        if other_role == role {
+            continue;
+        }
+        let Some(other_cwd) = entry.get("cwd").and_then(Value::as_str) else {
+            continue;
+        };
+        if normalize_cwd_for_compare(other_cwd, home).as_deref() == Some(target.as_str()) {
+            return true;
+        }
+    }
+    false
+}
+
+fn format_persona_doc(role: &str, content: &str) -> String {
+    let body = content.trim();
+    if body.is_empty() {
+        format!(
+            "# Koolo Deck Role: {role}\n\n> Persistent memory & coordination: use crew MCP `recall` / `remember` when you need saved notes.\n"
+        )
+    } else {
+        format!(
+            "# Koolo Deck Role: {role}\n\n{body}\n\n> Persistent memory & coordination: use crew MCP `recall` / `remember` when you need saved notes.\n"
+        )
+    }
+}
+
+fn upsert_fenced_persona(existing: &str, fenced_block: Option<&str>) -> String {
+    let stripped = if let (Some(bs), Some(be)) = (
+        existing.find(PERSONA_FENCE_BEGIN),
+        existing.find(PERSONA_FENCE_END),
+    ) {
+        if be >= bs {
+            let before = existing[..bs].trim_end_matches(['\n', '\r']);
+            let after = existing[be + PERSONA_FENCE_END.len()..].trim_start_matches(['\n', '\r']);
+            match (before.is_empty(), after.is_empty()) {
+                (true, true) => String::new(),
+                (true, false) => format!("{after}\n"),
+                (false, true) => format!("{before}\n"),
+                (false, false) => format!("{before}\n\n{after}\n"),
+            }
+        } else {
+            existing.to_string()
+        }
+    } else {
+        existing.to_string()
+    };
+
+    let Some(block) = fenced_block else {
+        return stripped;
+    };
+    let trimmed = stripped.trim_end_matches(['\n', '\r']);
+    if trimmed.is_empty() {
+        format!("{block}\n")
+    } else {
+        format!("{trimmed}\n\n{block}\n")
+    }
+}
+
+fn sync_role_persona_files_at(
+    home: &Path,
+    role: &str,
+    cwd: &str,
+    content: &str,
+    state: &Value,
+) -> Result<Value, String> {
+    let role_trimmed = role.trim();
+    if role_trimmed.is_empty() {
+        return Err("role missing".to_string());
+    }
+    let personas_dir = home.join(".koolo-deck/personas");
+    fs::create_dir_all(&personas_dir).map_err(|e| e.to_string())?;
+    let persona_path = personas_dir.join(format!("{}.md", sanitize_role_filename(role_trimmed)));
+    let doc = format_persona_doc(role_trimmed, content);
+    fs::write(&persona_path, &doc).map_err(|e| e.to_string())?;
+
+    let shared_cwd = count_roles_sharing_cwd(state, role_trimmed, cwd, home);
+    let mut agents_md_path: Option<String> = None;
+
+    if !cwd.trim().is_empty() {
+        let cwd_path = expand_home_path(cwd, home);
+        if cwd_path.is_dir() {
+            let agents_path = cwd_path.join("AGENTS.md");
+            if shared_cwd {
+                if agents_path.exists() {
+                    if let Ok(existing) = fs::read_to_string(&agents_path) {
+                        if existing.contains(PERSONA_FENCE_BEGIN) {
+                            let updated = upsert_fenced_persona(&existing, None);
+                            let _ = fs::write(&agents_path, updated);
+                        }
+                    }
+                }
+            } else {
+                let block = format!(
+                    "{PERSONA_FENCE_BEGIN}\n{doc}{PERSONA_FENCE_END}"
+                );
+                let existing = fs::read_to_string(&agents_path).unwrap_or_default();
+                let updated = upsert_fenced_persona(&existing, Some(&block));
+                fs::write(&agents_path, updated).map_err(|e| e.to_string())?;
+                agents_md_path = Some(agents_path.to_string_lossy().to_string());
+            }
+        }
+    }
+
+    Ok(json!({
+        "ok": true,
+        "personaPath": persona_path.to_string_lossy().to_string(),
+        "agentsMdPath": agents_md_path,
+        "sharedCwd": shared_cwd,
+    }))
+}
+
+fn sync_role_persona_files(role: &str, cwd: &str, content: &str, state: &Value) -> Result<Value, String> {
+    let home = dirs::home_dir().ok_or_else(|| "no $HOME".to_string())?;
+    sync_role_persona_files_at(&home, role, cwd, content, state)
+}
+
+pub(crate) fn load_role_persona_doc(role: &str) -> Option<String> {
+    let role_trimmed = role.trim();
+    if role_trimmed.is_empty() {
+        return None;
+    }
+    let home = dirs::home_dir()?;
+    let path = home
+        .join(".koolo-deck/personas")
+        .join(format!("{}.md", sanitize_role_filename(role_trimmed)));
+    if let Ok(text) = fs::read_to_string(&path) {
+        if !text.trim().is_empty() {
+            return Some(text);
+        }
+    }
+    let state = read_state().ok()?;
+    let roles = state.get("agentRoles")?.as_array()?;
+    let entry = roles
+        .iter()
+        .find(|r| r.get("role").and_then(Value::as_str) == Some(role_trimmed))?;
+    let proto = entry.get("protocol").and_then(Value::as_str).unwrap_or("").trim();
+    let sc = entry
+        .get("systemContext")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let combined = match (proto.is_empty(), sc.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => proto.to_string(),
+        (true, false) => sc.to_string(),
+        (false, false) => format!("{proto}\n\n{sc}"),
+    };
+    Some(format_persona_doc(role_trimmed, &combined))
+}
+
+#[tauri::command]
+pub fn prepare_role_persona(args: Value) -> Result<Value, String> {
+    let role = string_arg(&args, "role")?;
+    let cwd = args
+        .get("cwd")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let content = args
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let state = read_state().unwrap_or_else(|_| json!({}));
+    sync_role_persona_files(&role, &cwd, &content, &state)
 }
 
 #[tauri::command]
@@ -216,4 +453,80 @@ pub fn presence_activity() -> Result<Value, String> {
         .and_then(|v| v.as_u64())
         .unwrap_or(0);
     Ok(json!({ "presence": presence, "lastActivityAt": last_activity }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn syncs_isolated_agents_md_and_preserves_user_rules() {
+        let tmp = std::env::temp_dir().join(format!("koolo-persona-test-{}", uuid::Uuid::new_v4()));
+        let role_dir = tmp.join("crew-deck-role/researcher");
+        fs::create_dir_all(&role_dir).unwrap();
+        let agents_path = role_dir.join("AGENTS.md");
+        fs::write(&agents_path, "# My Custom Rules\n- keep tests fast\n").unwrap();
+
+        let state = json!({
+            "agentRoles": [
+                { "role": "researcher", "cwd": role_dir.to_string_lossy() },
+                { "role": "planner", "cwd": tmp.join("crew-deck-role/planner").to_string_lossy() }
+            ]
+        });
+
+        let res = sync_role_persona_files_at(
+            &tmp,
+            "researcher",
+            &role_dir.to_string_lossy(),
+            "You are researcher.",
+            &state,
+        )
+        .unwrap();
+        assert_eq!(res["sharedCwd"], json!(false));
+
+        let persona_file = fs::read_to_string(tmp.join(".koolo-deck/personas/researcher.md")).unwrap();
+        assert!(persona_file.contains("You are researcher."));
+
+        let agents_content = fs::read_to_string(&agents_path).unwrap();
+        assert!(agents_content.contains("# My Custom Rules\n- keep tests fast"));
+        assert!(agents_content.contains(PERSONA_FENCE_BEGIN));
+        assert!(agents_content.contains("You are researcher."));
+
+        // Updating again replaces the fenced block cleanly without duplicating it.
+        sync_role_persona_files_at(
+            &tmp,
+            "researcher",
+            &role_dir.to_string_lossy(),
+            "Updated researcher prompt.",
+            &state,
+        )
+        .unwrap();
+        let updated = fs::read_to_string(&agents_path).unwrap();
+        assert_eq!(updated.matches(PERSONA_FENCE_BEGIN).count(), 1);
+        assert!(updated.contains("Updated researcher prompt."));
+        assert!(!updated.contains("You are researcher."));
+        assert!(updated.contains("# My Custom Rules\n- keep tests fast"));
+
+        // Shared cwd does not overwrite AGENTS.md and strips stale managed fence.
+        let shared_state = json!({
+            "agentRoles": [
+                { "role": "researcher", "cwd": role_dir.to_string_lossy() },
+                { "role": "reviewer", "cwd": role_dir.to_string_lossy() }
+            ]
+        });
+        let shared_res = sync_role_persona_files_at(
+            &tmp,
+            "researcher",
+            &role_dir.to_string_lossy(),
+            "Updated researcher prompt.",
+            &shared_state,
+        )
+        .unwrap();
+        assert_eq!(shared_res["sharedCwd"], json!(true));
+        let shared_agents = fs::read_to_string(&agents_path).unwrap();
+        assert!(!shared_agents.contains(PERSONA_FENCE_BEGIN));
+        assert!(shared_agents.contains("# My Custom Rules\n- keep tests fast"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

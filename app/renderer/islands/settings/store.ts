@@ -63,10 +63,9 @@ async function mirrorAllRoles(roles: RoleConfig[]): Promise<void> {
   ).crewDeckAPI;
   if (!api?.mirrorRoleSystemContext) return;
   for (const r of roles) {
-    if (!r.role || !r.cwd) continue;
+    if (!r.role) continue;
     const content = effectiveSystemContext(r);
-    if (!content) continue;
-    try { await api.mirrorRoleSystemContext({ role: r.role, cwd: r.cwd, content }); }
+    try { await api.mirrorRoleSystemContext({ role: r.role, cwd: r.cwd || '', content }); }
     catch (e) { console.warn(`[settings] mirror failed for '${r.role}':`, (e as Error).message); }
   }
 }

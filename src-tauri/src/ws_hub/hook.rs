@@ -7,7 +7,7 @@
 // Raw tokio::net::TcpListener + hand-rolled HTTP parsing — no axum/hyper dep.
 
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -120,6 +120,7 @@ async fn handle_conn(
     let (status, resp) = match (method, path) {
         ("POST", "/") => handle_hook_event(body, &store).await,
         ("POST", "/inject-persona") => handle_inject_persona(body, &store).await,
+        ("POST", "/agy-session") => handle_agy_session(body, &store).await,
         _ => (
             404,
             json!({ "error": format!("unknown route {method} {path}") }),
@@ -302,38 +303,113 @@ async fn lookup_session(
 /// 6s delay → write `load_my_persona()\r` to PTY stdin. The delay gives
 /// the shell time to finish printing its prompt before the command lands
 /// (mirrors TS inject_persona).
-async fn handle_inject_persona(body: Value, store: &SessionStore) -> (u16, Value) {
+async fn handle_inject_persona(_body: Value, _store: &SessionStore) -> (u16, Value) {
+    // Persona context is delivered pre-launch (--append-system-prompt-file /
+    // AGENTS.md / agy SessionStart systemMessage); legacy hooks stay a clean no-op.
+    (200, json!({ "ok": true, "skipped": "auto-persona-file" }))
+}
+
+fn is_resumed_launch_command(cmd: &str) -> bool {
+    cmd.contains("--conversation")
+        || cmd.contains("--resume")
+        || cmd.contains("--continue")
+        || cmd.contains(" -r ")
+        || cmd.contains(" -c ")
+        || cmd.ends_with(" -c")
+}
+
+async fn handle_agy_session(body: Value, store: &SessionStore) -> (u16, Value) {
     let session_id = body
-        .get("session_id")
-        .or_else(|| body.get("sessionId"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let role = body
-        .get("role")
-        .or_else(|| body.get("roleName"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let rec = match lookup_session(session_id, role, &body, store).await {
-        Some(r) => r,
-        None => {
-            log::warn!(
-                "[hook] inject-persona MISS: session_id='{session_id}' role='{role}'"
-            );
-            return (200, json!({ "ok": false, "error": "no terminal found" }));
-        }
-    };
-    // A blank terminal has no persona; typing load_my_persona() there only
-    // shows the user a call that has nothing to load.
-    if rec.role.lock().await.is_empty() {
-        return (200, json!({ "ok": true, "skipped": "no role" }));
-    }
-    // The hook says why it fired: `clear` reset the context on purpose and is
-    // never debounced, everything else is (see TerminalRecord::inject_persona).
-    let source = body
-        .get("source")
-        .and_then(|v| v.as_str())
+        .get("sessionId")
+        .and_then(Value::as_str)
         .unwrap_or("")
+        .trim();
+    if session_id.is_empty() {
+        return (200, json!({}));
+    }
+    let Some(rec) = store.find(session_id).await else {
+        return (200, json!({}));
+    };
+    let hook = body.get("hook").unwrap_or(&Value::Null);
+    let event = hook
+        .get("hookEventName")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let conversation_id = hook
+        .get("conversationId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
         .to_string();
-    rec.inject_persona(Duration::from_secs(6), &source).await;
-    (200, json!({ "ok": true, "scheduled": true }))
+    let invocation_num = hook
+        .get("invocationNum")
+        .and_then(Value::as_u64)
+        .unwrap_or(1);
+
+    let role = rec.role.lock().await.clone();
+    if role.is_empty() {
+        return (200, json!({}));
+    }
+
+    // Bind conversationId on PreInvocation (real user turn started) so
+    // unspoken idle panes stay clean new chats while every active pane
+    // persists its exact conversation UUID across shared-cwd restarts.
+    if !conversation_id.is_empty() && event != "SessionStart" {
+        let changed = {
+            let mut cur = rec.agy_session_id.lock().await;
+            if cur.as_deref() == Some(conversation_id.as_str()) {
+                false
+            } else {
+                *cur = Some(conversation_id.clone());
+                true
+            }
+        };
+        if changed {
+            crate::ws_hub::emit_to_renderers(
+                store,
+                "agent_update",
+                json!({
+                    "role": role,
+                    "sessionId": &rec.session_id,
+                    "agySessionId": conversation_id,
+                }),
+            )
+            .await;
+        }
+    }
+
+    let launch_cmd = rec.launch_command.lock().await.clone();
+    let is_resumed = is_resumed_launch_command(&launch_cmd);
+    let wants_inject = !is_resumed
+        && (event == "SessionStart" || (event == "PreInvocation" && invocation_num <= 1));
+    if !wants_inject {
+        return (200, json!({}));
+    }
+
+    let conv_key = if conversation_id.is_empty() {
+        "__default__".to_string()
+    } else {
+        conversation_id.clone()
+    };
+    {
+        let mut injected = rec.agy_injected_conversations.lock().await;
+        if injected.iter().any(|c| c == &conv_key) {
+            return (200, json!({}));
+        }
+        injected.push(conv_key);
+    }
+
+    let Some(doc) = crate::commands_misc::load_role_persona_doc(&role) else {
+        return (200, json!({}));
+    };
+    (
+        200,
+        json!({
+            "injectSteps": [{
+                "systemMessage": {
+                    "systemMessage": doc
+                }
+            }]
+        }),
+    )
 }
