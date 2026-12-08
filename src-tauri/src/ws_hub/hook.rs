@@ -335,5 +335,6 @@ async fn handle_inject_persona(body: Value, store: &SessionStore) -> (u16, Value
         .unwrap_or("")
         .to_string();
     rec.inject_persona(Duration::from_secs(6), &source).await;
+    store.broadcast_json(&rec.persona_update().await).await;
     (200, json!({ "ok": true, "scheduled": true }))
 }

@@ -11,6 +11,116 @@ use tokio::sync::Mutex;
 use crate::ws_hub::session::{SessionStore, TerminalRecord, WsSink};
 use crate::ws_hub::{send_json, walk_dir};
 
+// Same managed shell subset and CLI-specific option semantics as persona-launch.ts.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum PersonaCli { Claude, Codex, Opencode, Agy }
+
+fn launch_words(command: &str) -> Option<Vec<String>> {
+    let mut chars = command.chars().peekable();
+    let mut words = Vec::new();
+    while let Some(c) = chars.peek().copied() {
+        if c.is_whitespace() { chars.next(); continue; }
+        if c == ';' { chars.next(); words.clear(); continue; }
+        if c == '&' || c == '|' {
+            chars.next();
+            if chars.next() != Some(c) { return None; }
+            words.clear(); continue;
+        }
+        if c == '#' { return None; }
+        let mut word = String::new();
+        let mut quote = None;
+        while let Some(c) = chars.peek().copied() {
+            if quote.is_none() && (c.is_whitespace() || ";|&".contains(c)) { break; }
+            chars.next();
+            if quote == Some(c) { quote = None; continue; }
+            if quote.is_none() && (c == '\'' || c == '"') { quote = Some(c); continue; }
+            if c == '\\' && quote != Some('\'') { word.push(chars.next()?); continue; }
+            if c == '\u{60}' || (c == '$' && chars.peek() == Some(&'(')) { return None; }
+            word.push(c);
+        }
+        if quote.is_some() { return None; }
+        words.push(word);
+    }
+    Some(words)
+}
+fn flag_of(value: &str) -> &str { value.split('=').next().unwrap_or(value) }
+fn assignment(value: &str) -> bool {
+    let Some((name, _)) = value.split_once('=') else { return false; };
+    let mut c = name.chars();
+    c.next().is_some_and(|v| v.is_ascii_alphabetic() || v == '_')
+        && c.all(|v| v.is_ascii_alphanumeric() || v == '_')
+}
+fn takes_value(cli: PersonaCli, flag: &str) -> bool {
+    if cli == PersonaCli::Claude && flag == "-p" { return false; }
+    matches!(flag, "-m" | "--model" | "--permission-mode" | "--mcp-config" | "--settings"
+        | "--setting-sources" | "--system-prompt" | "--append-system-prompt"
+        | "--system-prompt-file" | "--append-system-prompt-file" | "--agent" | "--agents"
+        | "--effort" | "--max-turns" | "--max-budget-usd" | "--add-dir" | "--output-format"
+        | "--input-format" | "--tools" | "--allowedTools" | "--disallowedTools"
+        | "--allowed-tools" | "--disallowed-tools" | "--session-id" | "--betas"
+        | "--fallback-model" | "--plugin-dir" | "--name" | "--profile" | "-p"
+        | "--sandbox" | "-s" | "--ask-for-approval" | "-a" | "--cd" | "-C"
+        | "--config" | "-c" | "--enable" | "--disable" | "--image" | "-i"
+        | "--prompt" | "--prompt-interactive" | "--conversation" | "--session")
+}
+fn is_resume_flag(cli: PersonaCli, flag: &str) -> bool {
+    match cli {
+        PersonaCli::Claude => matches!(flag, "--resume" | "-r" | "--continue" | "-c"),
+        PersonaCli::Codex => matches!(flag, "resume" | "--resume"),
+        PersonaCli::Opencode => matches!(flag, "-s" | "--session"),
+        PersonaCli::Agy => matches!(flag, "-c" | "--continue" | "--conversation"),
+    }
+}
+fn persona_launch(command: &str) -> Option<(PersonaCli, bool, bool)> {
+    let words = launch_words(command)?;
+    let mut i = usize::from(words.first().is_some_and(|v| v == "env"));
+    while words.get(i).is_some_and(|v| assignment(v)) { i += 1; }
+    let cli = match words.get(i)?.rsplit('/').next()? {
+        "claude" => PersonaCli::Claude, "codex" => PersonaCli::Codex,
+        "opencode" => PersonaCli::Opencode, "agy" => PersonaCli::Agy,
+        _ => return None,
+    };
+    let args = &words[i+1..];
+    if args.iter().any(|v| v.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with(['<','>'])) {
+        return None;
+    }
+    let mut resume = false;
+    let mut initial = false;
+    let mut positional = false;
+    let mut i = 0;
+    while i < args.len() {
+        let value = args[i].as_str();
+        let flag = flag_of(value);
+        if value == "--" {
+            if matches!(cli, PersonaCli::Claude | PersonaCli::Codex) {
+                initial |= args.get(i+1).is_some_and(|v| v == "load_my_persona()");
+            }
+            break;
+        }
+        if !(cli == PersonaCli::Codex && positional) && is_resume_flag(cli, flag) {
+            resume = true;
+            break;
+        }
+        let prompt_flag = (cli == PersonaCli::Opencode && flag == "--prompt")
+            || (cli == PersonaCli::Agy && matches!(flag, "-i" | "--prompt-interactive"));
+        if prompt_flag {
+            let prompt = value.split_once('=').map(|(_, v)| v)
+                .or_else(|| args.get(i+1).map(String::as_str));
+            initial |= prompt == Some("load_my_persona()");
+        }
+        if value.starts_with('-') {
+            if !value.contains('=') && takes_value(cli, flag) { i += 1; }
+        } else {
+            if !positional && matches!(cli, PersonaCli::Claude | PersonaCli::Codex) {
+                initial |= value == "load_my_persona()";
+            }
+            positional = true;
+        }
+        i += 1;
+    }
+    Some((cli, resume, initial && !resume))
+}
+
 /// What the dispatch handler wants the caller's loop to do next.
 #[derive(Debug)]
 pub enum DispatchAction {
@@ -310,24 +420,35 @@ pub async fn handle_dispatch_event(
                 // the whole diagnosis of "the launch command got typed into
                 // the CLI it already started".
                 let prior = rec.launch_command.lock().await.clone();
-                log::info!(
-                    "[launch] session={} role={} repeat={} cmd={command}",
-                    rec.session_id,
-                    rec.role.lock().await,
-                    !prior.is_empty(),
-                );
-                *rec.launch_command.lock().await = command.clone();
-                let is_resume = command.contains("--resume")
-                    || command.contains("--continue")
-                    || command.contains(" -r ")
-                    || command.contains(" resume ");
-                *rec.persona_loaded.lock().await = is_resume;
-                if !is_resume
-                    && command.contains("codex")
-                    && !command.contains("opencode")
-                {
-                    rec.inject_persona(std::time::Duration::from_secs(10), "startup")
-                        .await;
+                let (cli, is_resume, initial) = persona_launch(&command)
+                    .map(|(cli, resume, initial)| (Some(cli), resume, initial))
+                    .unwrap_or((None, false, false));
+                log::info!("[launch] session={} repeat={} cli={cli:?} initial={initial} resume={is_resume}",
+                    rec.session_id, !prior.is_empty());
+                *rec.launch_command.lock().await = command;
+                rec.persona.lock().await.begin(initial, is_resume);
+                *rec.persona_injected_at.lock().await = None;
+                *rec.persona_loaded.lock().await = is_resume || initial;
+                store.broadcast_json(&rec.persona_update().await).await;
+                if cli == Some(PersonaCli::Codex) && !is_resume && !initial {
+                    // Old launch mode remains available for a command without
+                    // the managed initial prompt. Never blind-paste over a
+                    // pending initial prompt on an unverified Codex build.
+                    rec.inject_persona(std::time::Duration::from_secs(10), "startup").await;
+                }
+            }
+        }
+        "reload_persona" => {
+            let sid = parsed.get("sessionId").and_then(Value::as_str).unwrap_or("");
+            let role = parsed.get("role").and_then(Value::as_str).unwrap_or("");
+            if let Some(rec) = rec_arc {
+                if !sid.is_empty() && sid == rec.session_id && !role.is_empty() {
+                    // Same live record, same socket, same currently reserved role.
+                    let lifecycle = store.terminal_lifecycle.lock().await;
+                    if store.find_by_role(role).await.is_some_and(|current| Arc::ptr_eq(&current, rec)) {
+                        rec.inject_persona(std::time::Duration::ZERO, "reload").await;
+                    }
+                    drop(lifecycle);
                 }
             }
         }
@@ -404,4 +525,36 @@ pub async fn handle_dispatch_event(
         _ => {}
     }
     DispatchAction::FallThrough
+}
+
+#[cfg(test)]
+mod persona_tests {
+    use super::*;
+
+    #[test]
+    fn resume_is_cli_specific() {
+        for command in ["claude --resume x", "claude -r x", "claude --continue", "claude -c",
+            "agy -c", "agy --continue", "agy --conversation x", "codex resume x",
+            "codex --resume x", "opencode -s x", "opencode --session x",
+            "hash -r 2>/dev/null; cd /tmp || cd; A=x /usr/local/bin/claude -c"] {
+            assert!(persona_launch(command).unwrap().1, "{command}");
+        }
+        for command in ["codex -c model=abc", "codex --model resume", "claude --model x",
+            "opencode", "agy -i \"hello --continue\"", "claude \"hello --resume x\"",
+            "hash -r 2>/dev/null; cd /tmp || cd; codex -c model=x"] {
+            assert!(!persona_launch(command).unwrap().1, "{command}");
+        }
+    }
+
+    #[test]
+    fn identifies_actual_initial_prompt() {
+        for command in ["claude \"load_my_persona()\"", "codex -c model=x \"load_my_persona()\"",
+            "opencode --prompt \"load_my_persona()\"", "agy -i \"load_my_persona()\""] {
+            assert!(persona_launch(command).unwrap().2, "{command}");
+        }
+        for command in ["claude --model \"load_my_persona()\"", "agy -p \"load_my_persona()\"",
+            "codex resume x", "claude \"my prompt load_my_persona()\""] {
+            assert!(!persona_launch(command).unwrap().2, "{command}");
+        }
+    }
 }

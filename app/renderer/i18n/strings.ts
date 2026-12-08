@@ -95,6 +95,9 @@ interface SidebarStrings {
   workbenchWorking: string;
   workbenchWaiting: string;
   workbenchIdle: string;
+  personaNotLoaded: string;
+  personaReload: string;
+  personaNotReady: string;
   workbenchError: string;
   workbenchOffline: string;
   workbenchNoOutput: string;
@@ -585,6 +588,9 @@ const en: Strings = {
     workbenchWorking: "Working",
     workbenchWaiting: "Waiting",
     workbenchIdle: "Idle",
+    personaNotLoaded: "Persona not loaded",
+    personaReload: "Reload",
+    personaNotReady: "MCP not connected yet",
     workbenchError: "Error",
     workbenchOffline: "Offline",
     workbenchNoOutput: "No terminal output yet",
@@ -1030,6 +1036,9 @@ const zhTW: Strings = {
     workbenchWorking: "工作中",
     workbenchWaiting: "等待中",
     workbenchIdle: "閒置",
+    personaNotLoaded: "Persona 尚未載入",
+    personaReload: "重新載入",
+    personaNotReady: "MCP 尚未連線",
     workbenchError: "錯誤",
     workbenchOffline: "離線",
     workbenchNoOutput: "尚無終端輸出",
@@ -1474,6 +1483,9 @@ const vn: Strings = {
     workbenchWorking: "Đang làm việc",
     workbenchWaiting: "Đang chờ",
     workbenchIdle: "Rảnh",
+    personaNotLoaded: "Persona chưa được tải",
+    personaReload: "Tải lại",
+    personaNotReady: "MCP chưa kết nối",
     workbenchError: "Lỗi",
     workbenchOffline: "Ngoại tuyến",
     workbenchNoOutput: "Chưa có dữ liệu terminal",
@@ -1920,6 +1932,9 @@ const zhCN: Strings = {
     workbenchWorking: "工作中",
     workbenchWaiting: "等待中",
     workbenchIdle: "空闲",
+    personaNotLoaded: "Persona 尚未加载",
+    personaReload: "重新加载",
+    personaNotReady: "MCP 尚未连接",
     workbenchError: "错误",
     workbenchOffline: "离线",
     workbenchNoOutput: "尚无终端输出",

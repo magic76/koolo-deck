@@ -46,6 +46,42 @@ pub type WsSink = futures_util::stream::SplitSink<
 
 type SinkArc = Arc<Mutex<Option<WsSink>>>;
 
+#[derive(Default)]
+pub struct PersonaLaunchState {
+    pub generation: u64,
+    pub initial_prompt: bool,
+    pub resumed: bool,
+    pub confirmed: bool,
+    pub mcp_ready: bool,
+    injected_at: Option<Instant>,
+}
+
+impl PersonaLaunchState {
+    pub fn begin(&mut self, initial_prompt: bool, resumed: bool) {
+        let generation = self.generation.wrapping_add(1);
+        *self = Self { generation, initial_prompt, resumed, ..Self::default() };
+    }
+
+    pub fn allows_startup_injection(&self) -> bool {
+        !self.initial_prompt && !self.resumed && !self.confirmed
+    }
+
+    fn allows_injection(&self, source: &str) -> bool {
+        match source {
+            "clear" => true,
+            "reload" => self.mcp_ready && !self.confirmed,
+            "startup" | "" => self.allows_startup_injection(),
+            _ => true, // retain explicit legacy/manual requests
+        }
+    }
+
+    pub fn confirm(&mut self, generation: u64) -> bool {
+        if self.generation != generation { return false; }
+        self.confirmed = true;
+        true
+    }
+}
+
 pub struct TerminalRecord {
     pub session_id: String,
     pub pty: Arc<Pty>,
@@ -88,7 +124,9 @@ pub struct TerminalRecord {
     pub open_code_session_id: Mutex<Option<String>>,
     pub start_command: Mutex<String>,
     pub launch_command: Mutex<String>,
+    // Legacy flag: command offered/injected, not proof of a successful MCP call.
     pub persona_loaded: Mutex<bool>,
+    pub persona: Mutex<PersonaLaunchState>,
     /// When the persona prompt was last written into this PTY. Cleared-then-typed
     /// again is the point of the feature; twice in a row is a bug in whoever
     /// asked for it.
@@ -104,35 +142,52 @@ impl TerminalRecord {
     /// shortcut pressed twice. The persona is one call per fresh context, and a
     /// second one seconds later only makes the user watch the same line get typed
     /// again. `/clear` resets the context on purpose, so it is never debounced.
-    pub async fn inject_persona(&self, delay: Duration, source: &str) {
+    pub async fn inject_persona(self: &Arc<Self>, delay: Duration, source: &str) {
         const WINDOW: Duration = Duration::from_secs(60);
+        let generation;
         {
+            let mut persona = self.persona.lock().await;
+            if !persona.allows_injection(source) { return; }
+            if source == "clear" {
+                persona.confirmed = false;
+            }
             let mut last = self.persona_injected_at.lock().await;
-            if source != "clear" {
-                if let Some(at) = *last {
-                    if at.elapsed() < WINDOW {
-                        log::info!(
-                            "[persona] skip duplicate inject (source='{source}', {:.0}s after the last)",
-                            at.elapsed().as_secs_f32()
-                        );
-                        return;
-                    }
-                }
+            if source != "clear" && source != "reload" {
+                if last.is_some_and(|at| at.elapsed() < WINDOW) { return; }
+            }
+            if source == "reload" && persona.injected_at.is_some_and(|at| at.elapsed() < Duration::from_secs(2)) {
+                return;
             }
             *last = Some(Instant::now());
+            persona.injected_at = Some(Instant::now());
+            generation = persona.generation;
         }
         *self.persona_loaded.lock().await = true;
-        let pty = self.pty.clone();
+        let rec = self.clone();
         let source = source.to_string();
         tokio::spawn(async move {
             tokio::time::sleep(delay).await;
-            if let Err(e) = pty.write("load_my_persona()\r").await {
+            let persona = rec.persona.lock().await;
+            // A new launch, confirmed MCP result, or changed strategy
+            // invalidates an already scheduled startup injection.
+            if persona.generation != generation || persona.confirmed
+                || !persona.allows_injection(&source) || *rec.killed_by_user.lock().await {
+                return;
+            }
+            if let Err(e) = rec.pty.write("load_my_persona()\r").await {
                 log::warn!("[persona] inject write failed: {e}");
             } else {
                 log::info!("[persona] injected load_my_persona() (source='{source}')");
             }
         });
     }
+
+    pub async fn persona_update(&self) -> serde_json::Value {
+        let p = self.persona.lock().await;
+        json!({"type":"persona_update", "sessionId":self.session_id,
+            "confirmed":p.confirmed, "mcpReady":p.mcp_ready})
+    }
+
 }
 
 pub struct OrphanedShell {
@@ -777,4 +832,29 @@ pub fn spawn_pump(
             }
         }
     })
+}
+
+#[cfg(test)]
+mod persona_launch_tests {
+    use super::*;
+
+    #[test]
+    fn startup_and_clear_follow_launch_strategy() {
+        let mut state = PersonaLaunchState::default();
+        state.begin(true, false);
+        assert!(!state.allows_injection("startup"));
+        assert!(state.allows_injection("clear"));
+        assert!(!state.allows_injection("reload"));
+        state.mcp_ready = true;
+        assert!(state.allows_injection("reload"));
+        let generation = state.generation;
+        assert!(state.confirm(generation));
+        assert!(!state.allows_injection("reload"));
+        state.begin(false, false);
+        assert!(state.allows_injection("startup"));
+        assert!(!state.confirm(generation));
+        state.begin(false, true);
+        assert!(!state.allows_injection("startup"));
+        assert!(state.allows_injection("clear"));
+    }
 }

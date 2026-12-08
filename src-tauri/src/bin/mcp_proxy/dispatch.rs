@@ -114,7 +114,7 @@ pub async fn dispatch_tool(name: &str, args: Value, ws: &WsClient) -> ToolOutput
             Ok(d) => text_out(d),
             Err(e) => error_out(e),
         },
-        "load_my_persona" => match ws.request("recall", json!({})).await {
+        "load_my_persona" => match ws.request("recall", json!({"__deckLoadPersona": true})).await {
             Ok(d) => text_out(d),
             Err(e) => error_out(e),
         },

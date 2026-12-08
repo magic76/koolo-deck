@@ -206,6 +206,21 @@ function findDispatchSource(activeTermId: number, targetTermId: number): number 
   return activeTermId && activeTermId !== targetTermId ? activeTermId : null;
 }
 
+// Persona status never falls back to role matching: a replaced session
+// can share the same role name.
+subscribeWs('persona_update', (raw) => {
+  const msg = raw as unknown as { sessionId?: string; confirmed?: boolean; mcpReady?: boolean };
+  void (async () => {
+    await ensureDeps();
+    for (const inst of _term!.terminals.values()) {
+      if (!msg.sessionId || inst.sessionId !== msg.sessionId) continue;
+      inst.personaConfirmed = msg.confirmed === true;
+      inst.personaMcpReady = msg.mcpReady === true;
+      bumpTerminals();
+    }
+  })();
+});
+
 subscribeWs('agent_update', (raw) => {
   const msg = raw as unknown as AgentUpdateMsg;
   // Schedule async to keep the dispatcher's synchronous fan-out fast.

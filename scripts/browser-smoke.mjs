@@ -83,6 +83,20 @@ try {
   });
   await page.goto(url);
   await page.locator('#msglog-panel-inline').waitFor({ state: 'attached', timeout: 30000 });
+  // Exercise the real Vite-loaded command builder before PTY/MCP checks.
+  const personaArgs = await page.evaluate(async () => {
+    const { withPersonaPrompt, isPersonaResume } = await import('/persona-launch.ts');
+    return {
+      fresh: ['claude','codex','opencode','agy'].map(c => withPersonaPrompt(c)),
+      custom: withPersonaPrompt('agy -i "custom"'),
+      resume: withPersonaPrompt('hash -r 2>/dev/null; cd /tmp || cd; claude -c'),
+      codexConfig: isPersonaResume('codex -c model=x'),
+    };
+  });
+  assert.deepEqual(personaArgs.fresh, ['claude "load_my_persona()"','codex "load_my_persona()"','opencode --prompt "load_my_persona()"','agy -i "load_my_persona()"']);
+  assert.equal(personaArgs.custom, 'agy -i "custom"');
+  assert.equal(personaArgs.resume, 'hash -r 2>/dev/null; cd /tmp || cd; claude -c');
+  assert.equal(personaArgs.codexConfig, false);
   // Probe the actual hub, not just Vite. Every round must have a
   // different identity and start without any routable role or reservation.
   const hubIdentity = () => page.evaluate(() => new Promise((resolve, reject) => {

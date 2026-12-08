@@ -15,7 +15,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import type { TerminalInstance } from '../../terminal';
-  import { activeTermId, availableRoles, terminals, termOrder, removeTerminal, switchTerminal, isCodexCommand, isOpenCodeCommand } from '../../terminal';
+  import { activeTermId, availableRoles, terminals, termOrder, removeTerminal, switchTerminal, isCodexCommand, isOpenCodeCommand, reloadPersona, parsePersonaLaunch } from '../../terminal';
   import { computeAgentState } from '../../terminal-agent-state';
   import { titleOf } from '../../mood';
   import { setTermInGrid, applyTermGridLayout, termLayoutMode } from '../../terminal-grid';
@@ -124,6 +124,8 @@
   const activeSubagents = $derived((void _tick, inst.activeSubagents || []));
   const wsConnected = $derived((void _tick, inst.wsConnected));
   const role = $derived((void _tick, inst.role));
+  const personaConfirmed = $derived((void _tick, inst.personaConfirmed === true));
+  const personaMcpReady = $derived((void _tick, inst.personaMcpReady === true));
   // Report cards this role left (src-tauri/src/cards.rs). Opens in a window of
   // its own, so nothing has to be parked to show it.
   const cardInfo = $derived(role ? $cardCounts.get(role) : undefined);
@@ -158,7 +160,8 @@ const cliLabel = $derived.by(() => {
   if (!cmd) return '';
   if (isOpenCodeCommand(cmd)) return 'opencode';
   if (isCodexCommand(cmd)) return 'codex';
-  if (/(?:^|[\s"'(=])(?:[\w./-]*\/)?claude(?:\s|$)/.test(cmd)) return 'claude';
+  if (parsePersonaLaunch(cmd)?.cli === 'claude') return 'claude';
+  if (parsePersonaLaunch(cmd)?.cli === 'agy') return 'agy';
   return '';
 });
   const hasTitle = $derived(!!roleTitle);
@@ -436,6 +439,12 @@ const cliLabel = $derived.by(() => {
       title={displayName}
     >{displayName}</div>
     <div class="workbench-card-status" data-state={workbenchState}>{workbenchLabel}</div>
+    {#if role && cliLabel && !personaConfirmed}
+      <div class="persona-detail" title={$strings.sidebar.personaNotLoaded}>
+        <span>{$strings.sidebar.personaNotLoaded}</span>
+        <button type="button" disabled={!wsConnected || !personaMcpReady} title={!personaMcpReady ? $strings.sidebar.personaNotReady : $strings.sidebar.personaReload} onclick={(e) => { e.stopPropagation(); reloadPersona(inst); }}>{$strings.sidebar.personaReload}</button>
+      </div>
+    {/if}
 
     {#if contextPercent !== null && contextTrustworthy && !ctxNoiseBand}
       <div class="agent-card-ctx-bar" title={`Context ${contextPercent}%`}>
@@ -468,6 +477,10 @@ const cliLabel = $derived.by(() => {
 </div>
 
 <style>
+  .persona-detail { display:flex; align-items:center; gap:3px; min-width:0; font-size:10px; line-height:1.15; color:var(--warning, #d69b42); }
+  .persona-detail span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .persona-detail button { flex-shrink:0; font:inherit; color:inherit; background:transparent; border:0; padding:0; text-decoration:underline; cursor:pointer; }
+  .persona-detail button:disabled { opacity:.5; cursor:default; }
   /* Under the 📨 unread pill, same size. Dimmed until a card is unseen. */
   .agent-card-cards {
     position: absolute;

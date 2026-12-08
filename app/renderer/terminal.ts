@@ -114,6 +114,8 @@ export interface TerminalInstance {
    *  or the server told us Claude/Codex registered MCP. Used to decide
    *  whether switchTerminal should show the launch overlay. */
   hasLaunchedCli?: boolean;
+  personaConfirmed?: boolean;
+  personaMcpReady?: boolean;
   // Agent status (pushed from pty-server via agent_update messages)
   lastActivityAt: number; // epoch ms — derive idle/working from age
   lastTask: string; // last dispatched task preview (up to 80 chars)
@@ -670,9 +672,19 @@ export function takeRoleFreshStart(role: string): Promise<boolean> {
   });
 }
 
+import { parsePersonaLaunch, isPersonaResume, withoutPersonaResume, insertAfterPersonaExecutable, withPersonaPrompt } from './persona-launch.js';
+export { withPersonaPrompt, isPersonaResume, parsePersonaLaunch, withoutPersonaResume } from './persona-launch.js';
+
+export function reloadPersona(inst: TerminalInstance): void {
+  if (terminals.get(inst.id) !== inst || !inst.role || !inst.sessionId || !inst.personaMcpReady || inst.personaConfirmed || inst.ws?.readyState !== WebSocket.OPEN) return;
+  inst.ws.send(JSON.stringify({ type: 'reload_persona', sessionId: inst.sessionId, role: inst.role }));
+}
+
 export function recordLaunchCommand(inst: TerminalInstance, cmd: string): void {
   if (!inst.ws || inst.ws.readyState !== WebSocket.OPEN) return;
   try {
+    inst.personaConfirmed = false;
+    inst.personaMcpReady = false;
     inst.ws.send(JSON.stringify({ type: "launch_command", command: cmd }));
   } catch {}
 }
@@ -693,43 +705,20 @@ export async function roleConfigExists(role: string): Promise<boolean> {
 }
 
 export function isCodexCommand(cmd: string): boolean {
-  return /(?:^|[\s"'(=])(?:[\w./-]*\/)?codex(?:\s|$)/.test(cmd);
+  return parsePersonaLaunch(cmd)?.cli === 'codex';
 }
-
 export function isOpenCodeCommand(cmd: string): boolean {
-  return /(?:^|[\s"'(=])(?:[\w./-]*\/)?opencode(?:\s|$)/.test(cmd);
+  return parsePersonaLaunch(cmd)?.cli === 'opencode';
 }
-
-function hasResumeArg(cmd: string): boolean {
-  return /(?:^|\s)(?:resume|--resume|-r)(?:\s|$)/.test(cmd);
-}
-
-function hasOpencodeResumeArg(cmd: string): boolean {
-  return /(?:^|\s)(?:-s|--session)(?:\s|$)/.test(cmd);
-}
-
-// Fire `load_my_persona()` as the initial prompt on NEW opencode sessions so
-// the per-role persona loads before the agent responds to anything. Skipped
-// on resume (`-s`/`--session`) since the persona is already in context, and
-// when the startCommand already carries a `--prompt`. opencode's `--prompt`
-// flag sends an initial user message that the agent runs on boot.
-export function withOpencodePersonaPrompt(cmd: string): string {
-  if (!isOpenCodeCommand(cmd)) return cmd;
-  if (hasOpencodeResumeArg(cmd)) return cmd;
-  if (/(?:^|\s)--prompt(?:\s|$)/.test(cmd)) return cmd;
-  return cmd + ' --prompt "load_my_persona()"';
-}
-
+function hasResumeArg(cmd: string): boolean { return isPersonaResume(cmd); }
+function hasOpencodeResumeArg(cmd: string): boolean { return isPersonaResume(cmd); }
 function withCodexResume(cmd: string, sessionId?: string): string {
   if (!sessionId || !isCodexCommand(cmd) || hasResumeArg(cmd)) return cmd;
-  return cmd.replace(/((?:^|[\s"'(=])(?:[\w./-]*\/)?codex)(?=\s|$)/, `$1 resume ${sessionId}`);
+  return insertAfterPersonaExecutable(cmd, 'resume ' + sessionId);
 }
-
 function withOpencodeResume(cmd: string, sessionId?: string): string {
   if (!sessionId || !isOpenCodeCommand(cmd) || hasOpencodeResumeArg(cmd)) return cmd;
-  // Inject `-s <id>` right after the `opencode` token. opencode accepts
-  // `-s` / `--session` (see `opencode --help`).
-  return cmd.replace(/((?:^|[\s"'(=])(?:[\w./-]*\/)?opencode)(?=\s|$)/, `$1 -s ${sessionId}`);
+  return insertAfterPersonaExecutable(cmd, '-s ' + sessionId);
 }
 
 // Inject `-m '<model>'` into an opencode command if the role has a model
@@ -817,15 +806,9 @@ async function autoLaunchTerminal(inst: TerminalInstance): Promise<void> {
   // Fresh start: skip ALL resume injection (claude/codex/opencode) and strip
   // any resume flags baked into the startCommand, so the respawn starts clean.
   if (freshStart) {
-    cmd = cmd
-      .replace(/--resume\s+\S+/g, '')
-      .replace(/-r\s+\S+/g, '')
-      .replace(/(?:-s|--session)\s+\S+/g, '')
-      .replace(/--continue/g, '')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
+    cmd = withoutPersonaResume(cmd);
     cmd = withOpencodeModel(cmd, cfg?.model);
-    cmd = withOpencodePersonaPrompt(cmd);
+    cmd = withPersonaPrompt(cmd);
     setTimeout(() => {
       if (!inst.ws || inst.ws.readyState !== WebSocket.OPEN) return;
       if (inst.hasLaunchedCli) return;
@@ -839,7 +822,6 @@ async function autoLaunchTerminal(inst: TerminalInstance): Promise<void> {
   cmd = await applyCodexResume(inst.role, cmd);
   cmd = await applyOpencodeResume(inst.role, cmd);
   cmd = withOpencodeModel(cmd, cfg?.model);
-  cmd = withOpencodePersonaPrompt(cmd);
   // Load saved Claude session for this role (survives terminal remove/re-add)
   if (!inst.claudeSessionId) {
     const stored = await new Promise<Record<string, string>>((resolve) => {
@@ -849,12 +831,10 @@ async function autoLaunchTerminal(inst: TerminalInstance): Promise<void> {
     });
     if (stored[inst.role!]) inst.claudeSessionId = stored[inst.role!];
   }
-  if (inst.claudeSessionId && !cmd.includes('--resume') && !cmd.includes('-r ')) {
-    if (!isCodexCommand(cmd) && !isOpenCodeCommand(cmd)) {
-      cmd = cmd.replace('--continue', '').trim() + ` --resume ${inst.claudeSessionId}`;
-    }
-    // codex resume handled by applyCodexResume() below
+  if (inst.claudeSessionId && parsePersonaLaunch(cmd)?.cli === 'claude' && !isPersonaResume(cmd)) {
+    cmd = cmd.trimEnd() + ` --resume ${inst.claudeSessionId}`;
   }
+  cmd = withPersonaPrompt(cmd);
   setTimeout(() => {
     if (!inst.ws || inst.ws.readyState !== WebSocket.OPEN) return;
     if (inst.hasLaunchedCli) return; // user beat us to it — don't double-launch
@@ -1275,6 +1255,8 @@ function connectTerminalWs(inst: TerminalInstance) {
         // launch" guard that flag was protecting no longer applies.
         if (!adopted && inst.role) {
           inst.hasLaunchedCli = false;
+          inst.personaConfirmed = false;
+          inst.personaMcpReady = false;
           autoLaunchTerminal(inst);
         }
         // Adoption skips auto-launch because the CLI is still running in that
@@ -1839,7 +1821,7 @@ export function initTerminalUI(inst: TerminalInstance) {
     cmd = await applyCodexResume(inst.role, cmd);
     cmd = await applyOpencodeResume(inst.role, cmd);
     cmd = withOpencodeModel(cmd, cfg?.model);
-    cmd = withOpencodePersonaPrompt(cmd);
+    cmd = withPersonaPrompt(cmd);
     recordLaunchCommand(inst, cmd);
     inst.ws.send(cmd + "\r");
     inst.hasLaunchedCli = true;

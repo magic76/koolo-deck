@@ -1,5 +1,5 @@
 import { activeTabId, getSession } from '../../shared/state.js';
-import { createTerminal, removeTerminal, switchTerminal, setTerminalRole, terminals, deckDebugState, sendToPtyServer, waitForTerminalReady, roleConfigExists, recordLaunchCommand, applyCodexResume, applyOpencodeResume, withOpencodeModel, withOpencodePersonaPrompt, isCodexCommand, isOpenCodeCommand } from './terminal.js';
+import { createTerminal, removeTerminal, switchTerminal, setTerminalRole, terminals, deckDebugState, sendToPtyServer, waitForTerminalReady, roleConfigExists, recordLaunchCommand, applyCodexResume, applyOpencodeResume, withOpencodeModel, withPersonaPrompt, isCodexCommand, isOpenCodeCommand, parsePersonaLaunch, isPersonaResume, withoutPersonaResume } from './terminal.js';
 import { subscribe as subscribeWs } from './stores/ws.js';
 
 interface RoleConfig {
@@ -237,28 +237,24 @@ export async function handleMcpRequest(req: any): Promise<any> {
         return { ok: true, role: roleName, terminalId: inst.id, command: baseCmd };
       }
       const freshStart = !!req.freshStart;
+      // Inspect all configured arguments before resume and prompt decisions.
+      if (config.claudeFlags?.trim()) baseCmd += ' ' + config.claudeFlags.trim();
 
       // Fresh start: strip any resume flags from startCommand.
       // Claude: --resume / -r; OpenCode: -s / --session. Codex's `resume`
       // subcommand is handled by applyCodexResume below with freshStart:true.
-      if (freshStart) {
-        baseCmd = baseCmd
-          .replace(/\s+--resume\s+\S+/g, '')
-          .replace(/\s+-r\s+\S+/g, '')
-          .replace(/\s+(?:-s|--session)\s+\S+/g, '')
-          .trim();
-      }
+      if (freshStart) baseCmd = withoutPersonaResume(baseCmd);
 
       // Auto-resume: if we have a saved Claude session for this role, pass --resume.
-      // Skip for opencode — it has its own resume path via applyOpencodeResume.
-      if (!freshStart && !isOpenCodeCommand(baseCmd) && !baseCmd.includes('--resume') && !baseCmd.includes('-r ')) {
+      // Only Claude session IDs may be passed to Claude.
+      if (!freshStart && parsePersonaLaunch(baseCmd)?.cli === 'claude' && !isPersonaResume(baseCmd)) {
         const savedSessions: Record<string, string> = await new Promise((resolve) => {
           chrome.storage.local.get('roleClaudeSessions', (r: any) =>
             resolve(r.roleClaudeSessions || {}));
         });
         const savedId = savedSessions[roleName];
         if (savedId) {
-          baseCmd = baseCmd.replace('--continue', '').trim() + ` --resume ${savedId}`;
+          baseCmd = baseCmd.trimEnd() + ` --resume ${savedId}`;
         }
       }
 
@@ -275,10 +271,7 @@ export async function handleMcpRequest(req: any): Promise<any> {
       // for non-opencode / commands already carrying -m / roles with no model.
       baseCmd = withOpencodeModel(baseCmd, config.model);
 
-      // Fire load_my_persona() as the initial prompt on new opencode sessions
-      // so the per-role persona loads before the agent responds. No-op for
-      // resume sessions (-s/--session) or commands already carrying --prompt.
-      baseCmd = withOpencodePersonaPrompt(baseCmd);
+      baseCmd = withPersonaPrompt(baseCmd);
 
       // Reuse existing terminal if role already has one — BUT verify the CLI
       // is actually running. When the user Cmd+Q's the app and reopens after
@@ -308,14 +301,13 @@ export async function handleMcpRequest(req: any): Promise<any> {
             // prints the original cd error so the user sees what gave
             // up, but execution continues.
             const cwdPart = config.cwd ? `cd ${config.cwd} || cd; ` : '';
-            const flagsPart = config.claudeFlags?.trim() ? ` ${config.claudeFlags.trim()}` : '';
             // `hash -r` clears zsh/bash command hash before launch —
             // self-updating CLIs replace their binary at
             // the same path, poisoning the previous session's hash entry
             // and producing a "command not found" on the next manual
             // retype after Ctrl+C. Stderr-redirected so non-zsh/bash
             // shells silently no-op.
-            cmd = `hash -r 2>/dev/null; ${cwdPart}${baseCmd}${flagsPart}\r`;
+            cmd = `hash -r 2>/dev/null; ${cwdPart}${baseCmd}\r`;
           }
           existing.ws.send('\x03');
           await new Promise((r) => setTimeout(r, 300));
@@ -360,11 +352,10 @@ export async function handleMcpRequest(req: any): Promise<any> {
           // launches when the configured directory doesn't exist on this
           // machine (helper bootstrap default of ~/git/crew-deck etc.).
           const cwdPart = config.cwd ? `cd ${config.cwd} || cd; ` : '';
-          const flagsPart = config.claudeFlags?.trim() ? ` ${config.claudeFlags.trim()}` : '';
           // hash -r — see comment in the relaunch branch above. Same
           // rationale: clear zsh/bash command hash before fresh spawn so
           // a previously-stale entry can't shadow the real binary.
-          cmd = `hash -r 2>/dev/null; ${cwdPart}${baseCmd}${flagsPart}\r`;
+          cmd = `hash -r 2>/dev/null; ${cwdPart}${baseCmd}\r`;
         }
 
         // Some CLI wrappers (e.g. cc) show an interactive upgrade dialog on first run.
@@ -374,6 +365,7 @@ export async function handleMcpRequest(req: any): Promise<any> {
         await new Promise((r) => setTimeout(r, 300));
         recordLaunchCommand(inst, cmd);
         inst.ws.send(cmd);
+        inst.hasLaunchedCli = true;
       }
 
       // Wait for the Claude CLI banner / prompt so the caller can dispatch

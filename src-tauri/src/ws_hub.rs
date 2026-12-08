@@ -358,6 +358,7 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
     // MCP bridge clients register their CREW_DECK_SESSION_ID so we can
     // resolve which terminal a __mcp request originates from.
     let mut mcp_session: Option<String> = None;
+    let mut mcp_persona_generation: Option<u64> = None;
 
     while let Some(msg) = stream_rx.next().await {
         let msg = match msg {
@@ -419,6 +420,21 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                             Err(format!("internal error: {mcp_type} crashed in Koolo Deck ({what})"))
                         }
                     };
+                    // A marked, successful full persona recall is distinct from
+                    // an ordinary recall and from merely writing a PTY prompt.
+                    if mcp_type == "recall" && parsed.get("__deckLoadPersona").and_then(Value::as_bool) == Some(true) {
+                        if let (Ok(data), Some(generation), Some(rec)) =
+                            (&result, mcp_persona_generation, store.find(&caller).await) {
+                            let role = rec.role.lock().await.clone();
+                            let current_role = !role.is_empty() && store.find_by_role(&role).await
+                                .is_some_and(|current| Arc::ptr_eq(&current, &rec));
+                            if current_role && data.get("role").and_then(Value::as_str) == Some(role.as_str())
+                                && data.get("content").and_then(Value::as_str).is_some() {
+                                let confirmed = rec.persona.lock().await.confirm(generation);
+                                if confirmed { store.broadcast_json(&rec.persona_update().await).await; }
+                            }
+                        }
+                    }
                     let resp = match result {
                         Ok(data) => json!({ "__mcp": true, "id": id, "data": data }),
                         Err(err) => json!({ "__mcp": true, "id": id, "error": err }),
@@ -433,6 +449,17 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                             .get("sessionId")
                             .and_then(|v| v.as_str())
                             .map(String::from);
+                        mcp_persona_generation = None;
+                        if let Some(sid) = &mcp_session {
+                            if let Some(rec) = store.find(sid).await {
+                                {
+                                    let mut persona = rec.persona.lock().await;
+                                    persona.mcp_ready = true;
+                                    mcp_persona_generation = Some(persona.generation);
+                                }
+                                store.broadcast_json(&rec.persona_update().await).await;
+                            }
+                        }
                     }
                     "terminal_init" => {
                         // Init and teardown must be ordered across sockets.
@@ -523,6 +550,7 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                             drop(lifecycle);
                             log::info!("[shell] adopted session={sid}");
                             send_json(&adopted_sink, json!({ "type": "shell_adopted" })).await;
+                            send_json(&adopted_sink, rec.persona_update().await).await;
                         } else {
                             // Fresh spawn: reader thread → channel → pump task.
                             let (pty, rx) = match Pty::spawn(cols, rows, &cwd, &sid) {
@@ -568,6 +596,7 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                                 start_command: Mutex::new(String::new()),
                                 launch_command: Mutex::new(String::new()),
                                 persona_loaded: Mutex::new(false),
+                                persona: Mutex::new(Default::default()),
                                 persona_injected_at: Mutex::new(None),
                             });
                             store.register(rec.clone(), intended_role, false).await;

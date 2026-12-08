@@ -47,3 +47,12 @@ Agent-to-agent dispatches (`send_message({to:"<role>"})` or `handoff`) do
 *not* need the fire-and-forget discipline — peers respond in seconds and
 `send_message_and_wait` is fine for short blocking asks. The rule is only
 strict against `to:"user"` because humans are the slow path.
+
+
+### A1 互動式 Persona 啟動（過渡期）
+
+受管理的 fresh launch 依 CLI 使用 `claude "load_my_persona()"`、`codex "load_my_persona()"`、`opencode --prompt "load_my_persona()"`、`agy -i "load_my_persona()"`。保留使用者 argv，resume 與自訂 prompt 不加。未知或不安全解析的 shell 語法保守維持原命令。既有 overrideCommand 仍逐字執行。
+
+Hub 由實際 launch argv 區分 initial、resume、legacy fallback。初始 prompt 只代表已提供指令，不代表 MCP 成功。proxy 的 load_my_persona 仍送 recall，只新增相容的 __deckLoadPersona: true 標記；Hub 成功回傳有同一 role 的 content 且對應當前 session/launch generation 才確認。一般 recall 不確認。persona_update 以精確 sessionId 更新角色卡；重新載入需同一 live session、目前 role 綁定及 MCP handshake，不依 Claude 畫面字樣或 readiness timeout 自動貼入。
+
+Initial prompt 與 resume 抑制 startup hook / Codex 舊盲貼，clear 仍可重新注入。無初始 prompt 的 legacy 命令保留舊路徑；Codex 未經真實 CLI 驗證時，避免對已帶 prompt 的 session 再盲貼（可能重複或落在 trust dialog），保留手動 reload 與 builder legacy 參數供回退。這不是永久設定。MCP handshake 只能證明連線，不能證明輸入列已 ready；使用者應在 CLI 可接受輸入時按重新載入。A2 之前不移除 hook。
