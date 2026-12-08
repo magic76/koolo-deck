@@ -425,8 +425,15 @@ pub async fn handle_dispatch_event(
                     .unwrap_or((None, false, false));
                 log::info!("[launch] session={} repeat={} cli={cli:?} initial={initial} resume={is_resume}",
                     rec.session_id, !prior.is_empty());
+                let duplicate = !prior.trim().is_empty() && prior.trim() == command.trim();
                 *rec.launch_command.lock().await = command;
-                rec.persona.lock().await.begin(initial, is_resume);
+                let changed = rec.persona.lock().await.begin(initial, is_resume, duplicate);
+                if !changed {
+                    // A repeated record frame must not reset MCP readiness,
+                    // invalidate an in-flight recall, or reschedule blind paste.
+                    store.broadcast_json(&rec.persona_update().await).await;
+                    return DispatchAction::Continue;
+                }
                 *rec.persona_injected_at.lock().await = None;
                 *rec.persona_loaded.lock().await = is_resume || initial;
                 store.broadcast_json(&rec.persona_update().await).await;
@@ -446,7 +453,7 @@ pub async fn handle_dispatch_event(
                     // Same live record, same socket, same currently reserved role.
                     let lifecycle = store.terminal_lifecycle.lock().await;
                     if store.find_by_role(role).await.is_some_and(|current| Arc::ptr_eq(&current, rec)) {
-                        rec.inject_persona(std::time::Duration::ZERO, "reload").await;
+                        rec.reload_persona().await;
                     }
                     drop(lifecycle);
                 }
@@ -463,8 +470,11 @@ pub async fn handle_dispatch_event(
                     .get("source")
                     .and_then(|v| v.as_str())
                     .unwrap_or("manual");
-                rec.inject_persona(std::time::Duration::from_secs(6), source)
-                    .await;
+                // Reload is restricted to the exact terminal connection above.
+                if source != "reload" {
+                    rec.inject_persona(std::time::Duration::from_secs(6), source).await;
+                    store.broadcast_json(&rec.persona_update().await).await;
+                }
             }
         }
         // Renderer-originated consensus / topic-board ops.

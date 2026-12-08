@@ -358,7 +358,7 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
     // MCP bridge clients register their CREW_DECK_SESSION_ID so we can
     // resolve which terminal a __mcp request originates from.
     let mut mcp_session: Option<String> = None;
-    let mut mcp_persona_generation: Option<u64> = None;
+    let mut mcp_persona: Option<(Arc<TerminalRecord>, u64)> = None;
 
     while let Some(msg) = stream_rx.next().await {
         let msg = match msg {
@@ -423,14 +423,21 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                     // A marked, successful full persona recall is distinct from
                     // an ordinary recall and from merely writing a PTY prompt.
                     if mcp_type == "recall" && parsed.get("__deckLoadPersona").and_then(Value::as_bool) == Some(true) {
-                        if let (Ok(data), Some(generation), Some(rec)) =
-                            (&result, mcp_persona_generation, store.find(&caller).await) {
+                        if let (Ok(data), Some((bound, generation)), Some(rec)) =
+                            (&result, mcp_persona.as_ref(), store.find(&caller).await) {
+                            // Session IDs can be reused after a fresh PTY. The
+                            // original proxy must still belong to this record.
+                            if !Arc::ptr_eq(bound, &rec) {
+                                let resp = json!({ "__mcp": true, "id": id, "data": data });
+                                send_json(&ws_sink, resp).await;
+                                continue;
+                            }
                             let role = rec.role.lock().await.clone();
                             let current_role = !role.is_empty() && store.find_by_role(&role).await
                                 .is_some_and(|current| Arc::ptr_eq(&current, &rec));
                             if current_role && data.get("role").and_then(Value::as_str) == Some(role.as_str())
                                 && data.get("content").and_then(Value::as_str).is_some() {
-                                let confirmed = rec.persona.lock().await.confirm(generation);
+                                let confirmed = rec.persona.lock().await.confirm(*generation);
                                 if confirmed { store.broadcast_json(&rec.persona_update().await).await; }
                             }
                         }
@@ -449,15 +456,15 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                             .get("sessionId")
                             .and_then(|v| v.as_str())
                             .map(String::from);
-                        mcp_persona_generation = None;
+                        if let Some((old, generation)) = mcp_persona.take() {
+                            old.persona.lock().await.detach_mcp(generation);
+                            store.broadcast_json(&old.persona_update().await).await;
+                        }
                         if let Some(sid) = &mcp_session {
                             if let Some(rec) = store.find(sid).await {
-                                {
-                                    let mut persona = rec.persona.lock().await;
-                                    persona.mcp_ready = true;
-                                    mcp_persona_generation = Some(persona.generation);
-                                }
+                                let generation = rec.persona.lock().await.attach_mcp();
                                 store.broadcast_json(&rec.persona_update().await).await;
+                                mcp_persona = Some((rec, generation));
                             }
                         }
                     }
@@ -724,6 +731,13 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
             }
             Message::Close(_) => break,
             _ => {}
+        }
+    }
+
+    if let Some((rec, generation)) = mcp_persona.take() {
+        rec.persona.lock().await.detach_mcp(generation);
+        if store.find(&rec.session_id).await.is_some_and(|current| Arc::ptr_eq(&current, &rec)) {
+            store.broadcast_json(&rec.persona_update().await).await;
         }
     }
 

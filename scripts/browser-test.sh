@@ -37,14 +37,38 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
-mkdir -p "$TEST_HOME/.koolo-deck" "$TEST_HOME/tmp"
+mkdir -p "$TEST_HOME/.koolo-deck/bin" "$TEST_HOME/tmp"
+# Fake CLIs live exclusively in this round's temporary HOME. No real agent
+# binary, account, model, token, or hook configuration is consulted.
+cat > "$TEST_HOME/.koolo-deck/bin/persona-smoke-cli" <<'PERSONA_CLI'
+#!/bin/sh
+set -eu
+[ "$CREW_DECK_BROWSER_TEST" = 1 ] && [ "$CREW_DECK_PORT" = 18318 ] || exit 2
+stty -echo
+printf 'DECK_PERSONA_CLI:%s\n' "$(basename "$0")"
+printf 'DECK_PERSONA_SESSION:%s\n' "$CREW_DECK_SESSION_ID"
+for arg in "$@"; do printf 'DECK_PERSONA_ARG:%s\n' "$arg"; done
+printf 'DECK_PERSONA_WAITING\nWelcome back\n'
+while IFS= read -r line; do
+  case "$line" in
+    'load_my_persona()') printf 'DECK_PERSONA_INPUT:load_my_persona()\n' ;;
+    'persona-success') node "$DECK_PERSONA_MCP_SCRIPT" load_my_persona '{}' ;;
+    'exit') exit 0 ;;
+    *) printf 'DECK_PERSONA_OTHER_INPUT\n' ;;
+  esac
+done
+PERSONA_CLI
+chmod 700 "$TEST_HOME/.koolo-deck/bin/persona-smoke-cli"
+for cli in claude codex opencode agy; do
+  ln -s persona-smoke-cli "$TEST_HOME/.koolo-deck/bin/$cli"
+done
 STATE="$TEST_HOME/.koolo-deck/state.json"
 ROUND_ID="${CREW_DECK_BROWSER_TEST_ROUND_ID:-manual-$$}"
 [[ "$ROUND_ID" =~ ^[a-zA-Z0-9-]+$ ]] || { echo "Invalid browser-test round ID" >&2; exit 1; }
 printf '{"welcomeDismissed":true,"helperBootstrapped":true,"agentRoles":[],"terminalCmd":"/bin/sh","startCmd":"/bin/sh","_deckSmokeRound":"%s"}\n' "$ROUND_ID" > "$STATE"
 echo "Browser test round identity: $ROUND_ID"
 # Strip inherited credentials; the test shell can use the built MCP proxy on PATH.
-env -i HOME="$TEST_HOME" TMPDIR="$TEST_HOME/tmp" PATH="$TARGET_DIR/debug:$PATH" SHELL=/bin/sh LANG=en_US.UTF-8 CREW_DECK_BROWSER_TEST=1 CREW_DECK_BROWSER_TEST_ROUND_ID="$ROUND_ID" CREW_DECK_ROLE_BIND_TIMEOUT_MS="${CREW_DECK_ROLE_BIND_TIMEOUT_MS:-5000}" "$TARGET_DIR/debug/ws_hub_smoke" &
+env -i HOME="$TEST_HOME" TMPDIR="$TEST_HOME/tmp" PATH="$TEST_HOME/.koolo-deck/bin:$TARGET_DIR/debug:$PATH" DECK_PERSONA_MCP_SCRIPT="$ROOT/scripts/browser-smoke-mcp.mjs" SHELL=/bin/sh LANG=en_US.UTF-8 CREW_DECK_BROWSER_TEST=1 CREW_DECK_BROWSER_TEST_ROUND_ID="$ROUND_ID" CREW_DECK_ROLE_BIND_TIMEOUT_MS="${CREW_DECK_ROLE_BIND_TIMEOUT_MS:-5000}" "$TARGET_DIR/debug/ws_hub_smoke" &
 HUB_PID=$!
 # Wait for the real listener (and fail if the child dies).
 for i in {1..100}; do

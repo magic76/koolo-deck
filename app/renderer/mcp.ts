@@ -453,9 +453,12 @@ export async function handleMcpRequest(req: any): Promise<any> {
       if (inst.ws?.readyState === WebSocket.OPEN) {
         inst.ws.send('\x03');
         await new Promise((r) => setTimeout(r, 300));
-        const cmd = `cd ${cwd} && ${baseCmd}\r`;
+        // Ad-hoc roles use the same fresh-launch builder; their explicit
+        // custom prompt and resume args remain intact.
+        const cmd = `cd ${cwd} && ${withPersonaPrompt(baseCmd)}\r`;
         recordLaunchCommand(inst, cmd);
         inst.ws.send(cmd);
+        inst.hasLaunchedCli = true;
       }
 
       // Nudge the terminal display after the command is in flight.

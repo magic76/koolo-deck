@@ -116,6 +116,8 @@ export interface TerminalInstance {
   hasLaunchedCli?: boolean;
   personaConfirmed?: boolean;
   personaMcpReady?: boolean;
+  personaLaunched?: boolean;
+  personaResumed?: boolean;
   // Agent status (pushed from pty-server via agent_update messages)
   lastActivityAt: number; // epoch ms — derive idle/working from age
   lastTask: string; // last dispatched task preview (up to 80 chars)
@@ -676,15 +678,14 @@ import { parsePersonaLaunch, isPersonaResume, withoutPersonaResume, insertAfterP
 export { withPersonaPrompt, isPersonaResume, parsePersonaLaunch, withoutPersonaResume } from './persona-launch.js';
 
 export function reloadPersona(inst: TerminalInstance): void {
-  if (terminals.get(inst.id) !== inst || !inst.role || !inst.sessionId || !inst.personaMcpReady || inst.personaConfirmed || inst.ws?.readyState !== WebSocket.OPEN) return;
+  if (terminals.get(inst.id) !== inst || !inst.role || !inst.sessionId || !inst.personaMcpReady || !inst.personaLaunched || inst.personaResumed || inst.personaConfirmed || inst.ws?.readyState !== WebSocket.OPEN) return;
   inst.ws.send(JSON.stringify({ type: 'reload_persona', sessionId: inst.sessionId, role: inst.role }));
 }
 
 export function recordLaunchCommand(inst: TerminalInstance, cmd: string): void {
   if (!inst.ws || inst.ws.readyState !== WebSocket.OPEN) return;
   try {
-    inst.personaConfirmed = false;
-    inst.personaMcpReady = false;
+    // Hub owns the launch strategy and deduplication; do not clear a live proxy locally.
     inst.ws.send(JSON.stringify({ type: "launch_command", command: cmd }));
   } catch {}
 }
@@ -704,21 +705,33 @@ export async function roleConfigExists(role: string): Promise<boolean> {
   }
 }
 
+// Keep the established token-boundary classifier for existing resume/model
+// features. Strict parsing is only required to add a NEW Persona prompt.
 export function isCodexCommand(cmd: string): boolean {
-  return parsePersonaLaunch(cmd)?.cli === 'codex';
+  return /(?:^|[\s"'(=])(?:[\w./-]*\/)?codex(?:\s|$)/.test(cmd);
 }
 export function isOpenCodeCommand(cmd: string): boolean {
-  return parsePersonaLaunch(cmd)?.cli === 'opencode';
+  return /(?:^|[\s"'(=])(?:[\w./-]*\/)?opencode(?:\s|$)/.test(cmd);
 }
-function hasResumeArg(cmd: string): boolean { return isPersonaResume(cmd); }
-function hasOpencodeResumeArg(cmd: string): boolean { return isPersonaResume(cmd); }
+function hasResumeArg(cmd: string): boolean {
+  return parsePersonaLaunch(cmd) ? isPersonaResume(cmd) : /(?:^|\s)(?:resume|--resume|-r)(?:\s|$)/.test(cmd);
+}
+function hasOpencodeResumeArg(cmd: string): boolean {
+  return parsePersonaLaunch(cmd) ? isPersonaResume(cmd) : /(?:^|\s)(?:-s|--session)(?:\s|$)/.test(cmd);
+}
 function withCodexResume(cmd: string, sessionId?: string): string {
   if (!sessionId || !isCodexCommand(cmd) || hasResumeArg(cmd)) return cmd;
-  return insertAfterPersonaExecutable(cmd, 'resume ' + sessionId);
+  const launch = parsePersonaLaunch(cmd);
+  if (launch?.cli === 'codex') return insertAfterPersonaExecutable(cmd, 'resume ' + sessionId);
+  if (launch) return cmd;
+  return cmd.replace(/((?:^|[\s"'(=])(?:[\w./-]*\/)?codex)(?=\s|$)/, (_, token) => token + ' resume ' + sessionId);
 }
 function withOpencodeResume(cmd: string, sessionId?: string): string {
   if (!sessionId || !isOpenCodeCommand(cmd) || hasOpencodeResumeArg(cmd)) return cmd;
-  return insertAfterPersonaExecutable(cmd, '-s ' + sessionId);
+  const launch = parsePersonaLaunch(cmd);
+  if (launch?.cli === 'opencode') return insertAfterPersonaExecutable(cmd, '-s ' + sessionId);
+  if (launch) return cmd;
+  return cmd.replace(/((?:^|[\s"'(=])(?:[\w./-]*\/)?opencode)(?=\s|$)/, (_, token) => token + ' -s ' + sessionId);
 }
 
 // Inject `-m '<model>'` into an opencode command if the role has a model
@@ -1257,6 +1270,9 @@ function connectTerminalWs(inst: TerminalInstance) {
           inst.hasLaunchedCli = false;
           inst.personaConfirmed = false;
           inst.personaMcpReady = false;
+          inst.personaLaunched = false;
+          inst.personaResumed = false;
+          bumpTerminals();
           autoLaunchTerminal(inst);
         }
         // Adoption skips auto-launch because the CLI is still running in that

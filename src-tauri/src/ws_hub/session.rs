@@ -49,17 +49,45 @@ type SinkArc = Arc<Mutex<Option<WsSink>>>;
 #[derive(Default)]
 pub struct PersonaLaunchState {
     pub generation: u64,
+    pub launched: bool,
     pub initial_prompt: bool,
     pub resumed: bool,
     pub confirmed: bool,
-    pub mcp_ready: bool,
+    mcp_connections: usize,
     injected_at: Option<Instant>,
 }
 
 impl PersonaLaunchState {
-    pub fn begin(&mut self, initial_prompt: bool, resumed: bool) {
-        let generation = self.generation.wrapping_add(1);
-        *self = Self { generation, initial_prompt, resumed, ..Self::default() };
+    /// Identical launch frames are retransmissions, not new CLI processes.
+    /// On the first frame an already-connected proxy belongs to this PTY.
+    /// A different subsequent command invalidates the old generation.
+    pub fn begin(&mut self, initial_prompt: bool, resumed: bool, duplicate: bool) -> bool {
+        if self.launched && duplicate { return false; }
+        if self.launched {
+            let generation = self.generation.wrapping_add(1);
+            *self = Self { generation, ..Self::default() };
+        }
+        self.launched = true;
+        self.initial_prompt = initial_prompt;
+        self.resumed = resumed;
+        true
+    }
+
+    pub fn attach_mcp(&mut self) -> u64 {
+        self.mcp_connections += 1;
+        self.generation
+    }
+
+    pub fn detach_mcp(&mut self, generation: u64) {
+        if self.generation == generation {
+            self.mcp_connections = self.mcp_connections.saturating_sub(1);
+        }
+    }
+
+    pub fn mcp_ready(&self) -> bool { self.mcp_connections > 0 }
+
+    pub fn needs_reload(&self) -> bool {
+        self.launched && !self.resumed && !self.confirmed
     }
 
     pub fn allows_startup_injection(&self) -> bool {
@@ -69,10 +97,17 @@ impl PersonaLaunchState {
     fn allows_injection(&self, source: &str) -> bool {
         match source {
             "clear" => true,
-            "reload" => self.mcp_ready && !self.confirmed,
+            "reload" => self.mcp_ready() && self.needs_reload(),
             "startup" | "" => self.allows_startup_injection(),
             _ => true, // retain explicit legacy/manual requests
         }
+    }
+
+    pub fn clear_context(&mut self) {
+        // /clear is a fresh context, including in a resumed CLI.
+        self.launched = true;
+        self.resumed = false;
+        self.confirmed = false;
     }
 
     pub fn confirm(&mut self, generation: u64) -> bool {
@@ -149,7 +184,7 @@ impl TerminalRecord {
             let mut persona = self.persona.lock().await;
             if !persona.allows_injection(source) { return; }
             if source == "clear" {
-                persona.confirmed = false;
+                persona.clear_context();
             }
             let mut last = self.persona_injected_at.lock().await;
             if source != "clear" && source != "reload" {
@@ -182,10 +217,32 @@ impl TerminalRecord {
         });
     }
 
+    /// Explicit reload only. The caller has checked the live role binding and
+    /// holds the lifecycle lock. Do not schedule a delayed write that could
+    /// outlive the checked session. MCP connectivity is necessary, not a
+    /// guarantee of CLI input readiness: this remains a user-initiated fallback.
+    pub async fn reload_persona(&self) {
+        let mut persona = self.persona.lock().await;
+        if !persona.allows_injection("reload") || *self.killed_by_user.lock().await {
+            return;
+        }
+        if persona.injected_at.is_some_and(|at| at.elapsed() < Duration::from_secs(2)) {
+            return;
+        }
+        if let Err(e) = self.pty.write("load_my_persona()\r").await {
+            log::warn!("[persona] reload write failed: {e}");
+            return;
+        }
+        persona.injected_at = Some(Instant::now());
+        *self.persona_injected_at.lock().await = persona.injected_at;
+        *self.persona_loaded.lock().await = true;
+    }
+
     pub async fn persona_update(&self) -> serde_json::Value {
         let p = self.persona.lock().await;
         json!({"type":"persona_update", "sessionId":self.session_id,
-            "confirmed":p.confirmed, "mcpReady":p.mcp_ready})
+            "confirmed":p.confirmed, "mcpReady":p.mcp_ready(),
+            "launched":p.launched, "resumed":p.resumed})
     }
 
 }
@@ -841,20 +898,65 @@ mod persona_launch_tests {
     #[test]
     fn startup_and_clear_follow_launch_strategy() {
         let mut state = PersonaLaunchState::default();
-        state.begin(true, false);
+        state.begin(true, false, false);
         assert!(!state.allows_injection("startup"));
         assert!(state.allows_injection("clear"));
         assert!(!state.allows_injection("reload"));
-        state.mcp_ready = true;
+        state.attach_mcp();
         assert!(state.allows_injection("reload"));
         let generation = state.generation;
         assert!(state.confirm(generation));
         assert!(!state.allows_injection("reload"));
-        state.begin(false, false);
+        state.begin(false, false, false);
         assert!(state.allows_injection("startup"));
         assert!(!state.confirm(generation));
-        state.begin(false, true);
+        state.begin(false, true, false);
         assert!(!state.allows_injection("startup"));
         assert!(state.allows_injection("clear"));
+    }
+
+    #[test]
+    fn duplicate_launch_preserves_proxy_and_confirmation() {
+        let mut state = PersonaLaunchState::default();
+        let generation = state.attach_mcp();
+        assert!(!state.needs_reload());
+        assert!(state.begin(true, false, false));
+        assert!(state.mcp_ready());
+        assert_eq!(state.generation, generation);
+        assert!(state.needs_reload());
+        assert!(!state.begin(true, false, true));
+        assert!(state.confirm(generation));
+        assert!(!state.begin(true, false, true));
+        assert!(state.confirmed);
+        assert!(state.mcp_ready());
+        let second_proxy = state.attach_mcp();
+        state.detach_mcp(generation);
+        assert!(state.mcp_ready());
+        state.detach_mcp(second_proxy);
+        assert!(!state.mcp_ready());
+        state.begin(true, false, false);
+        assert!(!state.confirm(generation));
+        assert!(!state.confirmed);
+        assert!(!state.mcp_ready());
+        let fresh_proxy = state.attach_mcp();
+        state.detach_mcp(generation);
+        assert!(state.mcp_ready());
+        assert!(state.confirm(fresh_proxy));
+    }
+
+    #[test]
+    fn resume_and_unlaunched_have_no_warning_but_clear_does() {
+        let mut state = PersonaLaunchState::default();
+        state.attach_mcp();
+        assert!(!state.needs_reload());
+        assert!(!state.allows_injection("reload"));
+        state.begin(false, true, false);
+        assert!(!state.confirmed); // resumed is NOT proof of a tool call
+        assert!(!state.needs_reload());
+        assert!(!state.allows_injection("reload"));
+        state.clear_context();
+        assert!(state.needs_reload());
+        assert!(state.allows_injection("clear"));
+        assert!(state.allows_injection("reload"));
     }
 }

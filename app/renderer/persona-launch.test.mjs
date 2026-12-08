@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { withPersonaPrompt, isPersonaResume, withoutPersonaResume } from './persona-launch.ts';
+import { withPersonaPrompt, isPersonaResume, withoutPersonaResume, showPersonaWarning } from './persona-launch.ts';
 
 test('fresh CLI commands preserve argv, path and shell prefixes', () => {
   const cases = [
@@ -30,4 +30,20 @@ test('resume is scoped to executable and flag boundaries', () => {
   }
   assert.equal(withoutPersonaResume('codex -c model=x'), 'codex -c model=x');
   assert.equal(withoutPersonaResume('agy --conversation x --model y'), 'agy --model y');
+});
+
+test('rollback restores only Claude and Codex legacy launch; complex shell syntax is untouched', () => {
+  assert.equal(withPersonaPrompt('claude --model x', 'legacy'), 'claude --model x');
+  assert.equal(withPersonaPrompt('codex -c model=x', 'legacy'), 'codex -c model=x');
+  assert.equal(withPersonaPrompt('opencode', 'legacy'), 'opencode --prompt "load_my_persona()"');
+  assert.equal(withPersonaPrompt('agy', 'legacy'), 'agy -i "load_my_persona()"');
+  for (const cmd of ['codex | tee log', 'opencode # comment', 'claude "unterminated', 'agy --']) {
+    assert.equal(withPersonaPrompt(cmd), cmd);
+  }
+});
+test('warning is scoped to launched, non-resumed, unconfirmed sessions', () => {
+  assert.equal(showPersonaWarning({}), false);
+  assert.equal(showPersonaWarning({personaLaunched:true, personaResumed:true}), false);
+  assert.equal(showPersonaWarning({personaLaunched:true}), true);
+  assert.equal(showPersonaWarning({personaLaunched:true, personaConfirmed:true}), false);
 });

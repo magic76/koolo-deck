@@ -109,15 +109,21 @@ export function insertAfterPersonaExecutable(command: string, args: string): str
   const at = launch.executable.end;
   return command.slice(0, at) + ' ' + args + command.slice(at);
 }
-export function withPersonaPrompt(command: string, mode: 'initial' | 'legacy' = 'initial'): string {
-  if (mode === 'legacy') return command;
+// Build-time A1 rollback only; no persisted user preference. Vite inlines
+// this flag, while isolated Node tests can supply the mode explicitly.
+const legacyBuild = (import.meta as ImportMeta & { env?: { VITE_DECK_PERSONA_LEGACY?: string } }).env?.VITE_DECK_PERSONA_LEGACY === '1';
+export function withPersonaPrompt(command: string, mode: 'initial' | 'legacy' = legacyBuild ? 'legacy' : 'initial'): string {
   const launch = parsePersonaLaunch(command);
   if (!launch || resumeTokens(launch).length) return command;
+  if (mode === 'legacy' && (launch.cli === 'claude' || launch.cli === 'codex')) return command;
   const { cli, args } = launch;
   let positional = false;
   for (let i = 0; i < args.length; i++) {
     const value = args[i].value, flag = flagOf(value);
-    if (value === '--') { positional ||= i + 1 < args.length; break; }
+    if (value === '--') {
+      if (cli === 'opencode' || cli === 'agy') return command;
+      positional ||= i + 1 < args.length; break;
+    }
     if (cli === 'opencode' && (flag === '--prompt' || ['run', 'serve', 'attach', 'web', 'session', 'auth', 'models', 'mcp'].includes(value))) return command;
     if (cli === 'agy' && ['-i', '--prompt-interactive', '-p', '--prompt'].includes(flag)) return command;
     if (cli === 'claude' && ['-p', '--print'].includes(flag)) return command;
@@ -133,4 +139,9 @@ export function withPersonaPrompt(command: string, mode: 'initial' | 'legacy' = 
   const flag = cli === 'opencode' ? '--prompt ' : cli === 'agy' ? '-i ' : '';
   const at = command.trimEnd().length;
   return command.slice(0, at) + ' ' + flag + '"load_my_persona()"' + command.slice(at);
+}
+
+/** Display only after a fresh managed launch, not on resume or shell boot. */
+export function showPersonaWarning(state: { personaLaunched?: boolean; personaResumed?: boolean; personaConfirmed?: boolean }): boolean {
+  return state.personaLaunched === true && state.personaResumed !== true && state.personaConfirmed !== true;
 }

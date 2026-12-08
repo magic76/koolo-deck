@@ -209,13 +209,15 @@ function findDispatchSource(activeTermId: number, targetTermId: number): number 
 // Persona status never falls back to role matching: a replaced session
 // can share the same role name.
 subscribeWs('persona_update', (raw) => {
-  const msg = raw as unknown as { sessionId?: string; confirmed?: boolean; mcpReady?: boolean };
+  const msg = raw as unknown as { sessionId?: string; confirmed?: boolean; mcpReady?: boolean; launched?: boolean; resumed?: boolean };
   void (async () => {
     await ensureDeps();
     for (const inst of _term!.terminals.values()) {
       if (!msg.sessionId || inst.sessionId !== msg.sessionId) continue;
       inst.personaConfirmed = msg.confirmed === true;
       inst.personaMcpReady = msg.mcpReady === true;
+      inst.personaLaunched = msg.launched === true;
+      inst.personaResumed = msg.resumed === true;
       bumpTerminals();
     }
   })();

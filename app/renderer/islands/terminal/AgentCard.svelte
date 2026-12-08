@@ -16,6 +16,7 @@
   import { onDestroy } from 'svelte';
   import type { TerminalInstance } from '../../terminal';
   import { activeTermId, availableRoles, terminals, termOrder, removeTerminal, switchTerminal, isCodexCommand, isOpenCodeCommand, reloadPersona, parsePersonaLaunch } from '../../terminal';
+  import { showPersonaWarning } from '../../persona-launch';
   import { computeAgentState } from '../../terminal-agent-state';
   import { titleOf } from '../../mood';
   import { setTermInGrid, applyTermGridLayout, termLayoutMode } from '../../terminal-grid';
@@ -124,7 +125,7 @@
   const activeSubagents = $derived((void _tick, inst.activeSubagents || []));
   const wsConnected = $derived((void _tick, inst.wsConnected));
   const role = $derived((void _tick, inst.role));
-  const personaConfirmed = $derived((void _tick, inst.personaConfirmed === true));
+  const personaWarning = $derived((void _tick, showPersonaWarning(inst)));
   const personaMcpReady = $derived((void _tick, inst.personaMcpReady === true));
   // Report cards this role left (src-tauri/src/cards.rs). Opens in a window of
   // its own, so nothing has to be parked to show it.
@@ -438,13 +439,15 @@ const cliLabel = $derived.by(() => {
       class="agent-card-name"
       title={displayName}
     >{displayName}</div>
-    <div class="workbench-card-status" data-state={workbenchState}>{workbenchLabel}</div>
-    {#if role && cliLabel && !personaConfirmed}
-      <div class="persona-detail" title={$strings.sidebar.personaNotLoaded}>
-        <span>{$strings.sidebar.personaNotLoaded}</span>
-        <button type="button" disabled={!wsConnected || !personaMcpReady} title={!personaMcpReady ? $strings.sidebar.personaNotReady : $strings.sidebar.personaReload} onclick={(e) => { e.stopPropagation(); reloadPersona(inst); }}>{$strings.sidebar.personaReload}</button>
-      </div>
-    {/if}
+    <div class="persona-status-line">
+      <div class="workbench-card-status" data-state={workbenchState}>{workbenchLabel}</div>
+      {#if role && cliLabel && personaWarning}
+        <div class="persona-detail" title={$strings.sidebar.personaNotLoaded}>
+          <span>{$strings.sidebar.personaNotLoaded}</span>
+          <button type="button" disabled={!wsConnected || !personaMcpReady} aria-label={$strings.sidebar.personaReload} title={!personaMcpReady ? $strings.sidebar.personaNotReady : $strings.sidebar.personaReload} onclick={(e) => { e.stopPropagation(); reloadPersona(inst); }}><span class="persona-reload-text">{$strings.sidebar.personaReload}</span><span class="persona-reload-icon" aria-hidden="true">↻</span></button>
+        </div>
+      {/if}
+    </div>
 
     {#if contextPercent !== null && contextTrustworthy && !ctxNoiseBand}
       <div class="agent-card-ctx-bar" title={`Context ${contextPercent}%`}>
@@ -477,10 +480,19 @@ const cliLabel = $derived.by(() => {
 </div>
 
 <style>
-  .persona-detail { display:flex; align-items:center; gap:3px; min-width:0; font-size:10px; line-height:1.15; color:var(--warning, #d69b42); }
-  .persona-detail span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .persona-detail button { flex-shrink:0; font:inherit; color:inherit; background:transparent; border:0; padding:0; text-decoration:underline; cursor:pointer; }
+  /* Detail shares the existing status row, so no additional card height.
+     On narrow cards the full warning remains available in its title. */
+  .persona-status-line { display:flex; align-items:center; gap:4px; width:100%; min-width:0; height:13.2px; }
+  .persona-status-line > .workbench-card-status { flex-shrink:0; }
+  .persona-detail { display:flex; flex:1; align-items:center; gap:2px; min-width:0; height:12px; font-size:10px; line-height:12px; color:var(--warning, #d69b42); }
+  .persona-detail span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  .persona-detail button { display:flex; align-items:center; flex-shrink:0; height:12px; min-height:0; font:inherit; line-height:12px; color:inherit; background:transparent; border:0; padding:0; text-decoration:underline; cursor:pointer; }
   .persona-detail button:disabled { opacity:.5; cursor:default; }
+  .persona-reload-icon { display:none; }
+  @media (max-width: 700px) {
+    .persona-reload-text { display:none; }
+    .persona-reload-icon { display:inline; }
+  }
   /* Under the 📨 unread pill, same size. Dimmed until a card is unseen. */
   .agent-card-cards {
     position: absolute;
