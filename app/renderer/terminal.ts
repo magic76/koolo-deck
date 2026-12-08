@@ -842,6 +842,7 @@ export async function syncRolePersonaForLaunch(
         personaPath?: string;
         sharedCwd?: boolean;
         agyAgent?: string;
+        warning?: string;
       }>;
     };
   }).crewDeckAPI;
@@ -856,6 +857,7 @@ export async function syncRolePersonaForLaunch(
         systemContext: cfg.systemContext || '',
       }),
     });
+    if (res?.warning) console.warn(`[persona] agy agent skipped for '${cfg.role}':`, res.warning);
     return { personaPath: res?.personaPath, sharedCwd: res?.sharedCwd, agyAgent: res?.agyAgent };
   } catch (e) {
     console.warn(`[persona] prepareRolePersona failed for '${cfg.role}':`, (e as Error).message);

@@ -163,6 +163,112 @@ fn clean_toml_event(value: &mut toml::Value, home: &Path) -> bool {
     }
 }
 
+// Only remove literal source ranges for the legacy table forms Deck wrote.
+// Parse the complete original AND the proposed result and compare the latter
+// with the existing semantic cleaner. Ambiguous or unsupported source
+// layouts (e.g. inline hook arrays) are retained, never reserialized.
+fn hook_table_header(line: &str) -> Option<(String, bool)> {
+    let line = line.trim_start();
+    let array = line.starts_with("[[");
+    let (open, close) = if array { ("[[", "]]") } else { ("[", "]") };
+    let rest = line.strip_prefix(open)?;
+    let (body, tail) = rest.split_once(close)?;
+    if !tail.trim_start().is_empty() && !tail.trim_start().starts_with('#') {
+        return None;
+    }
+    let key = body.trim();
+    if !key.split('.').all(|part| !part.is_empty() &&
+        part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')) {
+        return None;
+    }
+    Some((key.to_owned(), array))
+}
+
+struct TomlSection {
+    key: String,
+    array: bool,
+    start: usize,
+    end: usize,
+    parent: Option<usize>,
+    remove: bool,
+}
+
+fn strip_owned_toml_sections(raw: &str, home: &Path, expected: &toml::Value) -> Result<String, ()> {
+    let mut sections = Vec::<TomlSection>::new();
+    let mut offset = 0;
+    // All table-like lines are boundaries, even ones we cannot interpret.
+    // Semantic verification below prevents confusing a multiline string or
+    // unsupported header with a real Deck table.
+    let mut boundaries = Vec::new();
+    for line in raw.split_inclusive('\n') {
+        let text = line.trim_start();
+        if text.starts_with('[') && text.contains(']') {
+            boundaries.push((offset, hook_table_header(line)));
+        }
+        offset += line.len();
+    }
+    for (i, (start, header)) in boundaries.iter().enumerate() {
+        let Some((key, array)) = header else { continue; };
+        let parts: Vec<_> = key.split('.').collect();
+        if parts.first() != Some(&"hooks") || parts.len() > 3 ||
+            (parts.len() == 3 && parts[2] != "hooks") { continue; }
+        let end = boundaries.get(i + 1).map(|(pos, _)| *pos).unwrap_or(raw.len());
+        let chunk = &raw[*start..end];
+        let mut last = *start;
+        let mut cursor = *start;
+        for line in chunk.split_inclusive('\n') {
+            cursor += line.len();
+            let trimmed = line.trim();
+            // Preserve blank lines and comments following the entry, including
+            // comments that introduce the next unrelated table.
+            if !trimmed.is_empty() && !trimmed.starts_with('#') { last = cursor; }
+        }
+        let parsed: toml::Value = toml::from_str(chunk).map_err(|_| ())?;
+        let mut item = &parsed;
+        for part in &parts {
+            if let Some(list) = item.as_array() { item = list.first().ok_or(())?; }
+            item = item.get(*part).ok_or(())?;
+        }
+        if let Some(list) = item.as_array() { item = list.first().ok_or(())?; }
+        let remove = *array && parts.len() >= 2 &&
+            item.get("command").and_then(toml::Value::as_str)
+                .is_some_and(|cmd| owned_command(cmd, home, false));
+        let parent = if parts.len() == 3 {
+            let parent_key = format!("hooks.{}", parts[1]);
+            sections.iter().rposition(|section| section.key == parent_key)
+        } else { None };
+        sections.push(TomlSection {
+            key: key.clone(), array: *array, start: *start, end: last, parent, remove,
+        });
+    }
+    // A matcher parent with no surviving child hooks is itself removed by
+    // the semantic cleaner. Keep it if even one user command survives.
+    for i in 0..sections.len() {
+        if sections[i].key.split('.').count() != 2 { continue; }
+        let children: Vec<_> = sections.iter().filter(|s| s.parent == Some(i)).collect();
+        if !children.is_empty() && children.iter().all(|s| s.remove) {
+            sections[i].remove = true;
+        }
+    }
+    if expected.get("hooks").is_none() {
+        for section in &mut sections {
+            if section.key == "hooks" && !section.array { section.remove = true; }
+        }
+    }
+    let mut output = String::with_capacity(raw.len());
+    let mut cursor = 0;
+    for section in sections.iter().filter(|s| s.remove) {
+        if section.start < cursor { return Err(()); }
+        output.push_str(&raw[cursor..section.start]);
+        cursor = section.end;
+    }
+    output.push_str(&raw[cursor..]);
+    if toml::from_str::<toml::Value>(&output).map_err(|_| ())? != *expected {
+        return Err(());
+    }
+    Ok(output)
+}
+
 fn clean_toml(raw: &str, home: &Path) -> Result<Option<String>, ()> {
     // Same TOML parser already linked by tauri-utils. Parse the entire file
     // before touching any bytes; retain typed values (including datetimes).
@@ -179,9 +285,7 @@ fn clean_toml(raw: &str, home: &Path) -> Result<Option<String>, ()> {
         if changed && events.is_empty() { root.remove("hooks"); }
     }
     if !changed { return Ok(None); }
-    let out = toml::to_string_pretty(&value).map_err(|_| ())?;
-    if toml::from_str::<toml::Value>(&out).map_err(|_| ())? != value { return Err(()); }
-    Ok(Some(out))
+    Ok(Some(strip_owned_toml_sections(raw, home, &value)?))
 }
 
 fn clean(raw: &str, path: &Path, home: &Path) -> Result<Option<String>, ()> {
@@ -273,26 +377,30 @@ fn migrate_file(home: &Path, path: &Path) -> Result<(), ()> {
     atomic_replace(path, updated.as_bytes(), Some(&raw), perms).map_err(|_| ())
 }
 
-fn project_paths(home: &Path) -> Result<Vec<PathBuf>, ()> {
+fn project_paths(home: &Path) -> Result<(Vec<PathBuf>, Vec<PathBuf>), ()> {
     let state_path = home.join(".koolo-deck/state.json");
     let raw = match fs::read_to_string(state_path) {
         Ok(s) => s,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), Vec::new())),
         Err(_) => return Err(()),
     };
     let state: Value = serde_json::from_str(&raw).map_err(|_| ())?;
     if !state.is_object() { return Err(()); }
     let mut paths = BTreeSet::new();
+    let mut skipped = BTreeSet::new();
     if let Some(roles) = state.get("agentRoles") {
         for role in roles.as_array().ok_or(())? {
             let Some(cwd) = role.get("cwd").and_then(Value::as_str) else { continue; };
             if cwd.trim().is_empty() { continue; }
             let cwd = expand(cwd, home);
-            if !cwd.is_absolute() || !cwd.is_dir() { return Err(()); }
+            if !cwd.is_absolute() || !cwd.is_dir() {
+                skipped.insert(cwd);
+                continue;
+            }
             for name in PROJECT_TARGETS { paths.insert(cwd.join(name)); }
         }
     }
-    Ok(paths.into_iter().collect())
+    Ok((paths.into_iter().collect(), skipped.into_iter().collect()))
 }
 
 fn reference_names(value: &Value, path: &str, warnings: &mut BTreeSet<String>) {
@@ -327,7 +435,10 @@ pub(crate) fn diagnostics(home: &Path) -> Vec<String> {
     let mut paths: Vec<_> = TARGETS.iter().map(|s| home.join(s)).collect();
     let mut result = Vec::new();
     match project_paths(home) {
-        Ok(projects) => paths.extend(projects),
+        Ok((projects, skipped)) => {
+            paths.extend(projects);
+            result.extend(skipped.iter().map(|cwd| format!("{}: legacy hook check skipped (invalid cwd)", cwd.display())));
+        }
         Err(()) => result.push("Legacy hook check: some role workspaces could not be inspected".into()),
     }
     for path in paths {
@@ -356,7 +467,8 @@ fn script_owned(name: &str, content: &str) -> bool {
 
 fn cleanup_scripts(home: &Path) -> Result<(), ()> {
     let mut configs: Vec<_> = TARGETS.iter().map(|s| home.join(s)).collect();
-    configs.extend(project_paths(home)?);
+    let (projects, _) = project_paths(home)?;
+    configs.extend(projects);
     // Role-specific Claude settings are another possible source of references.
     let role_dir = home.join(".claude/role-configs");
     match fs::read_dir(role_dir) {
@@ -421,7 +533,8 @@ pub(crate) fn migrate(home: &Path) {
     status.insert("scripts".into(), json!(if scripts_ok { "done" } else { "retry" }));
     for warning in diagnostics(home) { log::warn!("[hook migration] {warning}"); }
     let path = home.join(".koolo-deck/migrations/hook-removal.json");
-    let updated = serde_json::to_vec_pretty(&json!({"version": 1, "files": status})).unwrap_or_default();
+    let skipped = project_paths(home).map(|(_, skipped)| skipped).unwrap_or_default();
+    let updated = serde_json::to_vec_pretty(&json!({"version": 1, "files": status, "skippedCwds": skipped})).unwrap_or_default();
     let result = (|| -> io::Result<()> {
         if !safe_under(home, &path) { return Err(io::Error::other("unsafe journal path")); }
         private_dir(path.parent().unwrap())?;
@@ -562,4 +675,62 @@ command = "node ~/.codex/hooks/session-start-persona.js"
         migrate(&h.0);
         assert!(!script.exists());
     }
+    #[test]
+    fn toml_removes_only_owned_source_bytes_and_noop_never_backs_up() {
+        let h = Home::new();
+        let prefix = "# user heading\r\nmodel = 'test' # preserve quoting\r\n\r\n";
+        let owned = "[[hooks.Stop]]\r\ncommand = \"node ~/.codex/hooks/stop-track.js\"\r\ntimeout = 5\r\n";
+        let suffix = "\r\n# user hook comment\r\n[[hooks.Stop]]\r\ncommand = 'node /custom/stop-track.js'\r\n\r\n# MCP comment\r\n[mcp_servers.other]\r\ncommand = 'mine'\r\n";
+        let raw = format!("{prefix}{owned}{suffix}");
+        let expected = format!("{prefix}{suffix}");
+        assert_eq!(clean_toml(&raw, &h.0).unwrap(), Some(expected.clone()));
+        let file = h.put(".codex/config.toml", &expected);
+        migrate(&h.0);
+        assert_eq!(fs::read(&file).unwrap(), expected.as_bytes());
+        assert!(!h.0.join(".koolo-deck/migrations/backup").exists());
+        fs::write(&file, &raw).unwrap();
+        migrate(&h.0);
+        assert_eq!(fs::read(&file).unwrap(), expected.as_bytes());
+        let backup = h.0.join(".koolo-deck/migrations/backup");
+        assert_eq!(fs::read_dir(&backup).unwrap().count(), 1);
+        migrate(&h.0);
+        assert_eq!(fs::read_dir(&backup).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn nested_toml_keeps_user_command_and_comments_byte_identical() {
+        let h = Home::new();
+        let prefix = "# settings\nmodel = 'test'\n\n[[hooks.Stop]]\nmatcher = '*'\n\n";
+        let owned = "[[hooks.Stop.hooks]]\ncommand = 'node ~/.codex/hooks/stop-track.js'\n";
+        let suffix = "\n# keep this comment\n[[hooks.Stop.hooks]]\ncommand = 'echo user'\n\n";
+        assert_eq!(clean_toml(&format!("{prefix}{owned}{suffix}"), &h.0).unwrap(),
+            Some(format!("{prefix}{suffix}")));
+    }
+
+    #[test]
+    fn invalid_role_cwds_are_skipped_without_hiding_valid_project_or_blocking_cleanup() {
+        let h = Home::new();
+        let project = h.0.join("valid");
+        let missing = h.0.join("missing");
+        let not_dir = h.put("not-dir", "file");
+        let hook = h.put("valid/.claude/settings.json", &json!({"hooks":{"Stop":[{"hooks":[command("node ~/.claude/hooks/stop-track.js")]}]}}).to_string());
+        let retained = h.put(".claude/hooks/stop-track.js","// CREW_DECK_SESSION_ID agent_stopped");
+        let removable = h.put(".claude/hooks/session-start-persona.js","// Crew Deck CREW_DECK_SESSION_ID 18317");
+        h.put(".koolo-deck/state.json", &json!({"agentRoles":[
+            {"role":"missing","cwd":missing},{"role":"file","cwd":not_dir},{"role":"valid","cwd":project}
+        ]}).to_string());
+        let (paths, skipped) = project_paths(&h.0).unwrap();
+        assert!(paths.contains(&hook));
+        assert_eq!(skipped.len(), 2);
+        migrate(&h.0);
+        assert!(retained.exists());
+        assert!(!removable.exists());
+        let warnings = diagnostics(&h.0);
+        assert!(warnings.iter().any(|w| w.contains("hooks.Stop")));
+        assert_eq!(warnings.iter().filter(|w| w.contains("skipped (invalid cwd)")).count(), 2);
+        let journal: Value = serde_json::from_str(&fs::read_to_string(h.0.join(".koolo-deck/migrations/hook-removal.json")).unwrap()).unwrap();
+        assert_eq!(journal["files"]["scripts"], "done");
+        assert_eq!(journal["skippedCwds"].as_array().unwrap().len(), 2);
+    }
+
 }

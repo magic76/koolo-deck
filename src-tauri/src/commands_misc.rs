@@ -377,6 +377,20 @@ fn prepare_shared_agy_agent(home: &Path, role: &str, doc: &str) -> Result<String
     Ok(name)
 }
 
+fn prepare_role_persona_at(
+    home: &Path, role: &str, cwd: &str, content: &str, state: &Value, agy: bool,
+) -> Result<Value, String> {
+    let mut result = sync_role_persona_files_at(home, role, cwd, content, state)?;
+    if agy && result.get("sharedCwd").and_then(Value::as_bool) == Some(true) {
+        let doc = format_persona_doc(role.trim(), content);
+        match prepare_shared_agy_agent(home, role.trim(), &doc) {
+            Ok(name) => result["agyAgent"] = json!(name),
+            Err(warning) => result["warning"] = json!(warning),
+        }
+    }
+    Ok(result)
+}
+
 #[tauri::command]
 pub fn prepare_role_persona(args: Value) -> Result<Value, String> {
     let role = string_arg(&args, "role")?;
@@ -391,15 +405,9 @@ pub fn prepare_role_persona(args: Value) -> Result<Value, String> {
         .unwrap_or("")
         .to_string();
     let state = read_state().unwrap_or_else(|_| json!({}));
-    let mut result = sync_role_persona_files(&role, &cwd, &content, &state)?;
-    if args.get("agy").and_then(Value::as_bool) == Some(true)
-        && result.get("sharedCwd").and_then(Value::as_bool) == Some(true) {
-        let home = dirs::home_dir().ok_or_else(|| "no HOME".to_string())?;
-        let doc = format_persona_doc(role.trim(), &content);
-        let name = prepare_shared_agy_agent(&home, role.trim(), &doc)?;
-        result["agyAgent"] = json!(name);
-    }
-    Ok(result)
+    let home = dirs::home_dir().ok_or_else(|| "no HOME".to_string())?;
+    prepare_role_persona_at(&home, &role, &cwd, &content, &state,
+        args.get("agy").and_then(Value::as_bool) == Some(true))
 }
 
 #[tauri::command]
@@ -574,4 +582,25 @@ mod agy_agent_tests {
         assert_eq!(fs::read_to_string(&path).unwrap(),"user-owned");
         let _ = fs::remove_dir_all(home);
     }
+    #[test]
+    fn shared_agent_conflict_keeps_persona_sync_result_and_warns() {
+        let home = std::env::temp_dir().join(format!("deck-agy-conflict-{}",uuid::Uuid::new_v4()));
+        let cwd = home.join("project");
+        fs::create_dir_all(&cwd).unwrap();
+        let agents = home.join(".gemini/config/agents");
+        fs::create_dir_all(&agents).unwrap();
+        let user_file = agents.join(format!("koolo-deck-{:x}.md",md5::compute(b"alpha")));
+        fs::write(&user_file,"user-owned").unwrap();
+        let state = json!({"agentRoles":[{"role":"alpha","cwd":cwd},{"role":"beta","cwd":cwd}]});
+        let result = prepare_role_persona_at(&home,"alpha",cwd.to_str().unwrap(),"alpha persona",&state,true).unwrap();
+        assert_eq!(result["ok"],true);
+        assert_eq!(result["sharedCwd"],true);
+        assert!(result["agentsMdPath"].is_null());
+        assert!(result.get("agyAgent").is_none());
+        assert!(result["warning"].as_str().unwrap().contains("owned by the user"));
+        assert!(fs::read_to_string(result["personaPath"].as_str().unwrap()).unwrap().contains("alpha persona"));
+        assert_eq!(fs::read_to_string(&user_file).unwrap(),"user-owned");
+        let _ = fs::remove_dir_all(home);
+    }
+
 }
