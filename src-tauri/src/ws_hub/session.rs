@@ -50,6 +50,7 @@ type SinkArc = Arc<Mutex<Option<WsSink>>>;
 pub struct PersonaLaunchState {
     pub generation: u64,
     pub launched: bool,
+    pub cli: Option<&'static str>,
     pub initial_prompt: bool,
     pub resumed: bool,
     pub confirmed: bool,
@@ -60,12 +61,14 @@ pub struct PersonaLaunchState {
 impl PersonaLaunchState {
     /// Identical launch frames are retransmissions, not new CLI processes.
     /// On the first frame an already-connected proxy belongs to this PTY.
-    /// A different subsequent command invalidates the old generation.
+    /// A different subsequent command invalidates the old Persona generation,
+    /// not the PTY's live MCP connections. Only connect/disconnect owns ready.
     pub fn begin(&mut self, initial_prompt: bool, resumed: bool, duplicate: bool) -> bool {
         if self.launched && duplicate { return false; }
         if self.launched {
-            let generation = self.generation.wrapping_add(1);
-            *self = Self { generation, ..Self::default() };
+            self.generation = self.generation.wrapping_add(1);
+            self.confirmed = false;
+            self.injected_at = None;
         }
         self.launched = true;
         self.initial_prompt = initial_prompt;
@@ -73,15 +76,12 @@ impl PersonaLaunchState {
         true
     }
 
-    pub fn attach_mcp(&mut self) -> u64 {
+    pub fn attach_mcp(&mut self) {
         self.mcp_connections += 1;
-        self.generation
     }
 
-    pub fn detach_mcp(&mut self, generation: u64) {
-        if self.generation == generation {
-            self.mcp_connections = self.mcp_connections.saturating_sub(1);
-        }
+    pub fn detach_mcp(&mut self) {
+        self.mcp_connections = self.mcp_connections.saturating_sub(1);
     }
 
     pub fn mcp_ready(&self) -> bool { self.mcp_connections > 0 }
@@ -242,7 +242,7 @@ impl TerminalRecord {
         let p = self.persona.lock().await;
         json!({"type":"persona_update", "sessionId":self.session_id,
             "confirmed":p.confirmed, "mcpReady":p.mcp_ready(),
-            "launched":p.launched, "resumed":p.resumed})
+            "launched":p.launched, "resumed":p.resumed, "cli":p.cli})
     }
 
 }
@@ -918,7 +918,8 @@ mod persona_launch_tests {
     #[test]
     fn duplicate_launch_preserves_proxy_and_confirmation() {
         let mut state = PersonaLaunchState::default();
-        let generation = state.attach_mcp();
+        state.attach_mcp();
+        let generation = state.generation;
         assert!(!state.needs_reload());
         assert!(state.begin(true, false, false));
         assert!(state.mcp_ready());
@@ -929,19 +930,47 @@ mod persona_launch_tests {
         assert!(!state.begin(true, false, true));
         assert!(state.confirmed);
         assert!(state.mcp_ready());
-        let second_proxy = state.attach_mcp();
-        state.detach_mcp(generation);
+        state.attach_mcp();
+        state.detach_mcp();
         assert!(state.mcp_ready());
-        state.detach_mcp(second_proxy);
+        state.detach_mcp();
         assert!(!state.mcp_ready());
         state.begin(true, false, false);
         assert!(!state.confirm(generation));
         assert!(!state.confirmed);
         assert!(!state.mcp_ready());
-        let fresh_proxy = state.attach_mcp();
-        state.detach_mcp(generation);
+        state.attach_mcp();
         assert!(state.mcp_ready());
-        assert!(state.confirm(fresh_proxy));
+        assert!(state.confirm(state.generation));
+    }
+
+    #[test]
+    fn different_launch_preserves_live_mcp_and_rejects_old_requests() {
+        let mut state = PersonaLaunchState::default();
+        state.begin(true, false, false);
+        state.attach_mcp();
+        state.attach_mcp();
+        let old_request = state.generation;
+        assert!(state.confirm(old_request));
+        state.injected_at = Some(Instant::now());
+
+        assert!(state.begin(true, false, false));
+        assert_ne!(state.generation, old_request);
+        assert!(state.mcp_ready());
+        assert_eq!(state.mcp_connections, 2);
+        assert!(!state.confirmed);
+        assert!(state.injected_at.is_none());
+        assert!(state.allows_injection("reload"));
+        assert!(!state.confirm(old_request));
+        assert!(!state.confirmed);
+        // A NEW request on either still-connected proxy can confirm.
+        let new_request = state.generation;
+        assert!(state.confirm(new_request));
+        state.detach_mcp();
+        assert!(state.mcp_ready());
+        state.detach_mcp();
+        assert!(!state.mcp_ready());
+        assert!(state.confirmed);
     }
 
     #[test]

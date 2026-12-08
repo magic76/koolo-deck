@@ -118,6 +118,7 @@ export interface TerminalInstance {
   personaMcpReady?: boolean;
   personaLaunched?: boolean;
   personaResumed?: boolean;
+  personaCli?: string;
   // Agent status (pushed from pty-server via agent_update messages)
   lastActivityAt: number; // epoch ms — derive idle/working from age
   lastTask: string; // last dispatched task preview (up to 80 chars)
@@ -1272,6 +1273,7 @@ function connectTerminalWs(inst: TerminalInstance) {
           inst.personaMcpReady = false;
           inst.personaLaunched = false;
           inst.personaResumed = false;
+          inst.personaCli = undefined;
           bumpTerminals();
           autoLaunchTerminal(inst);
         }

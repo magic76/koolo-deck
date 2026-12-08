@@ -157,6 +157,8 @@
   });
 const cliLabel = $derived.by(() => {
   void _tick;
+  // The running session may use a global default or an explicit override.
+  if (inst.personaCli) return inst.personaCli;
   const cmd = config?.startCommand || '';
   if (!cmd) return '';
   if (isOpenCodeCommand(cmd)) return 'opencode';

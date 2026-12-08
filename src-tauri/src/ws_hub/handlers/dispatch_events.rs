@@ -15,6 +15,15 @@ use crate::ws_hub::{send_json, walk_dir};
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 enum PersonaCli { Claude, Codex, Opencode, Agy }
 
+impl PersonaCli {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Claude => "claude", Self::Codex => "codex",
+            Self::Opencode => "opencode", Self::Agy => "agy",
+        }
+    }
+}
+
 fn launch_words(command: &str) -> Option<Vec<String>> {
     let mut chars = command.chars().peekable();
     let mut words = Vec::new();
@@ -427,7 +436,12 @@ pub async fn handle_dispatch_event(
                     rec.session_id, !prior.is_empty());
                 let duplicate = !prior.trim().is_empty() && prior.trim() == command.trim();
                 *rec.launch_command.lock().await = command;
-                let changed = rec.persona.lock().await.begin(initial, is_resume, duplicate);
+                let changed = {
+                    let mut persona = rec.persona.lock().await;
+                    let changed = persona.begin(initial, is_resume, duplicate);
+                    if changed { persona.cli = cli.map(PersonaCli::label); }
+                    changed
+                };
                 if !changed {
                     // A repeated record frame must not reset MCP readiness,
                     // invalidate an in-flight recall, or reschedule blind paste.

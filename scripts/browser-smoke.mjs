@@ -215,7 +215,7 @@ try {
   assert.equal(await warning(target.role).count(), 1);
   // Reconstruct the exact autoLaunch command, including model quoting,
   // and wait for the Hub acknowledgement rather than checking stale UI.
-  const duplicateLaunch = () => page.evaluate(async ({id,command,sid}) => {
+  const recordPersonaLaunch = (command = personaCases[0].command) => page.evaluate(async ({id,command,sid}) => {
     const { terminals, recordLaunchCommand, withPersonaPrompt, withOpencodeModel } = await import('/terminal.ts');
     const inst = terminals.get(id);
     const response = new Promise((resolve,reject) => {
@@ -229,8 +229,8 @@ try {
     });
     recordLaunchCommand(inst, withPersonaPrompt(withOpencodeModel(command)));
     return response;
-  }, {id:target.id,sid:target.sid,command:personaCases[0].command});
-  const duplicateReady = await duplicateLaunch();
+  }, {id:target.id,sid:target.sid,command});
+  const duplicateReady = await recordPersonaLaunch();
   assert.equal(duplicateReady.mcpReady, true, 'duplicate launch preserves ready proxy');
   assert.equal(duplicateReady.confirmed, false);
   await until(async () => await reload(target.role).isEnabled(), 'duplicate launch retains enabled reload');
@@ -252,9 +252,28 @@ try {
   await until(async () => await warning(target.role).count() === 0, 'existing proxy confirms after duplicate launch');
   assert.equal(await warning(other.role).count(), 1);
   assert.equal(await personaCard(target.role).evaluate(el => el.getBoundingClientRect().height), originalHeight, 'Persona detail does not resize role card');
-  const duplicateConfirmed = await duplicateLaunch();
+  const duplicateConfirmed = await recordPersonaLaunch();
   assert.equal(duplicateConfirmed.confirmed, true, 'duplicate frame does not erase confirmation');
   assert.equal(duplicateConfirmed.mcpReady, true);
+  // A changed launch is a new Persona generation on the SAME live PTY,
+  // not a new transport. Clear the stored command too, so the role card
+  // must use the CLI reported from the actual launch frame.
+  await page.evaluate(async role => {
+    const { loadAgentRoles, saveAgentRoles } = await import('/islands/settings/store.ts');
+    const roles = await loadAgentRoles();
+    await saveAgentRoles(roles.map(r => r.role === role ? {...r, startCommand:''} : r));
+  }, target.role);
+  const changedLaunch = await recordPersonaLaunch('claude --model smoke-next');
+  assert.equal(changedLaunch.mcpReady, true, 'different launch preserves existing proxy');
+  assert.equal(changedLaunch.confirmed, false, 'different launch resets only Persona confirmation');
+  assert.equal(changedLaunch.cli, 'claude', 'actual launch supplies CLI without configured startCommand');
+  await until(async () => await reload(target.role).isEnabled(), 'changed launch retains reload without re-handshake');
+  const countReloads = async () => (await personaScreen(target.role)).split('DECK_PERSONA_INPUT:load_my_persona()').length - 1;
+  const beforeReload = await countReloads();
+  await reload(target.role).click();
+  await until(async () => await countReloads() > beforeReload, 'changed launch reload reaches original PTY');
+  assert.equal((await personaRecall(null, true)).role, target.role);
+  await until(async () => await warning(target.role).count() === 0, 'same live proxy confirms new generation');
   await page.evaluate(() => window.__personaSmokeSocket.close());
   await until(async () => page.evaluate(async id => {
     const { terminals } = await import('/terminal.ts');
