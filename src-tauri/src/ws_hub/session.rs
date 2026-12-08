@@ -93,46 +93,8 @@ pub struct TerminalRecord {
     /// again is the point of the feature; twice in a row is a bug in whoever
     /// asked for it.
     pub persona_injected_at: Mutex<Option<Instant>>,
-}
-
-impl TerminalRecord {
-    /// Type `load_my_persona()` into this session's PTY, at most once per window.
-    ///
-    /// Several things ask for this — the SessionStart hook, a fresh codex launch,
-    /// the renderer — and more than one can fire for the same context: an install
-    /// that left a duplicate hook entry, a terminal that keeps respawning, a
-    /// shortcut pressed twice. The persona is one call per fresh context, and a
-    /// second one seconds later only makes the user watch the same line get typed
-    /// again. `/clear` resets the context on purpose, so it is never debounced.
-    pub async fn inject_persona(&self, delay: Duration, source: &str) {
-        const WINDOW: Duration = Duration::from_secs(60);
-        {
-            let mut last = self.persona_injected_at.lock().await;
-            if source != "clear" {
-                if let Some(at) = *last {
-                    if at.elapsed() < WINDOW {
-                        log::info!(
-                            "[persona] skip duplicate inject (source='{source}', {:.0}s after the last)",
-                            at.elapsed().as_secs_f32()
-                        );
-                        return;
-                    }
-                }
-            }
-            *last = Some(Instant::now());
-        }
-        *self.persona_loaded.lock().await = true;
-        let pty = self.pty.clone();
-        let source = source.to_string();
-        tokio::spawn(async move {
-            tokio::time::sleep(delay).await;
-            if let Err(e) = pty.write("load_my_persona()\r").await {
-                log::warn!("[persona] inject write failed: {e}");
-            } else {
-                log::info!("[persona] injected load_my_persona() (source='{source}')");
-            }
-        });
-    }
+    pub agy_session_id: Mutex<Option<String>>,
+    pub agy_injected_conversations: Mutex<Vec<String>>,
 }
 
 pub struct OrphanedShell {

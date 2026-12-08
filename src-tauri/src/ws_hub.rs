@@ -569,6 +569,8 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                                 launch_command: Mutex::new(String::new()),
                                 persona_loaded: Mutex::new(false),
                                 persona_injected_at: Mutex::new(None),
+                                agy_session_id: Mutex::new(None),
+                                agy_injected_conversations: Mutex::new(Vec::new()),
                             });
                             store.register(rec.clone(), intended_role, false).await;
                             let pump = spawn_pump(rx, sid.clone(), ws_sink.clone(), store.clone());

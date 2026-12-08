@@ -51,6 +51,14 @@ import { t as i18nStrings } from "./i18n/strings.js";
 import { get as storeGet } from "svelte/store";
 import { presets as presetStore } from "./islands/preset-fab/store";
 import { cardsDebugState } from "./islands/cards/store";
+import { effectiveSystemContext } from "./islands/settings/store.js";
+import {
+  parsePersonaLaunch,
+  isPersonaResume,
+  withoutPersonaResume,
+  withClaudePersonaFile,
+  withAgyResume,
+} from "./persona-launch.js";
 // Re-export the public API for callers that used to grab these from
 // terminal.ts (find-bar + grid controls + sidebar).
 export { openFindBar, closeFindBar, isTerminalFocused };
@@ -639,6 +647,27 @@ export function clearRoleCodexSession(role: string): Promise<void> {
   });
 }
 
+export function saveRoleAgySession(role: string, agySessionId: string): void {
+  const id = (agySessionId || '').trim();
+  if (!role || !id) return;
+  chrome.storage.local.get('roleAgySessions', (r) => {
+    const map: Record<string, string> = (r as any).roleAgySessions || {};
+    if (map[role] === id) return;
+    map[role] = id;
+    chrome.storage.local.set({ roleAgySessions: map });
+  });
+}
+
+export function clearRoleAgySession(role: string): Promise<void> {
+  return new Promise((resolve) => {
+    chrome.storage.local.get('roleAgySessions', (r) => {
+      const map: Record<string, string> = (r as any).roleAgySessions || {};
+      delete map[role];
+      chrome.storage.local.set({ roleAgySessions: map }, () => resolve());
+    });
+  });
+}
+
 // New Session "fresh start" marker, keyed by ROLE (not by the in-memory
 // TerminalInstance). The instance object can be rebuilt across the kill_pty →
 // reconnect cycle while keeping the same numeric id, so a flag on `inst` gets
@@ -706,18 +735,6 @@ function hasResumeArg(cmd: string): boolean {
 
 function hasOpencodeResumeArg(cmd: string): boolean {
   return /(?:^|\s)(?:-s|--session)(?:\s|$)/.test(cmd);
-}
-
-// Fire `load_my_persona()` as the initial prompt on NEW opencode sessions so
-// the per-role persona loads before the agent responds to anything. Skipped
-// on resume (`-s`/`--session`) since the persona is already in context, and
-// when the startCommand already carries a `--prompt`. opencode's `--prompt`
-// flag sends an initial user message that the agent runs on boot.
-export function withOpencodePersonaPrompt(cmd: string): string {
-  if (!isOpenCodeCommand(cmd)) return cmd;
-  if (hasOpencodeResumeArg(cmd)) return cmd;
-  if (/(?:^|\s)--prompt(?:\s|$)/.test(cmd)) return cmd;
-  return cmd + ' --prompt "load_my_persona()"';
 }
 
 function withCodexResume(cmd: string, sessionId?: string): string {
@@ -796,6 +813,92 @@ export async function applyOpencodeResume(
   return withOpencodeResume(cmd, stored[role]);
 }
 
+export async function applyAgyResume(
+  role: string | undefined,
+  cmd: string,
+  opts: { freshStart?: boolean } = {},
+): Promise<string> {
+  if (opts.freshStart || !role || parsePersonaLaunch(cmd)?.cli !== 'agy' || isPersonaResume(cmd)) {
+    return cmd;
+  }
+  const stored = await new Promise<Record<string, string>>((resolve) => {
+    chrome.storage.local.get('roleAgySessions', (r) =>
+      resolve((r as any).roleAgySessions || {}),
+    );
+  });
+  return withAgyResume(cmd, stored[role]);
+}
+
+export async function syncRolePersonaForLaunch(
+  cfg: Pick<RoleConfig, 'role' | 'cwd' | 'protocol' | 'systemContext'> | null | undefined,
+): Promise<{ personaPath?: string; sharedCwd?: boolean }> {
+  if (!cfg?.role) return {};
+  const api = (window as unknown as {
+    crewDeckAPI?: {
+      prepareRolePersona?: (a: { role: string; cwd: string; content: string }) => Promise<{
+        ok?: boolean;
+        personaPath?: string;
+        sharedCwd?: boolean;
+      }>;
+    };
+  }).crewDeckAPI;
+  if (!api?.prepareRolePersona) return {};
+  try {
+    const res = await api.prepareRolePersona({
+      role: cfg.role,
+      cwd: cfg.cwd || '',
+      content: effectiveSystemContext({
+        protocol: cfg.protocol || '',
+        systemContext: cfg.systemContext || '',
+      }),
+    });
+    return { personaPath: res?.personaPath, sharedCwd: res?.sharedCwd };
+  } catch (e) {
+    console.warn(`[persona] prepareRolePersona failed for '${cfg.role}':`, (e as Error).message);
+    return {};
+  }
+}
+
+export async function prepareRoleLaunchCommand(
+  role: string | undefined,
+  rawCmd: string,
+  cfg: RoleConfig | null | undefined,
+  opts: { freshStart?: boolean; instClaudeSessionId?: string; roles?: RoleConfig[] } = {},
+): Promise<string> {
+  let cmd = rawCmd.trim();
+  const synced = await syncRolePersonaForLaunch(cfg);
+
+  if (opts.freshStart) {
+    if (role) await clearRoleAgySession(role);
+    cmd = withoutPersonaResume(cmd);
+  } else if (role) {
+    cmd = await applyCodexResume(role, cmd);
+    cmd = await applyOpencodeResume(role, cmd);
+    cmd = await applyAgyResume(role, cmd);
+    const parsed = parsePersonaLaunch(cmd);
+    if (parsed?.cli === 'claude' && !isPersonaResume(cmd)) {
+      let claudeSessionId = opts.instClaudeSessionId;
+      if (!claudeSessionId) {
+        const stored = await new Promise<Record<string, string>>((resolve) => {
+          chrome.storage.local.get('roleClaudeSessions', (r) =>
+            resolve((r as any).roleClaudeSessions || {}),
+          );
+        });
+        claudeSessionId = stored[role];
+      }
+      if (claudeSessionId) {
+        cmd = cmd.trimEnd() + ` --resume ${claudeSessionId}`;
+      }
+    }
+  }
+
+  cmd = withOpencodeModel(cmd, cfg?.model);
+  if (synced.personaPath) {
+    cmd = withClaudePersonaFile(cmd, synced.personaPath);
+  }
+  return cmd;
+}
+
 async function autoLaunchTerminal(inst: TerminalInstance): Promise<void> {
   if (!inst.role || inst.hasLaunchedCli) return;
   // New Session marker lives in storage keyed by role (survives inst rebuild
@@ -814,47 +917,10 @@ async function autoLaunchTerminal(inst: TerminalInstance): Promise<void> {
   if (!cmd) return;
   // The test hub has already spawned an interactive /bin/sh.
   if ((window as any).__crewDeckBrowserTest && /^(?:\/bin\/)?sh$/.test(cmd)) { inst.hasLaunchedCli = true; refreshLaunchButton(inst); return; }
-  // Fresh start: skip ALL resume injection (claude/codex/opencode) and strip
-  // any resume flags baked into the startCommand, so the respawn starts clean.
-  if (freshStart) {
-    cmd = cmd
-      .replace(/--resume\s+\S+/g, '')
-      .replace(/-r\s+\S+/g, '')
-      .replace(/(?:-s|--session)\s+\S+/g, '')
-      .replace(/--continue/g, '')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
-    cmd = withOpencodeModel(cmd, cfg?.model);
-    cmd = withOpencodePersonaPrompt(cmd);
-    setTimeout(() => {
-      if (!inst.ws || inst.ws.readyState !== WebSocket.OPEN) return;
-      if (inst.hasLaunchedCli) return;
-      recordLaunchCommand(inst, cmd);
-      inst.ws.send(cmd + "\r");
-      inst.hasLaunchedCli = true;
-      refreshLaunchButton(inst);
-    }, 300);
-    return;
-  }
-  cmd = await applyCodexResume(inst.role, cmd);
-  cmd = await applyOpencodeResume(inst.role, cmd);
-  cmd = withOpencodeModel(cmd, cfg?.model);
-  cmd = withOpencodePersonaPrompt(cmd);
-  // Load saved Claude session for this role (survives terminal remove/re-add)
-  if (!inst.claudeSessionId) {
-    const stored = await new Promise<Record<string, string>>((resolve) => {
-      chrome.storage.local.get('roleClaudeSessions', (r) =>
-        resolve((r as any).roleClaudeSessions || {}),
-      );
-    });
-    if (stored[inst.role!]) inst.claudeSessionId = stored[inst.role!];
-  }
-  if (inst.claudeSessionId && !cmd.includes('--resume') && !cmd.includes('-r ')) {
-    if (!isCodexCommand(cmd) && !isOpenCodeCommand(cmd)) {
-      cmd = cmd.replace('--continue', '').trim() + ` --resume ${inst.claudeSessionId}`;
-    }
-    // codex resume handled by applyCodexResume() below
-  }
+  cmd = await prepareRoleLaunchCommand(inst.role, cmd, cfg, {
+    freshStart,
+    instClaudeSessionId: inst.claudeSessionId,
+  });
   setTimeout(() => {
     if (!inst.ws || inst.ws.readyState !== WebSocket.OPEN) return;
     if (inst.hasLaunchedCli) return; // user beat us to it — don't double-launch
@@ -862,7 +928,7 @@ async function autoLaunchTerminal(inst: TerminalInstance): Promise<void> {
     inst.ws.send(cmd + "\r");
     inst.hasLaunchedCli = true;
     refreshLaunchButton(inst);
-  }, 500);
+  }, freshStart ? 300 : 500);
 }
 
 /**
@@ -1836,10 +1902,9 @@ export function initTerminalUI(inst: TerminalInstance) {
       setTimeout(() => refreshLaunchButton(inst), 2000);
       return;
     }
-    cmd = await applyCodexResume(inst.role, cmd);
-    cmd = await applyOpencodeResume(inst.role, cmd);
-    cmd = withOpencodeModel(cmd, cfg?.model);
-    cmd = withOpencodePersonaPrompt(cmd);
+    cmd = await prepareRoleLaunchCommand(inst.role, cmd, cfg, {
+      instClaudeSessionId: inst.claudeSessionId,
+    });
     recordLaunchCommand(inst, cmd);
     inst.ws.send(cmd + "\r");
     inst.hasLaunchedCli = true;

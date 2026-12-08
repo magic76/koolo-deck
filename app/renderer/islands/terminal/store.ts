@@ -184,6 +184,7 @@ interface AgentUpdateMsg {
   claudeSessionId?: string | null;
   codexSessionId?: string | null;
   openCodeSessionId?: string | null;
+  agySessionId?: string | null;
   activeSubagents?: Array<{ id: string; description: string; startedAt: number | null }>;
   isMessage?: boolean;
   incomingPriority?: 'normal' | 'urgent';
@@ -270,6 +271,9 @@ subscribeWs('agent_update', (raw) => {
         t.openCodeSessionId = undefined;
         // Clear persisted session so next launch starts fresh (no -s resume).
         if (t.role) term.clearRoleOpencodeSession(t.role);
+      }
+      if (typeof msg.agySessionId === 'string' && msg.agySessionId && t.role) {
+        term.saveRoleAgySession(t.role, msg.agySessionId);
       }
       if (typeof msg.codexRolloutPath === 'string' && msg.codexRolloutPath) t.codexRolloutPath = msg.codexRolloutPath;
       else if (msg.codexRolloutPath === null) t.codexRolloutPath = undefined;

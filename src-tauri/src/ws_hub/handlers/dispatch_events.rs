@@ -317,34 +317,13 @@ pub async fn handle_dispatch_event(
                     !prior.is_empty(),
                 );
                 *rec.launch_command.lock().await = command.clone();
-                let is_resume = command.contains("--resume")
-                    || command.contains("--continue")
-                    || command.contains(" -r ")
-                    || command.contains(" resume ");
-                *rec.persona_loaded.lock().await = is_resume;
-                if !is_resume
-                    && command.contains("codex")
-                    && !command.contains("opencode")
-                {
-                    rec.inject_persona(std::time::Duration::from_secs(10), "startup")
-                        .await;
-                }
+                *rec.persona_loaded.lock().await = true;
             }
         }
         "inject_persona" => {
-            let sid = parsed
-                .get("sessionId")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            if let Some(rec) = store.find(&sid).await {
-                let source = parsed
-                    .get("source")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("manual");
-                rec.inject_persona(std::time::Duration::from_secs(6), source)
-                    .await;
-            }
+            // Persona context is synced pre-launch into ~/.koolo-deck/personas
+            // and per-role AGENTS.md / --append-system-prompt-file rather than
+            // typing `load_my_persona()` into the user's terminal.
         }
         // Renderer-originated consensus / topic-board ops.
         "consensus_select"
