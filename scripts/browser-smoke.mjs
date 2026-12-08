@@ -124,21 +124,37 @@ try {
     {role:'persona-agy', command:'agy', cli:'agy', args:['-i','load_my_persona()']},
     {role:'persona-custom', command:'agy -i "custom prompt"', cli:'agy', args:['-i','custom prompt']},
     {role:'persona-resume', command:'claude -c', cli:'claude', args:['-c']},
+    {role:'persona-agy-resume', command:'agy --conversation fake-id', cli:'agy', args:['--conversation','fake-id']},
   ];
   const personaSessions = await page.evaluate(async cases => {
     const { saveAgentRoles } = await import('/islands/settings/store.ts');
-    const { createTerminal, terminals, switchTerminal } = await import('/terminal.ts');
+    const { createTerminal, terminals, switchTerminal, setTerminalRole } = await import('/terminal.ts');
     // Keep a blank shell for cleanup even if this is a completely new UI.
     if (!terminals.size) createTerminal();
-    await saveAgentRoles(cases.map(c => ({
+    await saveAgentRoles([...cases, {role:'persona-unlaunched', command:'claude'}].map(c => ({
       role:c.role, title:c.role, cwd:'~', startCommand:c.command, systemContext:'',
       claudeFlags:'', avatar:'', tag:'worker',
     })));
-    return cases.map(c => {
+    const sessions = cases.map(c => {
       const inst = createTerminal({role:c.role});
       switchTerminal(inst.id);
       return {role:c.role, id:inst.id, sid:inst.sessionId};
     });
+    // Bind a role only AFTER the blank shell's actual spawn event, so no
+    // autoLaunchTerminal runs. This exercises the real unlaunched card.
+    const blank = createTerminal();
+    await new Promise((resolve,reject) => {
+      const timer = setTimeout(() => reject(new Error('blank shell spawn timeout')), 10000);
+      function onMessage(event) {
+        let msg; try {msg=JSON.parse(event.data);} catch {return;}
+        if (msg.type !== 'shell_spawned') return;
+        clearTimeout(timer); blank.ws.removeEventListener('message',onMessage); resolve();
+      }
+      blank.ws.addEventListener('message',onMessage);
+    });
+    setTerminalRole(blank, 'persona-unlaunched');
+    sessions.push({role:'persona-unlaunched',id:blank.id,sid:blank.sessionId});
+    return sessions;
   }, personaCases);
   const personaScreen = role => page.evaluate(async role => {
     const { getScreenText } = await import('/terminal.ts');
@@ -157,7 +173,10 @@ try {
   }
   const target = personaSessions[0], other = personaSessions[3];
   await until(async () => await warning(target.role).count() === 1 && await reload(target.role).isDisabled(), 'fresh Persona warning, MCP not ready');
-  assert.equal(await warning('persona-resume').count(), 0, 'resume has no warning');
+  assert.equal(await warning('persona-resume').count(), 0, 'Claude resume has no warning');
+  assert.equal(await warning('persona-agy-resume').count(), 0, 'agy resume has no warning');
+  await personaCard('persona-unlaunched').waitFor({state:'attached'});
+  assert.equal(await warning('persona-unlaunched').count(), 0, 'unlaunched role has no warning');
   const originalHeight = await personaCard(target.role).evaluate(el => el.getBoundingClientRect().height);
   // A real Hub connection emulates a proxy handshake. Keep it connected
   // across the duplicate launch frame and the user's explicit PTY reload.
@@ -194,12 +213,27 @@ try {
   assert.equal((await personaRecall('missing-persona-' + roundId, true)).role, null, 'unbound marked call is not a persona success');
   assert.equal((await personaRecall(null, false)).role, target.role, 'ordinary recall remains supported');
   assert.equal(await warning(target.role).count(), 1);
-  // Send the same actual launch frame after the proxy has connected.
-  await page.evaluate(async ({id,command}) => {
-    const { terminals, recordLaunchCommand, withPersonaPrompt } = await import('/terminal.ts');
-    recordLaunchCommand(terminals.get(id), withPersonaPrompt(command));
-  }, {id:target.id,command:personaCases[0].command});
-  await until(async () => await reload(target.role).isEnabled(), 'duplicate launch preserves ready proxy');
+  // Reconstruct the exact autoLaunch command, including model quoting,
+  // and wait for the Hub acknowledgement rather than checking stale UI.
+  const duplicateLaunch = () => page.evaluate(async ({id,command,sid}) => {
+    const { terminals, recordLaunchCommand, withPersonaPrompt, withOpencodeModel } = await import('/terminal.ts');
+    const inst = terminals.get(id);
+    const response = new Promise((resolve,reject) => {
+      const timer = setTimeout(() => reject(new Error('duplicate launch acknowledgement timeout')), 5000);
+      function onMessage(event) {
+        let msg; try {msg=JSON.parse(event.data);} catch {return;}
+        if (msg.type !== 'persona_update' || msg.sessionId !== sid) return;
+        clearTimeout(timer); inst.ws.removeEventListener('message',onMessage); resolve(msg);
+      }
+      inst.ws.addEventListener('message',onMessage);
+    });
+    recordLaunchCommand(inst, withPersonaPrompt(withOpencodeModel(command)));
+    return response;
+  }, {id:target.id,sid:target.sid,command:personaCases[0].command});
+  const duplicateReady = await duplicateLaunch();
+  assert.equal(duplicateReady.mcpReady, true, 'duplicate launch preserves ready proxy');
+  assert.equal(duplicateReady.confirmed, false);
+  await until(async () => await reload(target.role).isEnabled(), 'duplicate launch retains enabled reload');
   // A different terminal cannot use the target session/role in a reload.
   await page.evaluate(async ({other,target}) => {
     const { terminals } = await import('/terminal.ts');
@@ -212,19 +246,28 @@ try {
   assert.ok(!(await personaScreen(other.role)).includes('DECK_PERSONA_INPUT:'));
   // No successful tool response yet: an injected prompt alone is not success.
   assert.equal(await warning(target.role).count(), 1);
+  // The SAME proxy connection from before the duplicate must still be
+  // able to confirm, not just a replacement connection with a new generation.
+  assert.equal((await personaRecall(null, true)).role, target.role);
+  await until(async () => await warning(target.role).count() === 0, 'existing proxy confirms after duplicate launch');
+  assert.equal(await warning(other.role).count(), 1);
+  assert.equal(await personaCard(target.role).evaluate(el => el.getBoundingClientRect().height), originalHeight, 'Persona detail does not resize role card');
+  const duplicateConfirmed = await duplicateLaunch();
+  assert.equal(duplicateConfirmed.confirmed, true, 'duplicate frame does not erase confirmation');
+  assert.equal(duplicateConfirmed.mcpReady, true);
+  await page.evaluate(() => window.__personaSmokeSocket.close());
+  await until(async () => page.evaluate(async id => {
+    const { terminals } = await import('/terminal.ts');
+    const t = terminals.get(id);
+    return t?.personaMcpReady === false && t?.personaConfirmed === true;
+  }, target.id), 'proxy disconnect revokes readiness without erasing success');
+  // Exercise the actual binary proxy marker on a different real CLI PTY.
   await page.evaluate(async id => {
     const { terminals } = await import('/terminal.ts');
     terminals.get(id).ws.send('persona-success\r');
-  }, target.id);
-  await until(async () => (await personaScreen(target.role)).includes('DECK_MCP_OK_LOAD_MY_PERSONA') && await warning(target.role).count() === 0, 'real proxy marked recall clears only target card');
-  assert.equal(await warning(other.role).count(), 1);
-  assert.equal(await personaCard(target.role).evaluate(el => el.getBoundingClientRect().height), originalHeight, 'Persona detail does not resize role card');
-  await page.evaluate(async ({id,command}) => {
-    const { terminals, recordLaunchCommand, withPersonaPrompt } = await import('/terminal.ts');
-    recordLaunchCommand(terminals.get(id), withPersonaPrompt(command));
-  }, {id:target.id,command:personaCases[0].command});
-  await sleep(250);
-  assert.equal(await warning(target.role).count(), 0, 'duplicate frame does not erase confirmed Persona');
+  }, other.id);
+  await until(async () => (await personaScreen(other.role)).includes('DECK_MCP_OK_LOAD_MY_PERSONA') && await warning(other.role).count() === 0, 'real proxy marked recall clears the other card');
+  assert.equal(await warning(target.role).count(), 0);
   await page.evaluate(async ids => {
     window.__personaSmokeSocket?.close();
     const { terminals, removeTerminal } = await import('/terminal.ts');

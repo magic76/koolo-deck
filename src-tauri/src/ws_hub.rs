@@ -427,13 +427,9 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                             (&result, mcp_persona.as_ref(), store.find(&caller).await) {
                             // Session IDs can be reused after a fresh PTY. The
                             // original proxy must still belong to this record.
-                            if !Arc::ptr_eq(bound, &rec) {
-                                let resp = json!({ "__mcp": true, "id": id, "data": data });
-                                send_json(&ws_sink, resp).await;
-                                continue;
-                            }
                             let role = rec.role.lock().await.clone();
-                            let current_role = !role.is_empty() && store.find_by_role(&role).await
+                            let current_role = Arc::ptr_eq(bound, &rec)
+                                && !role.is_empty() && store.find_by_role(&role).await
                                 .is_some_and(|current| Arc::ptr_eq(&current, &rec));
                             if current_role && data.get("role").and_then(Value::as_str) == Some(role.as_str())
                                 && data.get("content").and_then(Value::as_str).is_some() {
@@ -458,7 +454,9 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                             .map(String::from);
                         if let Some((old, generation)) = mcp_persona.take() {
                             old.persona.lock().await.detach_mcp(generation);
-                            store.broadcast_json(&old.persona_update().await).await;
+                            if store.find(&old.session_id).await.is_some_and(|current| Arc::ptr_eq(&current, &old)) {
+                                store.broadcast_json(&old.persona_update().await).await;
+                            }
                         }
                         if let Some(sid) = &mcp_session {
                             if let Some(rec) = store.find(sid).await {
