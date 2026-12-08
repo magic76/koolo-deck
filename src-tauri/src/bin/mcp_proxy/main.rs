@@ -55,6 +55,17 @@ fn is_notification(msg: &Value) -> bool {
         .unwrap_or(false)
 }
 
+// Antigravity >=1.4.4 reports both IDs in params._meta. Do not accept a
+// tool argument that merely looks like metadata, or a child conversation.
+fn agy_root_conversation(params: &Value) -> Option<String> {
+    let meta = params.get("_meta")?;
+    let id = meta.get("antigravity.google/conversation_id")?.as_str()?;
+    let root = meta.get("antigravity.google/root_conversation_id")?.as_str()?;
+    let id = uuid::Uuid::parse_str(id).ok()?;
+    let root = uuid::Uuid::parse_str(root).ok()?;
+    (id == root && !id.is_nil()).then(|| id.to_string())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let sid = session_id();
@@ -131,6 +142,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     .to_string();
                 let args = params.get("arguments").cloned().unwrap_or(Value::Null);
 
+                // Agy metadata belongs to the JSON-RPC params, not arguments.
+                // Missing/child metadata must never clear the saved role ID.
+                if let (Some(w), Some(conversation)) = (&ws, agy_root_conversation(&params)) {
+                    w.report_agy_conversation(&conversation).await;
+                }
+
                 // Forward codex rollout _meta threadId (best-effort, deduped in dispatch).
                 if let Some(w) = &ws {
                     if let Some(meta) = args.get("_meta") {
@@ -183,4 +200,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod agy_tests {
+    use super::*;
+    const ROOT: &str = "055a398f-db14-4c5f-abbb-1bf03f8120a7";
+    const CHILD: &str = "155a398f-db14-4c5f-abbb-1bf03f8120a7";
+    fn meta(id: &str, root: &str) -> Value {
+        json!({"antigravity.google/conversation_id":id,"antigravity.google/root_conversation_id":root})
+    }
+    #[test]
+    fn binds_only_confirmed_root_metadata() {
+        assert_eq!(agy_root_conversation(&json!({"_meta":meta(ROOT,ROOT)})).as_deref(),Some(ROOT));
+        assert!(agy_root_conversation(&json!({"_meta":meta(CHILD,ROOT)})).is_none());
+        assert!(agy_root_conversation(&json!({"arguments":{"_meta":meta(ROOT,ROOT)}})).is_none());
+        assert!(agy_root_conversation(&json!({"_meta":{"antigravity.google/conversation_id":ROOT}})).is_none());
+        assert!(agy_root_conversation(&json!({"_meta":meta("deck-session","deck-session")})).is_none());
+        assert!(agy_root_conversation(&json!({})).is_none());
+    }
 }

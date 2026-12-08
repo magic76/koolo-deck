@@ -125,6 +125,7 @@ dependencies = [
  "tauri-plugin-log",
  "tokio",
  "tokio-tungstenite",
+ "toml 1.1.4+spec-1.1.0",
  "uuid",
  "vt100",
 ]

@@ -330,38 +330,51 @@ fn sync_role_persona_files(role: &str, cwd: &str, content: &str, state: &Value) 
     sync_role_persona_files_at(&home, role, cwd, content, state)
 }
 
-pub(crate) fn load_role_persona_doc(role: &str) -> Option<String> {
-    let role_trimmed = role.trim();
-    if role_trimmed.is_empty() {
-        return None;
-    }
-    let home = dirs::home_dir()?;
-    let path = home
-        .join(".koolo-deck/personas")
-        .join(format!("{}.md", sanitize_role_filename(role_trimmed)));
-    if let Ok(text) = fs::read_to_string(&path) {
-        if !text.trim().is_empty() {
-            return Some(text);
+// Agy discovers global custom agents but activates only the explicitly
+// selected main agent. Unlike a global always-on rule, this does not
+// inject another role's Persona into a shared workspace.
+fn prepare_shared_agy_agent(home: &Path, role: &str, doc: &str) -> Result<String, String> {
+    let name = format!("koolo-deck-{:x}", md5::compute(role.as_bytes()));
+    let dir = home.join(".gemini/config/agents");
+    fs::create_dir_all(&dir).map_err(|_| "Cannot create agy agent directory".to_string())?;
+    let path = dir.join(format!("{name}.md"));
+    let marker = "<!-- BEGIN koolo-deck persona -->";
+    let header = format!("---\nname: {name}\ndescription: Koolo Deck managed role\nmainAgent: true\nsubagent: false\n---\n{marker}\n");
+    let text = format!("{header}{doc}<!-- END koolo-deck persona -->\n");
+    match fs::symlink_metadata(&path) {
+        Ok(meta) => {
+            if !meta.is_file() || meta.file_type().is_symlink() {
+                return Err("Agy agent path is not a regular file".into());
+            }
+            let existing = fs::read_to_string(&path).map_err(|_| "Cannot read agy agent".to_string())?;
+            if !existing.starts_with(&header) || !existing.ends_with("<!-- END koolo-deck persona -->\n") {
+                return Err("Agy agent name is already owned by the user".into());
+            }
+            if existing == text { return Ok(name); }
         }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+        Err(_) => return Err("Cannot inspect agy agent".into()),
     }
-    let state = read_state().ok()?;
-    let roles = state.get("agentRoles")?.as_array()?;
-    let entry = roles
-        .iter()
-        .find(|r| r.get("role").and_then(Value::as_str) == Some(role_trimmed))?;
-    let proto = entry.get("protocol").and_then(Value::as_str).unwrap_or("").trim();
-    let sc = entry
-        .get("systemContext")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim();
-    let combined = match (proto.is_empty(), sc.is_empty()) {
-        (true, true) => String::new(),
-        (false, true) => proto.to_string(),
-        (true, false) => sc.to_string(),
-        (false, false) => format!("{proto}\n\n{sc}"),
-    };
-    Some(format_persona_doc(role_trimmed, &combined))
+    let tmp = dir.join(format!(".{name}-{}.tmp", uuid::Uuid::new_v4()));
+    let result = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)] {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts.open(&tmp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        fs::rename(&tmp, &path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+        return Err("Cannot write managed agy agent".into());
+    }
+    Ok(name)
 }
 
 #[tauri::command]
@@ -378,7 +391,15 @@ pub fn prepare_role_persona(args: Value) -> Result<Value, String> {
         .unwrap_or("")
         .to_string();
     let state = read_state().unwrap_or_else(|_| json!({}));
-    sync_role_persona_files(&role, &cwd, &content, &state)
+    let mut result = sync_role_persona_files(&role, &cwd, &content, &state)?;
+    if args.get("agy").and_then(Value::as_bool) == Some(true)
+        && result.get("sharedCwd").and_then(Value::as_bool) == Some(true) {
+        let home = dirs::home_dir().ok_or_else(|| "no HOME".to_string())?;
+        let doc = format_persona_doc(role.trim(), &content);
+        let name = prepare_shared_agy_agent(&home, role.trim(), &doc)?;
+        result["agyAgent"] = json!(name);
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -528,5 +549,29 @@ mod tests {
         assert!(shared_agents.contains("# My Custom Rules\n- keep tests fast"));
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+}
+
+#[cfg(test)]
+mod agy_agent_tests {
+    use super::*;
+    #[test]
+    fn shared_agents_are_role_specific_and_never_overwrite_user_files() {
+        let home = std::env::temp_dir().join(format!("deck-agy-agent-{}",uuid::Uuid::new_v4()));
+        fs::create_dir_all(&home).unwrap();
+        let a = prepare_shared_agy_agent(&home,"alpha","alpha persona\n").unwrap();
+        let b = prepare_shared_agy_agent(&home,"beta","beta persona\n").unwrap();
+        assert_ne!(a,b);
+        let path = home.join(".gemini/config/agents").join(format!("{a}.md"));
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(raw.contains("mainAgent: true"));
+        assert!(raw.contains("subagent: false"));
+        assert!(raw.contains("alpha persona"));
+        assert!(!raw.contains("beta persona"));
+        assert_eq!(prepare_shared_agy_agent(&home,"alpha","alpha persona\n").unwrap(),a);
+        fs::write(&path,"user-owned").unwrap();
+        assert!(prepare_shared_agy_agent(&home,"alpha","replacement").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(),"user-owned");
+        let _ = fs::remove_dir_all(home);
     }
 }
