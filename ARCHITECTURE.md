@@ -154,8 +154,8 @@ Koolo Deck). Explicit binding sidesteps the focus guess.
 `lib.rs::setup()` calls `spawn_ws_hub()`, which binds `127.0.0.1:18316`
 if free; if another instance already holds the port it logs and skips, and
 the renderer just connects to whichever server is already there — no fight
-for the port. The hook receiver listens on `:18317`; the annotate HTTP
-server on `:18382`.
+for the port. Deck uses no Claude, Codex or agy hooks; the annotate HTTP server listens on `:18382`.
+Agy uses workspace AGENTS.md (or a selected per-role custom agent in shared workspaces) for Persona, and root MCP conversation metadata for explicit per-role resume. Statusline is unchanged.
 
 ## Project structure
 
@@ -167,9 +167,9 @@ crew-deck/
 │   ├── src/ws_hub.rs + ws_hub/     # Rust WS hub (:18316): PTY, messaging, memory, Telegram
 │   │   ├── session.rs              # SessionStore, terminals, dispatch state, broadcast_json
 │   │   ├── pty.rs                  # Rust PTY shells
-│   │   ├── hook.rs                 # Claude/Codex hook receiver (:18317)
 │   │   ├── telegram.rs             # Telegram notification + remote command bridge
 │   │   └── handlers/               # messaging, dispatch, plans, consensus, screenshot, …
+│   ├── src/hook_migration.rs       # Remove Deck-owned legacy hooks; backup and retry
 │   ├── src/commands_*.rs           # #[tauri::command] families (fs, net, mem, spawn, misc)
 │   ├── src/bin/mcp_proxy/          # MCP stdio↔ws sidecar (tools.rs + tools/*.rs)
 │   ├── src/bin/mcp_proxy_chatgpt/  # ChatGPT-flavored variant
