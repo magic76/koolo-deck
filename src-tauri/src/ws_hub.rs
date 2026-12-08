@@ -1,14 +1,12 @@
 // Rust WS hub — replaces Node pty-server. Phase A.
 //
 // Bind a TcpListener, accept WS connections, dispatch messages.
-// Test port :18318 (doesn't conflict with running Node pty-server :18316
-// or its hook receiver on :18317). Final switch to :18316 is user-manual.
+// Desktop WS port :18316; isolated browser test port :18318.
 
 mod archive;
 mod context;
 mod dispatch_persist;
 mod handlers;
-mod hook;
 mod mcp;
 mod memory_search;
 mod pty;
@@ -108,10 +106,6 @@ pub async fn run(addr: SocketAddr) -> anyhow::Result<()> {
     dispatch_persist::load_persisted(&store).await;
     // P3 Layer 2: transcript poller. Layer 1 (PTY scan) is in spawn_pump.
     tokio::spawn(context::start_context_poller(store.clone()));
-    // The browser harness uses a separate home and must not bind the desktop hook port.
-    if std::env::var_os("CREW_DECK_BROWSER_TEST").is_none() {
-        tokio::spawn(hook::start_hook_receiver(store.clone()));
-    }
     tokio::spawn(stuck_detector_loop(store.clone()));
     tokio::spawn(spawn_registry_gc_loop());
     tokio::spawn(observer_broadcast_loop(store.clone()));
@@ -434,6 +428,32 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                             .and_then(|v| v.as_str())
                             .map(String::from);
                     }
+                    "agy_conversation" => {
+                        // Bind only to the MCP connection's initialized Deck pane,
+                        // never a sessionId supplied in the event payload.
+                        if let (Some(sid), Some(id)) = (mcp_session.as_deref(),
+                            parsed.get("conversationId").and_then(Value::as_str)) {
+                            if uuid::Uuid::parse_str(id).is_ok() {
+                                if let Some(rec) = store.find(sid).await {
+                                    let role = rec.role.lock().await.clone();
+                                    if !role.is_empty() && store.find_by_role(&role).await
+                                        .is_some_and(|current| current.session_id == rec.session_id) {
+                                        let changed = {
+                                            let mut current = rec.agy_session_id.lock().await;
+                                            if current.as_deref() == Some(id) { false }
+                                            else { *current = Some(id.to_owned()); true }
+                                        };
+                                        if changed {
+                                            emit_to_renderers(&store, "agent_update", json!({
+                                                "role": role, "sessionId": &rec.session_id,
+                                                "agySessionId": id
+                                            })).await;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     "terminal_init" => {
                         // Init and teardown must be ordered across sockets.
                         let lifecycle = store.terminal_lifecycle.lock().await;
@@ -570,7 +590,6 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                                 persona_loaded: Mutex::new(false),
                                 persona_injected_at: Mutex::new(None),
                                 agy_session_id: Mutex::new(None),
-                                agy_injected_conversations: Mutex::new(Vec::new()),
                             });
                             store.register(rec.clone(), intended_role, false).await;
                             let pump = spawn_pump(rx, sid.clone(), ws_sink.clone(), store.clone());

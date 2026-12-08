@@ -180,63 +180,9 @@ async fn run(a: &Args) -> Result<Value, String> {
     }
 }
 
-async fn post_agy_hook(session_id: &str, payload: Value) -> Option<String> {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let port = std::env::var("CREW_DECK_HOOK_PORT").unwrap_or_else(|_| "18317".into());
-    let addr = format!("127.0.0.1:{port}");
-    let body = json!({
-        "sessionId": session_id,
-        "hook": payload,
-    })
-    .to_string();
-    let req = format!(
-        "POST /agy-session HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let fut = async {
-        let mut stream = tokio::net::TcpStream::connect(&addr).await.ok()?;
-        stream.write_all(req.as_bytes()).await.ok()?;
-        stream.flush().await.ok()?;
-        let mut raw = Vec::new();
-        stream.read_to_end(&mut raw).await.ok()?;
-        let text = String::from_utf8_lossy(&raw);
-        let (_, resp_body) = text.split_once("\r\n\r\n")?;
-        let trimmed = resp_body.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_string())
-        }
-    };
-    tokio::time::timeout(std::time::Duration::from_millis(1500), fut)
-        .await
-        .ok()
-        .flatten()
-}
-
-async fn run_agy_hook() {
-    use std::io::Read;
-    let session_id = std::env::var("CREW_DECK_SESSION_ID").unwrap_or_default();
-    if session_id.trim().is_empty() {
-        println!("{{}}");
-        return;
-    }
-    let mut input = String::new();
-    let _ = std::io::stdin().read_to_string(&mut input);
-    let payload: Value = serde_json::from_str(input.trim()).unwrap_or(Value::Null);
-    let resp = post_agy_hook(session_id.trim(), payload)
-        .await
-        .unwrap_or_else(|| "{}".to_string());
-    println!("{resp}");
-}
-
 #[tokio::main]
 async fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
-    if argv.first().map(String::as_str) == Some("agy-hook") {
-        run_agy_hook().await;
-        return;
-    }
     if argv.is_empty() || matches!(argv[0].as_str(), "-h" | "--help" | "help") {
         print_help();
         return;

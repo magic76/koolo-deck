@@ -216,16 +216,6 @@ pub async fn handle_dispatch_event(
                 );
             }
         }
-        "agent_stopped" => {
-            let sid = parsed
-                .get("sessionId")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            if !sid.is_empty() {
-                store.fail_pending_markers(&sid, "TERMINAL_CLOSED").await;
-            }
-        }
         "hot_reload" => {}
         "browser_test_identity" if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() => {
             let reservations = store.by_role.lock().await.clone();
