@@ -43,6 +43,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libasound2-dev build-essential pkg-config curl wget file
+      - name: Build required extension resources
+        run: |
+          npm --prefix extension ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
+          npm --prefix extension run build
       - name: Install isolated Playwright
         run: |
           npm install --prefix "$RUNNER_TEMP/deck-playwright" --no-save --no-package-lock --registry=https://registry.npmjs.org/ playwright@1.61.0
