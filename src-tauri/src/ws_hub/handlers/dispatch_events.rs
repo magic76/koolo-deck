@@ -55,12 +55,16 @@ pub async fn handle_dispatch_event(
                 if text.trim().is_empty() { return Err("Empty prompt".to_string()); }
                 rec.agent_write(&format!("\x1b[200~{text}\x1b[201~")).await?;
                 tokio::time::sleep(std::time::Duration::from_millis(60)).await;
-                rec.agent_write("\r").await
+                rec.agent_write("\r").await.map_err(|e| super::super::agent_detection::after_paste(e, false))
             }.await;
             let response = match result {
                 Ok(()) => json!({"type": "agent_prompt_result", "ok": true}),
-                Err(error) => json!({"type": "agent_prompt_result", "ok": false,
-                    "code": if super::messaging::is_agent_blocked(&error) { "agent_blocked" } else { "write_failed" }}),
+                Err(error) => {
+                    let mut detail = serde_json::from_str::<Value>(&error).ok().filter(Value::is_object)
+                        .unwrap_or_else(|| json!({"ok": false, "code": "write_failed"}));
+                    detail["type"] = json!("agent_prompt_result");
+                    detail
+                },
             };
             send_json(ws_sink, response).await;
             return DispatchAction::Continue;

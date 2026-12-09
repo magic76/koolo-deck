@@ -364,7 +364,11 @@ pub async fn handle_annotation(
         if let Ok(mut ids) = RECENT_IDS.lock() {
             if let Some(ids) = ids.as_mut() { ids.remove(ann_id); }
         }
-        log::warn!("[annotation] prompt not submitted (blocked or write failure)");
+        if super::super::agent_detection::is_after_paste(&error) {
+            log::warn!("[annotation] text pasted; submission incomplete; inspect pane before retry");
+        } else {
+            log::warn!("[annotation] prompt not submitted (blocked or write failure)");
+        }
         return serde_json::from_str(&error).unwrap_or_else(|_| json!({"ok": false, "error": "PTY write failed"}));
     }
 
@@ -506,7 +510,11 @@ pub async fn handle_trace(msg: &Value, rec: Arc<TerminalRecord>) -> Value {
 
     let prompt = blocks.join("\n");
     if let Err(error) = submit_annotation(&rec, &prompt, 150).await {
-        log::warn!("[annotation] trace prompt not submitted (blocked or write failure)");
+        if super::super::agent_detection::is_after_paste(&error) {
+            log::warn!("[annotation] trace text pasted; submission incomplete; inspect pane before retry");
+        } else {
+            log::warn!("[annotation] trace prompt not submitted (blocked or write failure)");
+        }
         return serde_json::from_str(&error).unwrap_or_else(|_| json!({"ok": false, "error": "PTY write failed"}));
     }
     json!({ "ok": true })
@@ -515,7 +523,7 @@ pub async fn handle_trace(msg: &Value, rec: Arc<TerminalRecord>) -> Value {
 async fn submit_annotation(rec: &TerminalRecord, prompt: &str, delay_ms: u64) -> Result<(), String> {
     rec.agent_write(&format!("{PASTE_BEGIN}{prompt}{PASTE_END}")).await?;
     tokio::time::sleep(Duration::from_millis(delay_ms)).await;
-    rec.agent_write("\r").await?;
+    rec.agent_write("\r").await.map_err(|e| super::super::agent_detection::after_paste(e, false))?;
     tokio::time::sleep(Duration::from_millis(100)).await;
-    rec.agent_write("\r").await
+    rec.agent_write("\r").await.map_err(|e| super::super::agent_detection::after_paste(e, true))
 }

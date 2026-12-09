@@ -1289,9 +1289,11 @@ function connectTerminalWs(inst: TerminalInstance) {
       try {
         const result = JSON.parse(data);
         if (result.type === "agent_prompt_result") {
-          if (!result.ok) window.alert(result.code === "agent_blocked"
-            ? "Agent is waiting for approval or input. Respond in the terminal, then resend."
-            : "Agent prompt was not submitted.");
+          if (!result.ok) window.alert(result.pasted
+            ? "Text was pasted, but submission failed. Inspect and clear or explicitly submit residual input before retrying. Do not blindly press Enter."
+            : result.code === "agent_blocked"
+              ? "Agent is waiting for approval or input. Respond in the terminal, then resend."
+              : "Agent prompt was not submitted.");
           return;
         }
       } catch {}

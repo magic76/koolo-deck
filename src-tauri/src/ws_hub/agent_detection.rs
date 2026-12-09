@@ -199,7 +199,12 @@ fn matches_rule(rule: &Rule, text: &str) -> bool {
         rule.all.iter().all(|s| has(s)) &&
         !rule.not.iter().any(|s| has(s)) &&
         (rule.line_any.is_empty() || rule.line_any.iter().any(|s|
-            lines.iter().any(|line| line.eq_ignore_ascii_case(s)))) &&
+            lines.iter().any(|line| {
+                // Match the start of a UI line, optionally preceded by a
+                // known decorative/selection glyph, not arbitrary prompt text.
+                let line = line.trim_start_matches(|c: char| matches!(c, '△' | '❯' | '▸' | '▾' | '◆' | '◇' | '●' | '○' | '⚠' | '\u{fe0f}') || c.is_whitespace());
+                line.to_lowercase().starts_with(&s.to_lowercase())
+            }))) &&
         (rule.last_any.is_empty() || rule.last_any.iter().any(|s|
             last.to_lowercase().contains(&s.to_lowercase()))) &&
         (rule.ends_with.is_empty() || rule.ends_with.iter().any(|s| last.ends_with(s.as_str())))
@@ -264,6 +269,30 @@ fn evaluate(role: &str, agent: &'static str, agent_source: &'static str,
         rule_source: rules.source, region, snippet, description, evaluated, warning: rules.warning.clone() }
 }
 
+/// A paste succeeded but its subsequent submission did not. Do not erase
+/// input with Ctrl+C/Esc: those keys may answer a modal. The user must inspect
+/// the pane and clear or explicitly submit the residual text before retrying.
+pub fn after_paste(error: String, enter_sent: bool) -> String {
+    let mut detail = serde_json::from_str::<Value>(&error)
+        .ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
+    let blocked = detail["code"] == "agent_blocked";
+    detail["ok"] = json!(false);
+    detail["code"] = json!(if blocked { "agent_blocked_after_paste" } else { "submission_failed_after_paste" });
+    detail["pasted"] = json!(true);
+    detail["enter_sent"] = json!(enter_sent);
+    detail["message"] = json!(if enter_sent {
+        "Text was pasted and an Enter was sent, but the remaining submission step failed. Delivery is uncertain. Inspect the pane before any retry; do not blindly press Enter."
+    } else {
+        "Text was pasted but Enter was not successfully sent. Residual text may remain in the input. Inspect and clear it or explicitly submit it before retrying; do not blindly press Enter or resend."
+    });
+    detail.to_string()
+}
+
+pub fn is_after_paste(error: &str) -> bool {
+    serde_json::from_str::<Value>(error).ok().is_some_and(|v|
+        matches!(v["code"].as_str(), Some("agent_blocked_after_paste" | "submission_failed_after_paste")))
+}
+
 /// The caller owns the PTY writer lock. Evaluate immediately before writing,
 /// but do not hold the screen mutex during blocking OS I/O: the reader
 /// must remain able to drain the child. No await between check and write.
@@ -279,7 +308,7 @@ pub fn guarded_write<W: std::io::Write + ?Sized>(
         }
     }
     writer.write_all(bytes).and_then(|_| writer.flush()).map_err(|e| e.to_string())?;
-    screen.lock().unwrap_or_else(|e| e.into_inner()).seen();
+    // Automated delivery is not evidence that the user saw the completed turn.
     Ok(())
 }
 
@@ -443,6 +472,48 @@ description = "blocked"
             guarded_write(&model, "fixture", "claude", "fixture", &rules, &mut writer, b"payload\r").unwrap();
         }
         assert_eq!(&writer, b"payload\rpayload\rpayload\r");
+    }
+
+    #[test]
+    fn blocked_after_paste_reports_residual_input_without_enter() {
+        let rules = Rules::load("claude", None);
+        let model = std::sync::Mutex::new(Model::new(24, 100));
+        model.lock().unwrap().feed(b"? for shortcuts");
+        let mut writer = Vec::new();
+        let paste = b"\x1b[200~draft text\x1b[201~";
+        guarded_write(&model, "fixture", "claude", "fixture", &rules, &mut writer, paste).unwrap();
+        // Simulate the terminal retaining the pasted draft while a modal appears.
+        model.lock().unwrap().feed(b"\x1b[2J\x1b[H> draft text\r\nDo you want to proceed?\r\n1. Yes\r\nEsc to cancel");
+        let error = guarded_write(&model, "fixture", "claude", "fixture", &rules, &mut writer, b"\r").map_err(|e| after_paste(e, false)).unwrap_err();
+        let detail: Value = serde_json::from_str(&error).unwrap();
+        assert_eq!(detail["code"], "agent_blocked_after_paste");
+        assert_eq!(detail["pasted"], true);
+        assert_eq!(detail["enter_sent"], false);
+        assert_eq!(detail["role"], "fixture");
+        assert_eq!(writer.as_slice(), paste);
+        assert!(model.lock().unwrap().parser.screen().contents().contains("draft text"));
+        assert!(is_after_paste(&error));
+        let second = after_paste(json!({"code":"agent_blocked"}).to_string(), true);
+        assert_eq!(serde_json::from_str::<Value>(&second).unwrap()["enter_sent"], true);
+    }
+
+    #[test]
+    fn automated_write_does_not_mark_done_seen() {
+        let rules = Rules::load("claude", None);
+        let model = std::sync::Mutex::new(Model::new(24, 80));
+        {
+            let mut m = model.lock().unwrap();
+            m.feed(b"esc to interrupt");
+            assert_eq!(m.evaluate("fixture", "claude", "fixture", &rules, false, None).state, State::Working);
+            m.feed(b"\x1b[2J\x1b[H? for shortcuts");
+            assert_eq!(m.evaluate("fixture", "claude", "fixture", &rules, false, None).state, State::Done);
+        }
+        let mut writer = Vec::new();
+        guarded_write(&model, "fixture", "claude", "fixture", &rules, &mut writer, b"automatic").unwrap();
+        let mut m = model.lock().unwrap();
+        assert_eq!(m.evaluate("fixture", "claude", "fixture", &rules, false, None).state, State::Done);
+        m.seen();
+        assert_eq!(m.evaluate("fixture", "claude", "fixture", &rules, false, None).state, State::Idle);
     }
 
     #[test]

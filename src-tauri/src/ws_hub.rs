@@ -730,8 +730,10 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                 if let Some(p) = &pty_arc {
                     use std::io::Write;
                     if let Ok(mut w) = p.writer.try_lock() {
-                        let _ = w.write_all(&b);
-                        let _ = w.flush();
+                        if w.write_all(&b).is_ok() {
+                            let _ = w.flush();
+                            if !b.is_empty() { p.mark_seen(); }
+                        }
                     }
                 }
             }

@@ -62,7 +62,7 @@ async fn handle_write_to_terminal(params: &Value, store: &SessionStore) -> Resul
     *rec.last_input_at.lock().await = now;
     rec.agent_write(&paste).await?;
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-    rec.agent_write("\r").await?;
+    rec.agent_write("\r").await.map_err(|e| super::super::agent_detection::after_paste(e, false))?;
     Ok(json!({ "ok": true, "role": role, "bytes": text.len() }))
 }
 
@@ -216,7 +216,7 @@ async fn handle_handoff(
     if let Err(error) = idle_gated_write(store, &target_rec, to_role, &text).await {
         // Failed delivery must not poison the dedup window.
         store.msg_state.recent_sends.lock().await.remove(&dedup_key);
-        if super::messaging::is_agent_blocked(&error) {
+        if super::messaging::is_agent_blocked(&error) || super::super::agent_detection::is_after_paste(&error) {
             eprintln!("[handoff] agent_blocked role={to_role} session={session_id}");
             return Err(error);
         }
@@ -648,7 +648,7 @@ async fn idle_gated_write(
     let paste = format!("{PASTE_BEGIN}{text}{PASTE_END}");
     rec.pty.write_guarded(role, &launch, &paste).await?;
     tokio::time::sleep(Duration::from_millis(150)).await;
-    rec.pty.write_guarded(role, &launch, "\r").await?;
+    rec.pty.write_guarded(role, &launch, "\r").await.map_err(|e| super::super::agent_detection::after_paste(e, false))?;
     Ok(())
 }
 

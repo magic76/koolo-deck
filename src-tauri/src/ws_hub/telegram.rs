@@ -447,6 +447,7 @@ async fn cmd_send(role: &str, body: &str, store: &SessionStore, cfg: &Config) ->
         // Successful delivery is silent; the agent replies via crew MCP.
         Ok(v) if v["delivered"].as_u64() == Some(1) => CmdReply::Silent,
         Ok(_) => CmdReply::Text("Message not delivered.".into()),
+        Err(e) if super::agent_detection::is_after_paste(&e) => CmdReply::Text(format!("Warning: text was pasted into {role}, but submission failed. Residual text may remain. Inspect the terminal and clear it or explicitly submit it before retrying. Do not blindly use /press or resend.")),
         Err(e) if messaging::is_agent_blocked(&e) => CmdReply::Text(format!("Not delivered: {role} is waiting for approval or input. Use /press or /cancel deliberately, then resend.")),
         Err(e) => CmdReply::Text(format!("Not delivered: {e}").chars().take(3800).collect()),
     }
@@ -923,13 +924,17 @@ async fn cmd_explain(
         rec.agent_write(&format!("\x1b[200~{prompt}\x1b[201~")).await?;
         tokio::time::sleep(Duration::from_millis(150)).await;
         if !cfg.is_current() || !rec.pty.has_foreground_agent().await {
-            return Err("Remote control changed or agent left foreground".into());
+            return Err(super::agent_detection::after_paste("Remote control changed or agent left foreground".into(), false));
         }
-        rec.agent_guard().await?;
+        rec.agent_write("\r").await.map_err(|e| super::agent_detection::after_paste(e, false))?;
+        // Only arm a card once the submission actually succeeded.
         crate::ws_hub::handlers::cards::arm_explain(&role, cfg);
-        rec.agent_write("\r").await
+        Ok(())
     }.await;
     if let Err(error) = result {
+        if super::agent_detection::is_after_paste(&error) {
+            return format!("❌ Text was pasted into {role}, but submission failed. Inspect and clear or explicitly submit residual input before retrying. Do not blindly use /press or resend.");
+        }
         if messaging::is_agent_blocked(&error) {
             return format!("❌ {role} is waiting for approval or input. Use /press or /cancel deliberately, then resend.");
         }
