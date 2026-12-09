@@ -108,10 +108,15 @@ impl TerminalRecord {
             None => Ok(()),
         }
     }
-    pub async fn agent_write(&self, data: &str) -> Result<(), String> {
-        let role = self.role.lock().await.clone();
-        let launch = self.launch_command.lock().await.clone();
-        self.pty.write_guarded(&role, &launch, data).await
+    #[track_caller]
+    pub fn agent_write<'a>(&'a self, data: &'a str)
+        -> impl std::future::Future<Output = Result<(), String>> + 'a {
+        let loc = std::panic::Location::caller();
+        async move {
+            let role = self.role.lock().await.clone();
+            let launch = self.launch_command.lock().await.clone();
+            self.pty.write_guarded_from(&role, &launch, data, loc).await
+        }
     }
     pub async fn agent_test_message(&self, text: &str) -> Result<(), String> {
         let role = self.role.lock().await.clone();

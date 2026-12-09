@@ -251,3 +251,33 @@ All registered as the `crew` MCP server; the full list lives in
     `INIT_SCRIPT` in `lib.rs` defines these and translates `onXxx`
     listeners to Tauri `event.listen` names by camel→kebab. Emitted event
     names must match or the listener silently never fires.
+
+
+### Screen-only agent state and write guard (A3)
+
+Each PTY owns a vt100 parser and OSC title for its lifetime, including orphan
+adoption. The reader feeds raw output; resize updates the parser dimensions
+in place. The parser can rebuild from buffered chunks. Dirty screens are
+sampled periodically and evaluated on queries and automated writes. Agent
+identity uses recognized foreground process, then the launch command (including
+Deck's known worker prelude), then shell. Rules are bundled TOML or a complete
+valid local replacement at `~/.koolo-deck/agent-detection/<agent>.toml`;
+invalid/unreadable overrides fall back and appear in Diagnostics.
+
+A manifest contains `[[rules]]` with id, state, priority, region, description,
+and contains/any/all/not conditions. Regions are whole_screen, osc_title, or
+bottom_non_empty_lines(N); line_any, last_any and ends_with can constrain visible
+lines. Highest priority wins, then blocked > working > idle. No hit is unknown.
+Done means an observed working→idle transition while inactive; selection or
+input clears it (rapid transitions between observations may be missed).
+
+`explain_agent_state(role, screen?)` exposes the matching rule and evaluation.
+Automated PTY writes re-evaluate the current screen with the writer locked,
+including each separate Enter. Blocked writes return agent_blocked, no queue
+or retry. Rejected sends remove their dedup key and do not record delivery.
+Explicit user keys/paste and non-text control sequences bypass the guard.
+Idle/done/working/unknown retain the existing 2s quiet/30s wait policy.
+There are no hooks, PTY probe prompts, remote rule downloads or new runtime
+dependencies. Screen inference is not a transactional signal from the CLI:
+output not yet read cannot be detected, and a modal appearing after paste
+will suppress subsequent Enter, not undo already submitted bytes.

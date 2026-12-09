@@ -216,6 +216,10 @@ async fn handle_handoff(
     if let Err(error) = idle_gated_write(store, &target_rec, to_role, &text).await {
         // Failed delivery must not poison the dedup window.
         store.msg_state.recent_sends.lock().await.remove(&dedup_key);
+        if super::messaging::is_agent_blocked(&error) {
+            eprintln!("[handoff] agent_blocked role={to_role} session={session_id}");
+            return Err(error);
+        }
         eprintln!("[handoff] delivery failed role={to_role} session={session_id}: {error}");
         return Err(format!(
             "handoff to '{to_role}' session '{session_id}' failed: {error}"

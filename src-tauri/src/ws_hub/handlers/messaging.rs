@@ -570,7 +570,7 @@ fn role_tag(role: &str) -> Option<String> {
     role_config_value(role, "tag")
 }
 
-pub(super) fn is_agent_blocked(error: &str) -> bool {
+pub(in crate::ws_hub) fn is_agent_blocked(error: &str) -> bool {
     serde_json::from_str::<Value>(error).ok().is_some_and(|v| v["code"] == "agent_blocked")
 }
 

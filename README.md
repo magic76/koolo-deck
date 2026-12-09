@@ -243,3 +243,18 @@ Office, Desktop Pet, Dynamic Island and Deck-specific permission approval are re
 ## Local-only distribution
 
 No hosted updater, usage telemetry or remote configuration sharing is bundled. Build with `./pack.sh` on Apple Silicon macOS and manually install the resulting app. Workspace settings can still be exported and imported locally in Settings.
+
+
+### Agent screen detection (A3)
+
+Deck observes the PTY screen with its existing vt100 parser, not CLI hooks or
+probe prompts. The MCP tool `explain_agent_state(role, screen?)` reports the
+observed state, winning rule, source, matching region, snippet and evaluation.
+An optional sample screen is evaluated without modifying the live terminal.
+Local TOML overrides at `~/.koolo-deck/agent-detection/<agent>.toml` replace
+built-in rules when valid; Diagnostics reports invalid files and fallback.
+There is no remote rule update. Automated prompts are rejected with
+`agent_blocked` while a recognized approval/input modal is visible; nothing is
+queued or retried. Explicit user terminal keys, Telegram /press and /cancel
+remain available. Unknown screens retain the existing time-based idle policy.
+Built-in CLI screen examples require verification on real Mac CLIs.

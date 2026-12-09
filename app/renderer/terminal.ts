@@ -1285,6 +1285,17 @@ function connectTerminalWs(inst: TerminalInstance) {
 
   ws.onmessage = async (event) => {
     const data = event.data as string;
+    if (typeof data === "string" && data.startsWith("{") && data.includes('"agent_prompt_result"')) {
+      try {
+        const result = JSON.parse(data);
+        if (result.type === "agent_prompt_result") {
+          if (!result.ok) window.alert(result.code === "agent_blocked"
+            ? "Agent is waiting for approval or input. Respond in the terminal, then resend."
+            : "Agent prompt was not submitted.");
+          return;
+        }
+      } catch {}
+    }
     if (typeof data === "string" && data.startsWith('{"__mcp":')) {
       _onMcpReceived?.();
       try {
@@ -2426,11 +2437,9 @@ export function focusRoleTerminal(role: string, message?: string): boolean {
     switchTerminal(inst.id);
     const text = (message || '').trim();
     if (text && inst.ws && inst.ws.readyState === WebSocket.OPEN) {
-      // Bracket-paste wrap so multi-word / special chars land as one input
-      // token in the agent CLI, then submit with Enter. Small delay lets the
-      // paste settle before the CR so the TUI doesn't swallow it.
-      inst.ws.send('\x1b[200~' + text + '\x1b[201~');
-      setTimeout(() => { try { inst.ws?.send('\r'); } catch {} }, 60);
+      // External/voice prompt submission is automated, not explicit keys.
+      // The hub checks the screen before the paste and again before Enter.
+      inst.ws.send(JSON.stringify({ type: 'submit_agent_prompt', text }));
     }
     return true;
   }

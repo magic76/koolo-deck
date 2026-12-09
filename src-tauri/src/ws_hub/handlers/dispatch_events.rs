@@ -48,6 +48,23 @@ pub async fn handle_dispatch_event(
             }
             if let Some(rec) = store.find_by_role(&role).await { rec.pty.set_screen_active(true); }
         }
+        "submit_agent_prompt" => {
+            let result = async {
+                let rec = rec_arc.as_ref().ok_or("No terminal")?;
+                let text = parsed.get("text").and_then(Value::as_str).ok_or("No prompt")?;
+                if text.trim().is_empty() { return Err("Empty prompt".to_string()); }
+                rec.agent_write(&format!("\x1b[200~{text}\x1b[201~")).await?;
+                tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+                rec.agent_write("\r").await
+            }.await;
+            let response = match result {
+                Ok(()) => json!({"type": "agent_prompt_result", "ok": true}),
+                Err(error) => json!({"type": "agent_prompt_result", "ok": false,
+                    "code": if super::messaging::is_agent_blocked(&error) { "agent_blocked" } else { "write_failed" }}),
+            };
+            send_json(ws_sink, response).await;
+            return DispatchAction::Continue;
+        }
         "capture_terminal_result" => {
             super::screenshot::resolve_capture_terminal_result(parsed).await;
             return DispatchAction::Continue;

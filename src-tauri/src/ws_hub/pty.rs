@@ -343,22 +343,19 @@ impl Pty {
         let active = model.active();
         model.evaluate(role, agent, source, &rules, active, sample)
     }
-    pub async fn check_agent_guard(&self, role: &str, launch: &str) -> Result<(), String> {
-        match self.explain_screen(role, launch, None).await.blocked_error() {
-            Some(error) => Err(error),
-            None => Ok(()),
-        }
+    /// Automated text only. Explicit user keys use write/write_bytes.
+    #[track_caller]
+    pub fn write_guarded<'a>(&'a self, role: &'a str, launch: &'a str, data: &'a str)
+        -> impl std::future::Future<Output = Result<(), String>> + 'a {
+        self.write_guarded_from(role, launch, data, Location::caller())
     }
 
-    /// Automated text only. Explicit user keys must use write/write_bytes.
-    /// Resolve rules before taking writer lock, then inspect the latest screen
-    /// and write under the same screen lock as the raw output reader.
-    pub async fn write_guarded(&self, role: &str, launch: &str, data: &str) -> Result<(), String> {
+    pub async fn write_guarded_from(&self, role: &str, launch: &str, data: &str,
+        loc: &'static Location<'static>) -> Result<(), String> {
         let (agent, source, rules) = self.detection_rules(launch).await;
         let mut writer = self.writer.lock().await;
-        let mut model = self.screen.lock().unwrap_or_else(|e| e.into_inner());
-        model.guarded_write(role, agent, source, &rules, &mut **writer, data.as_bytes())?;
-        self.record("ws_hub/pty.rs", 0, data.as_bytes(), false);
+        super::agent_detection::guarded_write(&self.screen, role, agent, source, &rules, &mut **writer, data.as_bytes())?;
+        self.record(loc.file(), loc.line(), data.as_bytes(), false);
         Ok(())
     }
 
