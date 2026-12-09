@@ -109,6 +109,17 @@ export interface TelegramConfig {
   hasToken: boolean;
 }
 
+export interface SlackConfig {
+  enabled: boolean;
+  receiveCommands?: boolean;
+  botToken: string;
+  appToken: string;
+  channelId: string;
+  allowedUserId: string;
+  hasBotToken: boolean;
+  hasAppToken: boolean;
+}
+
 export interface StatuslineStatus {
   isCrewInstalled: boolean;
   hasAny: boolean;
@@ -170,6 +181,11 @@ export interface SettingsApi {
   telegramSet?(cfg: { enabled: boolean; receiveCommands: boolean; botToken: string; chatId: string }): Promise<{ ok: boolean; error?: string }>;
   telegramTest?(args?: { botToken?: string; chatId?: string }): Promise<{ ok: boolean; error?: string }>;
   telegramDiscoverChatId?(args?: { botToken?: string }): Promise<{ ok: boolean; error?: string; chatId?: string; firstName?: string; username?: string }>;
+
+  // Slack (Socket Mode)
+  slackGet?(): Promise<SlackConfig>;
+  slackSet?(cfg: { enabled: boolean; receiveCommands: boolean; botToken: string; appToken: string; channelId: string; allowedUserId: string }): Promise<{ ok: boolean; error?: string }>;
+  slackTest?(args?: { botToken?: string; appToken?: string; channelId?: string }): Promise<{ ok: boolean; error?: string }>;
 }
 
 export function getApi(): SettingsApi | null {

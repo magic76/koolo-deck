@@ -5,6 +5,7 @@
   import { onMount } from 'svelte';
   import { getApi } from './store';
   import TelegramConfig from './TelegramConfig.svelte';
+  import SlackConfig from './SlackConfig.svelte';
   import { effectiveLocale } from '../../i18n/locale';
   import { t, strings } from '../../i18n/strings';
 
@@ -49,4 +50,5 @@
   </div>
 
   <TelegramConfig />
+  <SlackConfig />
 </div>

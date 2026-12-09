@@ -434,6 +434,217 @@ fn telegram_request(
     }
 }
 
+fn normalize_slack(raw: Option<&Value>) -> Value {
+    let empty = Map::new();
+    let obj = raw.and_then(value_object).unwrap_or(&empty);
+    json!({
+        "enabled": bool_field(obj, "enabled"),
+        "receiveCommands": bool_field(obj, "receiveCommands"),
+        "botToken": string_field(obj, "botToken"),
+        "appToken": string_field(obj, "appToken"),
+        "channelId": string_field(obj, "channelId"),
+        "allowedUserId": string_field(obj, "allowedUserId"),
+    })
+}
+
+#[tauri::command]
+pub fn slack_get() -> Result<Value, String> {
+    let state = read_state().unwrap_or_else(|_| json!({}));
+    let config = normalize_slack(state.get("slack"));
+    let obj = config
+        .as_object()
+        .ok_or_else(|| "Slack config not an object".to_string())?;
+    let bot_token = string_field(obj, "botToken");
+    let app_token = string_field(obj, "appToken");
+    Ok(json!({
+        "enabled": bool_field(obj, "enabled"),
+        "receiveCommands": bool_field(obj, "receiveCommands"),
+        "botToken": mask_secret(&bot_token, 8, 4),
+        "appToken": mask_secret(&app_token, 8, 4),
+        "channelId": string_field(obj, "channelId"),
+        "allowedUserId": string_field(obj, "allowedUserId"),
+        "hasBotToken": !bot_token.is_empty(),
+        "hasAppToken": !app_token.is_empty(),
+    }))
+}
+
+#[tauri::command]
+pub fn slack_get_full() -> Result<Value, String> {
+    let state = read_state().unwrap_or_else(|_| json!({}));
+    Ok(normalize_slack(state.get("slack")))
+}
+
+#[tauri::command]
+pub fn slack_set(args: Value) -> Result<Value, String> {
+    let next = command_payload(&args);
+    let mut state = read_state().unwrap_or_else(|_| json!({}));
+    if !state.is_object() {
+        state = json!({});
+    }
+    let cur = normalize_slack(state.get("slack"));
+    let cur_obj = cur
+        .as_object()
+        .ok_or_else(|| "Slack config not an object".to_string())?;
+    let next_obj = next.as_object().cloned().unwrap_or_default();
+
+    let incoming_bot = string_field(&next_obj, "botToken");
+    let bot_token = if incoming_bot.is_empty() || looks_masked(&incoming_bot) {
+        string_field(cur_obj, "botToken")
+    } else {
+        incoming_bot.trim().to_string()
+    };
+    let incoming_app = string_field(&next_obj, "appToken");
+    let app_token = if incoming_app.is_empty() || looks_masked(&incoming_app) {
+        string_field(cur_obj, "appToken")
+    } else {
+        incoming_app.trim().to_string()
+    };
+    let channel_id = match next_obj.get("channelId").and_then(Value::as_str) {
+        Some(value) => value.trim().to_string(),
+        None => string_field(cur_obj, "channelId"),
+    };
+    let allowed_user_id = match next_obj.get("allowedUserId").and_then(Value::as_str) {
+        Some(value) => value.trim().to_string(),
+        None => string_field(cur_obj, "allowedUserId"),
+    };
+    let enabled = bool_field(&next_obj, "enabled");
+    let receive_commands = enabled
+        && next_obj
+            .get("receiveCommands")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| bool_field(cur_obj, "receiveCommands"));
+
+    if enabled && !bot_token.is_empty() && !bot_token.starts_with("xoxb-") {
+        return Ok(json!({"ok": false, "error": "Bot token must start with xoxb-"}));
+    }
+    if receive_commands {
+        if !bot_token.starts_with("xoxb-")
+            || !app_token.starts_with("xapp-")
+            || channel_id.is_empty()
+            || allowed_user_id.is_empty()
+        {
+            return Ok(json!({
+                "ok": false,
+                "error": "Remote commands require Bot Token (xoxb-), App Token (xapp-), Channel ID, and Allowed User ID"
+            }));
+        }
+    }
+
+    let next_slack = json!({
+        "enabled": enabled,
+        "receiveCommands": receive_commands,
+        "botToken": bot_token,
+        "appToken": app_token,
+        "channelId": channel_id,
+        "allowedUserId": allowed_user_id,
+    });
+    state
+        .as_object_mut()
+        .ok_or_else(|| "state.json not an object".to_string())?
+        .insert("slack".to_string(), next_slack);
+    write_state(&state)?;
+    Ok(json!({ "ok": true }))
+}
+
+#[tauri::command]
+pub fn slack_test(args: Value) -> Result<Value, String> {
+    let cur = slack_get_full()?;
+    let cur_obj = cur
+        .as_object()
+        .ok_or_else(|| "Slack config not an object".to_string())?;
+    let args_obj = args.as_object().cloned().unwrap_or_default();
+
+    let incoming_bot = string_field(&args_obj, "botToken");
+    let bot_token = if incoming_bot.trim().is_empty() || looks_masked(incoming_bot.trim()) {
+        string_field(cur_obj, "botToken")
+    } else {
+        incoming_bot.trim().to_string()
+    };
+    let incoming_app = string_field(&args_obj, "appToken");
+    let app_token = if incoming_app.trim().is_empty() || looks_masked(incoming_app.trim()) {
+        string_field(cur_obj, "appToken")
+    } else {
+        incoming_app.trim().to_string()
+    };
+    let channel = match args_obj
+        .get("channelId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(value) => value.to_string(),
+        None => string_field(cur_obj, "channelId"),
+    };
+    if bot_token.is_empty() {
+        return Ok(json!({ "ok": false, "error": "bot token (xoxb-) missing" }));
+    }
+    if channel.is_empty() {
+        return Ok(json!({ "ok": false, "error": "channel id missing" }));
+    }
+
+    let post_res = slack_api_post(
+        &bot_token,
+        "chat.postMessage",
+        &json!({
+            "channel": channel,
+            "text": "Koolo Deck — Slack Socket Mode channel test"
+        }),
+    )?;
+    if post_res.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Ok(post_res);
+    }
+    if !app_token.is_empty() {
+        let sock_res = slack_api_post(&app_token, "apps.connections.open", &json!({}))?;
+        if sock_res.get("ok").and_then(Value::as_bool) != Some(true) {
+            let err = sock_res
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("apps.connections.open failed");
+            return Ok(json!({
+                "ok": false,
+                "error": format!("Message sent, but App Token (Socket Mode) check failed: {err}")
+            }));
+        }
+    }
+    Ok(json!({ "ok": true }))
+}
+
+fn slack_api_post(token: &str, method: &str, body: &Value) -> Result<Value, String> {
+    let url = format!("https://slack.com/api/{method}");
+    let body_str = serde_json::to_string(body).map_err(|e| e.to_string())?;
+    let output = Command::new("curl")
+        .arg("-sS")
+        .arg("--max-time")
+        .arg("15")
+        .arg("-X")
+        .arg("POST")
+        .arg("-H")
+        .arg(format!("Authorization: Bearer {token}"))
+        .arg("-H")
+        .arg("Content-Type: application/json; charset=utf-8")
+        .arg("--data")
+        .arg(body_str)
+        .arg(&url)
+        .output()
+        .map_err(|e| format!("failed to run curl: {e}"))?;
+    if !output.status.success() {
+        return Ok(json!({
+            "ok": false,
+            "error": String::from_utf8_lossy(&output.stderr).trim().to_string()
+        }));
+    }
+    let parsed: Value = serde_json::from_slice(&output.stdout)
+        .map_err(|e| format!("slack response parse failed: {e}"))?;
+    if parsed.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+        Ok(json!({ "ok": true, "result": parsed }))
+    } else {
+        Ok(json!({
+            "ok": false,
+            "error": parsed.get("error").and_then(Value::as_str).unwrap_or("slack request failed")
+        }))
+    }
+}
+
 #[derive(Clone)]
 struct DispatchEntry {
     task_id: String,
