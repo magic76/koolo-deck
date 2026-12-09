@@ -6,6 +6,7 @@ import {
   withoutPersonaResume,
   withClaudePersonaFile,
   withAgyResume,
+  withAgyAgent,
 } from './persona-launch.ts';
 
 test('parses supported CLIs across shell prefixes and rejects unsafe shell syntax', () => {
@@ -59,4 +60,16 @@ test('withAgyResume injects --conversation <id> only for interactive agy without
   assert.equal(withAgyResume('agy --conversation old-id', 'conv-1234'), 'agy --conversation old-id');
   assert.equal(withAgyResume('agy -p "hi"', 'conv-1234'), 'agy -p "hi"');
   assert.equal(withAgyResume('agy', ''), 'agy');
+});
+
+test('shared cwd agy selects only its managed agent without a visible prompt', () => {
+  const agent = 'koolo-deck-0123456789abcdef0123456789abcdef';
+  assert.equal(withAgyAgent('agy',agent), `agy --agent ${agent}`);
+  assert.equal(withAgyAgent('agy --conversation conv-123',agent), `agy --agent ${agent} --conversation conv-123`);
+  assert.equal(withAgyAgent('agy --agent mine',agent),'agy --agent mine');
+  assert.equal(withAgyAgent('agy -p "hi"',agent),'agy -p "hi"');
+  assert.equal(withAgyAgent('claude',agent),'claude');
+  assert.equal(withAgyAgent('agy','invalid; echo hi'),'agy');
+  assert.equal(withAgyResume('agy',undefined),'agy');
+  assert.equal(withoutPersonaResume(withAgyResume('agy','conv-123')),'agy');
 });

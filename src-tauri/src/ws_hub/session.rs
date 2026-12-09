@@ -63,15 +63,15 @@ pub struct TerminalRecord {
     pub dispatch_status: Mutex<String>,
     pub task_attempt: Mutex<u32>,
     pub last_task: Mutex<String>,
-    // P0 hook receiver fields
+    // Legacy observation fields retained for PR B
     pub last_user_prompt: Mutex<String>,
     pub current_tool: Mutex<String>,
     pub tool_input: Mutex<serde_json::Value>,
     pub last_stop_at: Mutex<u64>,
     pub last_assistant_message: Mutex<String>,
     pub last_input_at: Mutex<u64>,
-    // lastActivityAt — bumped on every PTY output chunk (pump) and every
-    // hook event. Observers read this via agent_update to decide
+    // lastActivityAt — bumped on every PTY output chunk (pump).
+    // Observers read this via agent_update to decide
     // idle/active; mirrors TS state.ts lastActivityAt.
     pub last_activity_at: Mutex<u64>,
     // Throttle for lastActivityAt broadcasts in the pump (2s per role,
@@ -94,7 +94,6 @@ pub struct TerminalRecord {
     /// asked for it.
     pub persona_injected_at: Mutex<Option<Instant>>,
     pub agy_session_id: Mutex<Option<String>>,
-    pub agy_injected_conversations: Mutex<Vec<String>>,
 }
 
 pub struct OrphanedShell {

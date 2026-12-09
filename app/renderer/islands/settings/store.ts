@@ -129,17 +129,6 @@ export interface McpServerEntry {
   targets: string[];
 }
 
-export interface CodexHooksStatus {
-  allInstalled: boolean;
-  hooks: Array<{
-    name: string;
-    matcher: string;
-    scriptCopied: boolean;
-    wiredInToml: boolean;
-    bundledScriptExists: boolean;
-  }>;
-}
-
 export interface SettingsApi {
   // Context poller
   settingsSetContextPollerEnabled?(enabled: boolean): Promise<{ ok: boolean }>;
@@ -165,16 +154,6 @@ export interface SettingsApi {
   mcpServersEdit?(args: { name: string; config: Record<string, unknown>; targets: string[] }): Promise<{ ok: boolean; error?: string }>;
   prereqCheck?(): Promise<{ xcodeCli: boolean; gitPath?: string; gitWorks?: boolean; isStub?: boolean }>;
   prereqInstallXcodeCli?(): Promise<{ ok: boolean; message?: string; error?: string }>;
-
-  // Claude Code hooks
-  claudeHooksStatus?(): Promise<{ allInstalled: boolean; hooks: Array<{ name: string; matcher: string; scriptCopied: boolean; wiredInSettings: boolean; bundledScriptExists: boolean }> }>;
-  claudeHooksInstall?(): Promise<{ ok: boolean; error?: string }>;
-  claudeHooksUninstall?(): Promise<{ ok: boolean; error?: string }>;
-
-  // Codex CLI hooks
-  codexHooksStatus?(): Promise<CodexHooksStatus>;
-  codexHooksInstall?(): Promise<{ ok: boolean; skipped?: string; error?: string }>;
-  codexHooksUninstall?(): Promise<{ ok: boolean; error?: string }>;
 
   // Extension install
   extensionPath?(): Promise<string>;

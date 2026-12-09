@@ -13,6 +13,7 @@ mod commands_spawn;
 mod crew_cli;
 mod commands_stub;
 mod native_term;
+mod hook_migration;
 pub mod ws_hub;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -25,6 +26,10 @@ pub fn run() {
                         .level(log::LevelFilter::Info)
                         .build(),
                 )?;
+            }
+
+            if let Some(home) = dirs::home_dir() {
+                hook_migration::migrate(&home);
             }
 
             spawn_ws_hub();
@@ -168,12 +173,6 @@ pub fn run() {
             commands_fs::diag_collect,
             commands_fs::diag_reregister_mcp,
             commands_fs::save_avatar,
-            commands_spawn::claude_hooks_status,
-            commands_spawn::claude_hooks_install,
-            commands_spawn::claude_hooks_uninstall,
-            commands_spawn::codex_hooks_status,
-            commands_spawn::codex_hooks_install,
-            commands_spawn::codex_hooks_uninstall,
             commands_spawn::statusline_status,
             commands_spawn::statusline_install,
             commands_spawn::statusline_uninstall,

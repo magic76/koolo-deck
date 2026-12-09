@@ -189,7 +189,7 @@ The Rust WebSocket hub on `127.0.0.1:18316` (replaced Node `pty-server`).
 - `pty.rs` — Rust PTY shells (replaced node-pty).
 - `handlers/` — one module per family (messaging, dispatch, plans, consensus, screenshot, retro, cards…).
 - `telegram.rs` — opt-in Telegram notification + remote command poller.
-- `hook.rs` — Claude/Codex hook receiver on `:18317`.
+- `hook_migration.rs` — conservative removal of legacy Deck-owned hook entries; no hooks are installed. Agy Persona uses workspace AGENTS.md or a selected role-specific custom agent, and per-role resume uses root MCP conversation metadata.
 - `BROWSER_TOOLS` — the set that must route to the companion extension first; falls through to the terminal ws when no companion is online.
 - `dispatchStatus` state machine: `idle → dispatched → running → idle`; first PTY output after dispatch triggers `dispatched → running`.
 - Browser-tool routing lives in `src/bin/mcp_proxy/tools.rs` (`HIDDEN_TOOLS`, `BROWSER_TOOLS`).

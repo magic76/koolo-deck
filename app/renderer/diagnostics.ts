@@ -9,6 +9,7 @@ import { terminals } from './terminal.js';
 
 interface DiagResult {
   timestamp: string;
+  hookWarnings?: string[];
   app: { version: string; packaged: boolean; platform: string; electron: string };
   paths: { userData: string; logs: string; bridgePath: string };
   ptyServer: { port: number; hostedInProcess: boolean; portOwner: string | null };
@@ -77,6 +78,10 @@ function renderSummary(d: DiagResult): string {
     if (codex.warnings?.length) codexDetail += ` · ${codex.warnings.join(' · ')}`;
   }
   rows.push(row('Codex MCP', codexOk, codexDetail));
+  const hookWarnings = d.hookWarnings || [];
+  const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  rows.push(row('Legacy hook references', hookWarnings.length === 0,
+    hookWarnings.length ? hookWarnings.map(escape).join(' · ') : 'No known legacy references'));
   rows.push(row('Terminals connected', wsTotal === 0 || wsActive === wsTotal,
     `${wsActive} / ${wsTotal} have live WebSocket`));
 

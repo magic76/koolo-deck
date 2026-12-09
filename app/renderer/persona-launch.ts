@@ -74,6 +74,7 @@ function resumeFlag(cli: PersonaCli, flag: string): boolean {
 
 function takesValue(cli: PersonaCli, flag: string): boolean {
   if ((cli === 'claude' || cli === 'agy') && flag === '-p') return false;
+  if (cli === 'agy' && ['-r', '--resume'].includes(flag)) return true;
   return valued.has(flag);
 }
 
@@ -172,4 +173,15 @@ export function withAgyResume(command: string, sessionId?: string): string {
   if (!launch || launch.cli !== 'agy' || resumeTokens(launch).length > 0) return command;
   if (!isInteractiveCliLaunch(launch, ['-p', '--print', '--prompt'])) return command;
   return insertAfterPersonaExecutable(command, `--conversation ${id}`);
+}
+
+/** Select only a Deck-managed custom agent, never put Persona text in the PTY.
+ *  An explicit user --agent selection takes precedence. */
+export function withAgyAgent(command: string, agent?: string): string {
+  if (!agent || !/^koolo-deck-[a-f0-9]{32}$/.test(agent)) return command;
+  const launch = parsePersonaLaunch(command);
+  if (!launch || launch.cli !== 'agy') return command;
+  if (launch.args.some(token => flagOf(token.value) === '--agent')) return command;
+  if (!isInteractiveCliLaunch(launch, ['-p', '--print', '--prompt'])) return command;
+  return insertAfterPersonaExecutable(command, `--agent ${agent}`);
 }

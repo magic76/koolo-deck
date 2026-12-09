@@ -58,6 +58,7 @@ import {
   withoutPersonaResume,
   withClaudePersonaFile,
   withAgyResume,
+  withAgyAgent,
 } from "./persona-launch.js";
 // Re-export the public API for callers that used to grab these from
 // terminal.ts (find-bar + grid controls + sidebar).
@@ -831,14 +832,17 @@ export async function applyAgyResume(
 
 export async function syncRolePersonaForLaunch(
   cfg: Pick<RoleConfig, 'role' | 'cwd' | 'protocol' | 'systemContext'> | null | undefined,
-): Promise<{ personaPath?: string; sharedCwd?: boolean }> {
+  agy = false,
+): Promise<{ personaPath?: string; sharedCwd?: boolean; agyAgent?: string }> {
   if (!cfg?.role) return {};
   const api = (window as unknown as {
     crewDeckAPI?: {
-      prepareRolePersona?: (a: { role: string; cwd: string; content: string }) => Promise<{
+      prepareRolePersona?: (a: { role: string; cwd: string; content: string; agy?: boolean }) => Promise<{
         ok?: boolean;
         personaPath?: string;
         sharedCwd?: boolean;
+        agyAgent?: string;
+        warning?: string;
       }>;
     };
   }).crewDeckAPI;
@@ -847,12 +851,14 @@ export async function syncRolePersonaForLaunch(
     const res = await api.prepareRolePersona({
       role: cfg.role,
       cwd: cfg.cwd || '',
+      agy,
       content: effectiveSystemContext({
         protocol: cfg.protocol || '',
         systemContext: cfg.systemContext || '',
       }),
     });
-    return { personaPath: res?.personaPath, sharedCwd: res?.sharedCwd };
+    if (res?.warning) console.warn(`[persona] agy agent skipped for '${cfg.role}':`, res.warning);
+    return { personaPath: res?.personaPath, sharedCwd: res?.sharedCwd, agyAgent: res?.agyAgent };
   } catch (e) {
     console.warn(`[persona] prepareRolePersona failed for '${cfg.role}':`, (e as Error).message);
     return {};
@@ -866,7 +872,7 @@ export async function prepareRoleLaunchCommand(
   opts: { freshStart?: boolean; instClaudeSessionId?: string; roles?: RoleConfig[] } = {},
 ): Promise<string> {
   let cmd = rawCmd.trim();
-  const synced = await syncRolePersonaForLaunch(cfg);
+  const synced = await syncRolePersonaForLaunch(cfg, parsePersonaLaunch(cmd)?.cli === 'agy');
 
   if (opts.freshStart) {
     if (role) await clearRoleAgySession(role);
@@ -893,6 +899,7 @@ export async function prepareRoleLaunchCommand(
   }
 
   cmd = withOpencodeModel(cmd, cfg?.model);
+  if (synced.agyAgent) cmd = withAgyAgent(cmd, synced.agyAgent);
   if (synced.personaPath) {
     cmd = withClaudePersonaFile(cmd, synced.personaPath);
   }
