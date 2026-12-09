@@ -63,6 +63,10 @@
       "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },
     {
+      "name": "explain_agent_state",
+      "source": "src-tauri/src/bin/mcp_proxy/tools/tools_messaging.rs"
+    },
+    {
       "name": "extract_browser_auth",
       "source": "src-tauri/src/bin/mcp_proxy/tools/tools_browser.rs"
     },

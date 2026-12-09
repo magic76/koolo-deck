@@ -1,0 +1,64 @@
+# Independently written, reconstructed CLI screen samples. Verify on Mac with real CLI versions.
+[[rules]]
+id = "claude-approval"
+state = "blocked"
+priority = 100
+region = "bottom_non_empty_lines(8)"
+line_any = ["Do you want to proceed?", "Do you want to make this edit to", "Do you want to create", "Do you want to continue?"]
+all = ["1. Yes","Esc to cancel"]
+last_any = ["Esc to cancel"]
+description = "Approval menu awaiting explicit user input."
+
+[[rules]]
+id = "claude-question"
+state = "blocked"
+priority = 100
+region = "bottom_non_empty_lines(8)"
+line_any = ["Which option do you prefer?"]
+last_any = ["Enter to select"]
+description = "Question menu awaiting an explicit selection."
+
+[[rules]]
+id = "claude-working"
+state = "working"
+priority = 50
+region = "bottom_non_empty_lines(4)"
+last_any = ["esc to interrupt"]
+description = "Interrupt hint in the footer."
+
+[[rules]]
+id = "claude-idle"
+state = "idle"
+priority = 20
+region = "bottom_non_empty_lines(3)"
+last_any = ["? for shortcuts"]
+description = "Normal input footer."
+
+[[rules]]
+id = "claude-plan-approval"
+state = "blocked"
+priority = 100
+region = "bottom_non_empty_lines(12)"
+contains = "Would you like to proceed?"
+any = ["1. Yes","2. Yes"]
+last_any = ["Esc to cancel","ctrl+g to edit in","ctrl-g to edit in","Enter to continue"]
+description = "Plan approval awaits explicit choice."
+
+[[rules]]
+id = "claude-bypass-warning"
+state = "blocked"
+priority = 100
+region = "bottom_non_empty_lines(16)"
+contains = "Claude Code running in Bypass Permissions mode"
+all = ["No, exit","Yes, I accept"]
+last_any = ["Enter to confirm","Esc to cancel"]
+description = "Bypass-permissions warning requires confirmation."
+
+[[rules]]
+id = "claude-folder-trust"
+state = "blocked"
+priority = 100
+region = "bottom_non_empty_lines(12)"
+all = ["Yes, I trust this folder","No, exit"]
+last_any = ["Enter to confirm","Esc to cancel"]
+description = "Workspace trust choices await confirmation."

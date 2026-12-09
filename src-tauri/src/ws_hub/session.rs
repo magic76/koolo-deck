@@ -96,6 +96,35 @@ pub struct TerminalRecord {
     pub agy_session_id: Mutex<Option<String>>,
 }
 
+impl TerminalRecord {
+    pub async fn explain_agent(&self, sample: Option<&str>) -> super::agent_detection::Explanation {
+        let role = self.role.lock().await.clone();
+        let launch = self.launch_command.lock().await.clone();
+        self.pty.explain_screen(&role, &launch, sample).await
+    }
+    pub async fn agent_guard(&self) -> Result<(), String> {
+        match self.explain_agent(None).await.blocked_error() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+    #[track_caller]
+    pub fn agent_write<'a>(&'a self, data: &'a str)
+        -> impl std::future::Future<Output = Result<(), String>> + 'a {
+        let loc = std::panic::Location::caller();
+        async move {
+            let role = self.role.lock().await.clone();
+            let launch = self.launch_command.lock().await.clone();
+            self.pty.write_guarded_from(&role, &launch, data, loc).await
+        }
+    }
+    pub async fn agent_test_message(&self, text: &str) -> Result<(), String> {
+        let role = self.role.lock().await.clone();
+        let launch = self.launch_command.lock().await.clone();
+        self.pty.write_test_message(text, &role, &launch).await.map_err(|e| e.to_string())
+    }
+}
+
 pub struct OrphanedShell {
     pub record: Arc<TerminalRecord>,
     pub killed_at: Instant,

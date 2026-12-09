@@ -2229,6 +2229,7 @@ pub fn diag_collect(app: tauri::AppHandle) -> Result<Value, String> {
     Ok(json!({
         "timestamp": iso_timestamp(),
         "hookWarnings": crate::hook_migration::diagnostics(&home),
+        "agentDetection": crate::ws_hub::agent_detection::diagnostics(&home),
         "app": {
             "version": app.package_info().version.to_string(),
             "packaged": !cfg!(debug_assertions),

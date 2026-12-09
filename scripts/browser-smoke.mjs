@@ -587,6 +587,25 @@ try {
     }, {name}), 'role name and cwd persisted');
     assert.equal(await cwdInput.inputValue(), '/tmp');
   }
+  // A3: deterministic modal simulation in the isolated HOME. A title
+  // override lets the real test shell act as blocked without running an AI CLI.
+  await write('testa', "mkdir -p \"$HOME/.koolo-deck/agent-detection\"; printf '%s\\n' '[[rules]]' 'id = \"smoke-approval\"' 'state = \"blocked\"' 'priority = 100' 'region = \"osc_title\"' 'contains = \"DECK_SMOKE_BLOCK\"' 'description = \"isolated fixture\"' > \"$HOME/.koolo-deck/agent-detection/shell.toml\"; printf '%s%s\\n' RULE_ READY");
+  await until(async () => (await screen('testa')).includes('RULE_READY'), 'screen override ready');
+  await write('testb', "printf '\\033]2;DECK_SMOKE_BLOCK\\007'; printf '%s%s\\n' SCREEN_ BLOCKED");
+  await until(async () => (await screen('testb')).includes('SCREEN_BLOCKED'), 'blocked title emitted');
+  await expectMcp('testa', 'explain_agent_state', {role:'testb'}, {label:'SCREEN_EXPLAIN',state:'blocked',ruleId:'smoke-approval'});
+  const blockedArgs = {to:'testb',content:'A3_BLOCKED_PAYLOAD'};
+  await expectMcp('testa', 'send_message', blockedArgs, {label:'SCREEN_SEND_BLOCKED',error:'agent_blocked'});
+  await expectMcp('testa', 'send_message', blockedArgs, {label:'SCREEN_RETRY_BLOCKED',error:'agent_blocked'});
+  await expectMcp('testa', 'handoff', {to:'testb',summary:'A3_BLOCKED_HANDOFF'}, {label:'SCREEN_HANDOFF_BLOCKED',error:'agent_blocked'});
+  await expectMcp('testa', 'write_to_terminal', {role:'testb',text:'A3_BLOCKED_WRITE'}, {label:'SCREEN_WRITE_BLOCKED',error:'agent_blocked'});
+  assert.ok(!(await screen('testb')).includes('A3_BLOCKED_'), 'blocked calls did not write their text');
+  // Explicit user input remains possible even while the override says blocked.
+  await write('testb', "printf '\\033]2;DECK_SMOKE_CLEAR\\007'; printf '%s%s\\n' SCREEN_ CLEARED");
+  await until(async () => (await screen('testb')).includes('SCREEN_CLEARED'), 'explicit user keys clear modal');
+  await expectMcp('testa', 'explain_agent_state', {role:'testb'}, {label:'SCREEN_UNKNOWN',state:'unknown'});
+  await expectMcp('testa', 'send_message', blockedArgs, {label:'SCREEN_RETRY_OK',delivered:1,notDeduplicated:true});
+  await until(async () => (await screen('testb')).includes('A3_BLOCKED_PAYLOAD'), 'retry really delivered');
   console.log('DECK_BROWSER_SMOKE_PASS round ' + round);
 } catch (error) {
   if (page) {

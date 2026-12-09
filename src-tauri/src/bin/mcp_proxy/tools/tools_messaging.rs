@@ -5,6 +5,18 @@ use crate::tools::ToolDef;
 pub fn tools() -> Vec<ToolDef> {
     vec![
         ToolDef {
+            name: "explain_agent_state",
+            description: "Explain screen-only agent state for a role (working, blocked, idle, done, unknown). Includes winning rule, source, region, limited matching text and all evaluated rules. Optional screen sample tests rules without changing the live screen. If blocked, ask the user to answer the prompt; never auto-approve or retry.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "role": {"type": "string"},
+                    "screen": {"type": "string", "description": "Optional fixture text instead of live PTY screen."}
+                },
+                "required": ["role"]
+            }),
+        },
+        ToolDef {
             name: "send_message",
             description: "Fire-and-forget to `to`: agent role, \"user\" (routes to app/Telegram), or \"tag:<name>\". 30s dedup. Blocking replies → send_message_and_wait. Task dispatch → handoff.\n\nNo broadcast: `to:\"*\"` is rejected. To reach several roles, call this once per role — a message every terminal receives pulls in agents the topic doesn't concern, and their replies feed back to you.",
             input_schema: json!({
