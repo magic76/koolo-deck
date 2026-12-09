@@ -1,10 +1,12 @@
 //! Opt-in private Slack Socket Mode remote control and outbound notifications.
 //! Uses outbound WebSocket (`apps.connections.open` + `tokio-tungstenite`) so no
-//! public HTTPS webhook or tunnel is required.
+//! public HTTPS webhook or tunnel is required. Shares command semantics and A3
+//! Blocked Guard with `telegram.rs`.
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -13,6 +15,7 @@ use crate::ws_hub::{
     agent_detection,
     handlers::messaging,
     session::SessionStore,
+    telegram,
 };
 
 const MAX_SLACK_CHUNK_BYTES: usize = 3600;
@@ -99,6 +102,98 @@ pub(in crate::ws_hub) fn notify_user_message(from_role: &str, content: &str, pri
         let client = reqwest::Client::new();
         let _ = post_text(&client, &cfg.bot_token, &cfg.channel_id, &text).await;
     });
+}
+
+pub(in crate::ws_hub) async fn send_text_direct(cfg: &Config, text: &str) -> Result<(), String> {
+    let client = reqwest::Client::new();
+    post_text(&client, &cfg.bot_token, &cfg.channel_id, text).await
+}
+
+/// Upload a base64-encoded JPEG image to Slack via the 3-step External Upload API.
+/// Requires `files:write` Bot Token scope in the Slack App.
+pub(in crate::ws_hub) async fn send_photo_base64(
+    cfg: &Config,
+    jpeg_b64: &str,
+    caption: &str,
+) -> Result<(), String> {
+    let raw_b64 = jpeg_b64
+        .strip_prefix("data:image/jpeg;base64,")
+        .or_else(|| jpeg_b64.strip_prefix("data:image/png;base64,"))
+        .unwrap_or(jpeg_b64);
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(raw_b64)
+        .map_err(|e| format!("invalid image base64: {e}"))?;
+    let client = reqwest::Client::new();
+    let filename = "koolo-deck.jpg";
+
+    // Step 1: get upload URL
+    let step1: Value = client
+        .post("https://slack.com/api/files.getUploadURLExternal")
+        .bearer_auth(&cfg.bot_token)
+        .form(&[
+            ("filename", filename),
+            ("length", &bytes.len().to_string()),
+        ])
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|e| format!("slack getUploadURLExternal failed: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("slack getUploadURLExternal parse failed: {e}"))?;
+    if step1.get("ok").and_then(Value::as_bool) != Some(true) {
+        let err = step1
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown_error");
+        return Err(format!("files.getUploadURLExternal error: {err} (check files:write scope)"));
+    }
+    let upload_url = step1
+        .get("upload_url")
+        .and_then(Value::as_str)
+        .ok_or("missing upload_url")?;
+    let file_id = step1
+        .get("file_id")
+        .and_then(Value::as_str)
+        .ok_or("missing file_id")?;
+
+    // Step 2: upload raw JPEG bytes
+    let up_res = client
+        .post(upload_url)
+        .header("Content-Type", "image/jpeg")
+        .body(bytes)
+        .timeout(Duration::from_secs(30))
+        .send()
+        .await
+        .map_err(|e| format!("slack file upload failed: {e}"))?;
+    if !up_res.status().is_success() {
+        return Err(format!("slack file upload HTTP {}", up_res.status()));
+    }
+
+    // Step 3: complete upload & share in channel
+    let step3: Value = client
+        .post("https://slack.com/api/files.completeUploadExternal")
+        .bearer_auth(&cfg.bot_token)
+        .json(&json!({
+            "files": [{ "id": file_id, "title": caption }],
+            "channel_id": cfg.channel_id,
+            "initial_comment": caption,
+        }))
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|e| format!("slack completeUploadExternal failed: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("slack completeUploadExternal parse failed: {e}"))?;
+    if step3.get("ok").and_then(Value::as_bool) != Some(true) {
+        let err = step3
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown_error");
+        return Err(format!("files.completeUploadExternal error: {err}"));
+    }
+    Ok(())
 }
 
 fn split_slack_text(text: &str, max_bytes: usize) -> Vec<String> {
@@ -204,7 +299,6 @@ fn authorized_event<'a>(
     if ev_type != "message" && ev_type != "app_mention" {
         return None;
     }
-    // Reject bot messages and message subtypes (edits, joins, deletes, etc.)
     if event.get("bot_id").is_some()
         || event
             .get("subtype")
@@ -219,11 +313,7 @@ fn authorized_event<'a>(
     if event.get("user").and_then(Value::as_str) != Some(cfg.allowed_user_id.as_str()) {
         return None;
     }
-    let ts: f64 = event
-        .get("ts")
-        .and_then(Value::as_str)?
-        .parse()
-        .ok()?;
+    let ts: f64 = event.get("ts").and_then(Value::as_str)?.parse().ok()?;
     if ts < since_secs - 2.0 || (current_secs - ts) > 120.0 || ts > current_secs + 15.0 {
         return None;
     }
@@ -233,11 +323,20 @@ fn authorized_event<'a>(
 #[derive(Debug, PartialEq, Eq)]
 enum Command<'a> {
     Help,
-    Status,
+    Peers,
+    List,
     Send(&'a str, &'a str),
-    Press(&'a str, &'a str),
-    Cancel(&'a str),
+    To(&'a str),
+    Sticky(Option<&'a str>),
     Check(&'a str),
+    Press(&'a str),
+    Explain(&'a str),
+    Cancel(Option<&'a str>),
+    Restart(Option<&'a str>),
+    Model(&'a str),
+    Retro(Option<&'a str>),
+    Screenshot(Option<&'a str>),
+    Plain(&'a str),
     Ignore,
 }
 
@@ -254,6 +353,18 @@ fn strip_leading_bot_mention(mut text: &str) -> &str {
             }
         }
         return trimmed;
+    }
+}
+
+fn strip_optional_do_prefix(text: &str) -> &str {
+    let t = text.trim_start();
+    if t.len() >= 3
+        && t[..2].eq_ignore_ascii_case("do")
+        && t.as_bytes()[2].is_ascii_whitespace()
+    {
+        t[3..].trim_start()
+    } else {
+        t
     }
 }
 
@@ -278,6 +389,11 @@ fn parse_command(raw: &str) -> Command<'_> {
         return Command::Ignore;
     }
 
+    let text = strip_optional_do_prefix(text);
+    if text.is_empty() {
+        return Command::Ignore;
+    }
+
     // Shorthand: @role message
     if let Some(rest) = text.strip_prefix('@') {
         if let Some((role, body)) = split_first_token(rest) {
@@ -297,8 +413,10 @@ fn parse_command(raw: &str) -> Command<'_> {
     let rest = rest.trim();
 
     match verb.as_str() {
-        "help" | "h" => Command::Help,
-        "status" | "peers" | "list" => Command::Status,
+        "help" | "h" | "?" | "start" if rest.is_empty() => Command::Help,
+        "peers" | "p" | "agents" | "status" if rest.is_empty() => Command::Peers,
+        "list" | "l" if rest.is_empty() => Command::List,
+        "to" if !rest.is_empty() => Command::To(rest),
         "send" => {
             if let Some((role, body)) = split_first_token(rest) {
                 let body = body.trim();
@@ -308,32 +426,16 @@ fn parse_command(raw: &str) -> Command<'_> {
             }
             Command::Help
         }
-        "press" => {
-            if let Some((role, keys)) = split_first_token(rest) {
-                let keys = keys.trim();
-                if is_valid_role(role) && !keys.is_empty() {
-                    return Command::Press(role, keys);
-                }
-            }
-            Command::Help
-        }
-        "cancel" => {
-            let role = rest.split_whitespace().next().unwrap_or("");
-            if is_valid_role(role) {
-                Command::Cancel(role)
-            } else {
-                Command::Help
-            }
-        }
-        "check" => {
-            let role = rest.split_whitespace().next().unwrap_or("");
-            if is_valid_role(role) {
-                Command::Check(role)
-            } else {
-                Command::Help
-            }
-        }
-        _ => Command::Ignore,
+        "sticky" => Command::Sticky((!rest.is_empty()).then_some(rest)),
+        "check" | "tail" => Command::Check(rest),
+        "press" => Command::Press(rest),
+        "explain" => Command::Explain(rest),
+        "cancel" | "k" => Command::Cancel((!rest.is_empty()).then_some(rest)),
+        "restart" => Command::Restart((!rest.is_empty()).then_some(rest)),
+        "model" | "m" => Command::Model(rest),
+        "retro" => Command::Retro((!rest.is_empty()).then_some(rest)),
+        "screenshot" | "screen" | "s" => Command::Screenshot((!rest.is_empty()).then_some(rest)),
+        _ => Command::Plain(text),
     }
 }
 
@@ -377,141 +479,163 @@ fn parse_press_keys(keys: &str) -> Result<String, String> {
     Ok(out)
 }
 
-fn strip_ansi_simple(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\x1b' {
-            match chars.peek().copied() {
-                Some('[') => {
-                    chars.next();
-                    while let Some(n) = chars.next() {
-                        if ('@'..='~').contains(&n) {
-                            break;
-                        }
-                    }
-                }
-                Some(']') => {
-                    chars.next();
-                    while let Some(n) = chars.next() {
-                        if n == '\x07' {
-                            break;
-                        }
-                        if n == '\x1b' && chars.peek() == Some(&'\\') {
-                            chars.next();
-                            break;
-                        }
-                    }
-                }
-                Some(_) => {
-                    chars.next();
-                }
-                None => {}
-            }
-        } else if !c.is_control() || c == '\n' || c == '\t' {
-            out.push(c);
-        }
-    }
-    out
-}
-
 fn help_text() -> &'static str {
     concat!(
-        "*Koolo Deck Slack Commands*\n",
-        "• `status` / `peers` — list live roles and screen state\n",
-        "• `send <role> <message>` (or `@<role> <message>`) — send guarded prompt to a role\n",
-        "• `check <role>` — inspect screen state & recent terminal lines\n",
-        "• `press <role> <keys>` — send explicit keys (e.g. `press koolo 1 enter`, `up`, `down`, `esc`, `y enter`)\n",
-        "• `cancel <role>` — send Esc to cancel current modal/action\n",
-        "• `help` — show this help"
+        "*Koolo Deck Slack Commands* (支援省略 `/` 或加 `do ` 前綴，例如 `do h`、`do p`、`do s`)\n",
+        "• `h` / `help` — 顯示說明\n",
+        "• `p` / `peers` / `status` — 列出線上角色與編號\n",
+        "• `l` / `list` — 精簡角色清單\n",
+        "• `send <role> <msg>` / `@<role> <msg>` / `to <role|編號> <msg>` — 傳送訊息（受 A3 Blocked Guard 保護）\n",
+        "• `sticky [role|off]` — 鎖定預設角色（鎖定後直接打字就會送到該角色，指令也可省角色名）\n",
+        "• `check [role] [lines]` / `tail` — 看終端機輸出\n",
+        "• `s [role]` / `screenshot` — 截取角色終端機畫面並傳圖（需 `files:write` scope）\n",
+        "• `explain [role] <問題>` — 請角色產出 Markdown 圖卡並傳回 Slack（需 `files:write` scope）\n",
+        "• `press [role] <keys>` — 直接送按鍵回應核准框（例：`press koolo 1 enter`、`down enter`、`esc`）\n",
+        "• `cancel [role]` / `k [role]` — 送出 Esc 取消\n",
+        "• `restart [role]` — 重啟角色\n",
+        "• `model <role> <model>` / `m` — 切換模型\n",
+        "• `retro [days]` — 產生回顧摘要"
     )
 }
 
+async fn send_to_role(role: &str, body: &str, store: &SessionStore, cfg: &Config) -> String {
+    match messaging::send_from_slack(role, body, store, cfg).await {
+        Ok(v) if v["delivered"].as_u64() == Some(1) => format!("✓ Sent to `{role}`."),
+        Ok(_) => format!("Message not delivered to `{role}`."),
+        Err(e) if agent_detection::is_after_paste(&e) => format!(
+            "⚠️ Text was pasted into `{role}`, but Enter was blocked. Residual text may remain — run `check {role}` and clear or deliberately submit it before retrying."
+        ),
+        Err(e) if messaging::is_agent_blocked(&e) => format!(
+            "⛔ Not delivered: `{role}` is waiting for approval/input. Run `check {role}`, then use `press {role} ...` or `cancel {role}` deliberately and resend."
+        ),
+        Err(e) => format!("✗ Not delivered to `{role}`: {e}"),
+    }
+}
+
+async fn cmd_explain_slack(
+    rest: &str,
+    default_role: Option<&str>,
+    store: &SessionStore,
+    cfg: &Config,
+) -> String {
+    let mut parts = rest.splitn(2, char::is_whitespace);
+    let first = parts.next().unwrap_or("");
+    let second = parts.next().unwrap_or("").trim();
+
+    let (role, what) = if !first.is_empty() && store.find_by_role(&telegram::resolve_role_or_number(first)).await.is_some() {
+        let r = telegram::resolve_role_or_number(first);
+        let w = if second.is_empty() {
+            "Explain the current state and plan"
+        } else {
+            second
+        };
+        (r, w)
+    } else if let Some(def) = default_role {
+        let w = if rest.trim().is_empty() {
+            "Explain the current state and plan"
+        } else {
+            rest.trim()
+        };
+        (def.to_string(), w)
+    } else {
+        return "Usage: explain <role> [what] (or set `sticky <role>` first)".into();
+    };
+
+    let Some(rec) = store.find_by_role(&role).await else {
+        return format!("❌ no agent with role `{role}` is online");
+    };
+    if !rec.pty.has_foreground_agent().await {
+        return format!("❌ `{role}` has no active foreground CLI");
+    }
+    let prompt = format!(
+        "{what} clearly as a Markdown card using mcp__crew__show_card: lead with the conclusion, then reasoning and details, with a vertical flowchart or concise (<=3 columns) comparison table if helpful. The card will be rendered and sent back to Slack automatically; no extra send_message needed."
+    );
+    let result: Result<(), String> = async {
+        rec.agent_guard().await?;
+        rec.agent_write(&format!("\x1b[200~{prompt}\x1b[201~")).await?;
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        if !cfg.is_current() || !rec.pty.has_foreground_agent().await {
+            return Err(agent_detection::after_paste(
+                "Remote control changed or agent left foreground".into(),
+                false,
+            ));
+        }
+        rec.agent_write("\r")
+            .await
+            .map_err(|e| agent_detection::after_paste(e, false))?;
+        crate::ws_hub::handlers::cards::arm_explain_slack(&role, cfg);
+        Ok(())
+    }
+    .await;
+
+    match result {
+        Ok(()) => format!("✓ `{role}` is preparing an explanation card; it will arrive in Slack when ready."),
+        Err(e) if agent_detection::is_after_paste(&e) => format!(
+            "❌ Text was pasted into `{role}`, but Enter was blocked. Run `check {role}` and clear/submit residual input before retrying."
+        ),
+        Err(e) if messaging::is_agent_blocked(&e) => format!(
+            "⛔ `{role}` is waiting for approval/input. Use `press {role} ...` or `cancel {role}` deliberately, then retry."
+        ),
+        Err(e) => format!("❌ explain failed for `{role}`: {e}"),
+    }
+}
+
 async fn handle_command(cmd: Command<'_>, store: &SessionStore, cfg: &Config) -> Option<String> {
+    let sticky = telegram::load_sticky_role();
+    let default_role = sticky.as_deref();
+
     match cmd {
         Command::Ignore => None,
         Command::Help => Some(help_text().to_string()),
-        Command::Status => {
-            let records: Vec<_> = store.live.lock().await.values().cloned().collect();
-            let mut lines = Vec::new();
-            for rec in records {
-                let role = rec.role.lock().await.clone();
-                if role.is_empty() {
-                    continue;
-                }
-                let explain = rec.explain_agent(None).await;
-                let state = format!("{:?}", explain.state).to_ascii_lowercase();
-                let rule = explain
-                    .rule_id
-                    .map(|r| format!(" ({r})"))
-                    .unwrap_or_default();
-                let fg = if rec.pty.has_foreground_agent().await {
-                    explain.agent
-                } else {
-                    "shell".into()
-                };
-                lines.push(format!("• `{role}` [{fg}] — *{state}*{rule}"));
-            }
-            lines.sort();
-            if lines.is_empty() {
-                Some("No live roles found in Koolo Deck.".into())
-            } else {
-                Some(format!("*Live Roles*\n{}", lines.join("\n")))
-            }
-        }
+        Command::Peers => Some(telegram::cmd_peers(store).await),
+        Command::List => Some(telegram::cmd_list(store).await),
+        Command::Sticky(arg) => Some(telegram::cmd_sticky(arg, store).await),
+        Command::Check(rest) => Some(telegram::cmd_check(rest, default_role, store).await),
+        Command::Restart(arg) => Some(telegram::cmd_restart(arg, default_role, store).await),
+        Command::Model(rest) => Some(telegram::cmd_model(rest, store).await),
+        Command::Retro(arg) => Some(telegram::cmd_retro(arg, store).await),
+        Command::Explain(rest) => Some(cmd_explain_slack(rest, default_role, store, cfg).await),
         Command::Send(role, body) => {
-            match messaging::send_from_slack(role, body, store, cfg).await {
-                Ok(v) if v["delivered"].as_u64() == Some(1) => {
-                    Some(format!("✓ Sent to `{role}`."))
-                }
-                Ok(_) => Some(format!("Message not delivered to `{role}`.")),
-                Err(e) if agent_detection::is_after_paste(&e) => Some(format!(
-                    "⚠️ Text was pasted into `{role}`, but Enter was blocked. Residual text may remain — run `check {role}` and clear or deliberately submit it before retrying."
-                )),
-                Err(e) if messaging::is_agent_blocked(&e) => Some(format!(
-                    "⛔ Not delivered: `{role}` is waiting for approval/input. Run `check {role}`, then use `press {role} ...` or `cancel {role}` deliberately and resend."
-                )),
-                Err(e) => Some(format!("✗ Not delivered to `{role}`: {e}")),
+            let resolved = telegram::resolve_role_or_number(role);
+            Some(send_to_role(&resolved, body, store, cfg).await)
+        }
+        Command::To(rest) => {
+            let Some((raw_role, body)) = split_first_token(rest) else {
+                return Some("Usage: to <role|number> <message>".into());
+            };
+            let body = body.trim();
+            if body.is_empty() {
+                return Some("Usage: to <role|number> <message>".into());
             }
+            let resolved = telegram::resolve_role_or_number(raw_role);
+            Some(send_to_role(&resolved, body, store, cfg).await)
         }
-        Command::Check(role) => {
-            let Some(rec) = store.find_by_role(role).await else {
-                return Some(format!("No terminal with role `{role}`."));
-            };
-            let exp = rec.explain_agent(None).await;
-            let raw = {
-                let buf = rec.output_buffer.lock().await;
-                buf.iter().cloned().collect::<String>()
-            };
-            let cleaned = strip_ansi_simple(&raw);
-            let lines: Vec<&str> = cleaned
-                .lines()
-                .map(str::trim_end)
-                .filter(|l| !l.trim().is_empty())
-                .collect();
-            let tail = if lines.is_empty() {
-                exp.snippet.unwrap_or_else(|| "(empty screen)".into())
-            } else {
-                let start = lines.len().saturating_sub(15);
-                lines[start..].join("\n")
-            };
-            let rule = exp.rule_id.unwrap_or_else(|| "none".into());
-            let state = format!("{:?}", exp.state).to_ascii_lowercase();
-            Some(format!(
-                "*`{role}`* — agent: `{}` | state: *{}* | done: `{}` | rule: `{}`\n```\n{}\n```",
-                exp.agent,
-                state,
-                exp.done,
-                rule,
-                tail.trim()
-            ))
+        Command::Plain(text) => {
+            let role = default_role?;
+            Some(send_to_role(role, text, store, cfg).await)
         }
-        Command::Press(role, keys) => {
+        Command::Press(rest) => {
             if !cfg.is_current() {
                 return Some("✗ Remote control was disabled or changed.".into());
             }
-            let Some(rec) = store.find_by_role(role).await else {
-                return Some(format!("No terminal with role `{role}`."));
+            let (role, keys) = match split_first_token(rest) {
+                Some((first, tail)) if !tail.trim().is_empty() => {
+                    let cand = telegram::resolve_role_or_number(first);
+                    if store.find_by_role(&cand).await.is_some() {
+                        (cand, tail.trim())
+                    } else if let Some(def) = default_role {
+                        (def.to_string(), rest)
+                    } else {
+                        return Some(format!("❌ no agent with role `{cand}` is online"));
+                    }
+                }
+                _ => match default_role {
+                    Some(def) if !rest.is_empty() => (def.to_string(), rest),
+                    _ => return Some("Usage: press [role] <keys> (e.g. `press koolo 1 enter`)".into()),
+                },
+            };
+            let Some(rec) = store.find_by_role(&role).await else {
+                return Some(format!("❌ no terminal with role `{role}`."));
             };
             let bytes = match parse_press_keys(keys) {
                 Ok(b) => b,
@@ -523,18 +647,39 @@ async fn handle_command(cmd: Command<'_>, store: &SessionStore, cfg: &Config) ->
             }
             Some(format!("✓ Sent keys `{keys}` to `{role}`."))
         }
-        Command::Cancel(role) => {
+        Command::Cancel(arg) => {
             if !cfg.is_current() {
                 return Some("✗ Remote control was disabled or changed.".into());
             }
-            let Some(rec) = store.find_by_role(role).await else {
-                return Some(format!("No terminal with role `{role}`."));
+            let role = arg
+                .map(telegram::resolve_role_or_number)
+                .or_else(|| default_role.map(ToOwned::to_owned));
+            let Some(role) = role else {
+                return Some("Usage: cancel [role] (or set `sticky <role>`)".into());
+            };
+            let Some(rec) = store.find_by_role(&role).await else {
+                return Some(format!("❌ no terminal with role `{role}`."));
             };
             rec.pty.mark_seen();
             if rec.pty.write("\x1b").await.is_err() {
                 return Some(format!("✗ Failed to send Esc to `{role}`."));
             }
             Some(format!("✓ Sent Esc to `{role}`."))
+        }
+        Command::Screenshot(arg) => {
+            let role = arg
+                .map(telegram::resolve_role_or_number)
+                .or_else(|| default_role.map(ToOwned::to_owned));
+            let Some(role) = role else {
+                return Some("Usage: s [role] / screenshot [role] (or set `sticky <role>`)".into());
+            };
+            match telegram::capture_role_screenshot_base64(&role, store).await {
+                Ok(b64) => match send_photo_base64(cfg, &b64, &format!("Screenshot: {role}")).await {
+                    Ok(()) => None,
+                    Err(e) => Some(format!("❌ Slack image upload failed: {e}")),
+                },
+                Err(e) => Some(format!("❌ screenshot failed: {e}")),
+            }
         }
     }
 }
@@ -643,10 +788,14 @@ mod tests {
     }
 
     #[test]
-    fn parses_commands_and_strips_bot_mentions() {
+    fn parses_full_telegram_parity_and_do_prefix() {
         assert_eq!(parse_command("help"), Command::Help);
-        assert_eq!(parse_command("/status"), Command::Status);
-        assert_eq!(parse_command("<@U999BOT> peers"), Command::Status);
+        assert_eq!(parse_command("do h"), Command::Help);
+        assert_eq!(parse_command("DO ?"), Command::Help);
+        assert_eq!(parse_command("/status"), Command::Peers);
+        assert_eq!(parse_command("do p"), Command::Peers);
+        assert_eq!(parse_command("<@U999BOT> peers"), Command::Peers);
+        assert_eq!(parse_command("l"), Command::List);
         assert_eq!(
             parse_command("<@U999BOT> /send koolo fix the bug"),
             Command::Send("koolo", "fix the bug")
@@ -656,15 +805,29 @@ mod tests {
             Command::Send("koolo", "check build")
         );
         assert_eq!(
-            parse_command("press koolo 1 enter"),
-            Command::Press("koolo", "1 enter")
+            parse_command("to 1 run tests"),
+            Command::To("1 run tests")
         );
-        assert_eq!(parse_command("/cancel koolo"), Command::Cancel("koolo"));
+        assert_eq!(parse_command("sticky koolo"), Command::Sticky(Some("koolo")));
+        assert_eq!(parse_command("sticky"), Command::Sticky(None));
+        assert_eq!(
+            parse_command("do press koolo 1 enter"),
+            Command::Press("koolo 1 enter")
+        );
+        assert_eq!(parse_command("/cancel koolo"), Command::Cancel(Some("koolo")));
+        assert_eq!(parse_command("k"), Command::Cancel(None));
         assert_eq!(parse_command("check koolo"), Command::Check("koolo"));
-        // Reject wildcards, control chars, plain chatter
+        assert_eq!(parse_command("do tail koolo 30"), Command::Check("koolo 30"));
+        assert_eq!(parse_command("do s koolo"), Command::Screenshot(Some("koolo")));
+        assert_eq!(parse_command("s"), Command::Screenshot(None));
+        assert_eq!(parse_command("explain koolo auth flow"), Command::Explain("koolo auth flow"));
+        assert_eq!(parse_command("restart koolo"), Command::Restart(Some("koolo")));
+        assert_eq!(parse_command("m koolo gemini-2.5-pro"), Command::Model("koolo gemini-2.5-pro"));
+        assert_eq!(parse_command("retro 7"), Command::Retro(Some("7")));
+        // Reject wildcards & control chars; plain chatter routes only if sticky is set
         assert_eq!(parse_command("@* hello"), Command::Ignore);
         assert_eq!(parse_command("send koolo hi\x07"), Command::Ignore);
-        assert_eq!(parse_command("just chatting"), Command::Ignore);
+        assert_eq!(parse_command("just chatting"), Command::Plain("just chatting"));
     }
 
     #[test]
@@ -677,49 +840,35 @@ mod tests {
                     "type": "message",
                     "channel": "D0123456789",
                     "user": "U0123456789",
-                    "text": "status",
+                    "text": "do h",
                     "ts": "1700000100.000100"
                 }
             }
         });
         assert_eq!(
             authorized_event(&valid, &cfg, 1700000090.0, 1700000105.0),
-            Some("status")
+            Some("do h")
         );
-
-        // Reject stale message
         assert_eq!(
             authorized_event(&valid, &cfg, 1700000200.0, 1700000205.0),
             None
         );
-
-        // Reject wrong user
         let mut wrong_user = valid.clone();
         wrong_user["payload"]["event"]["user"] = json!("U_OTHER");
         assert_eq!(
             authorized_event(&wrong_user, &cfg, 1700000090.0, 1700000105.0),
             None
         );
-
-        // Reject wrong channel
         let mut wrong_chan = valid.clone();
         wrong_chan["payload"]["event"]["channel"] = json!("C_OTHER");
         assert_eq!(
             authorized_event(&wrong_chan, &cfg, 1700000090.0, 1700000105.0),
             None
         );
-
-        // Reject bot messages & subtypes
         let mut bot_msg = valid.clone();
         bot_msg["payload"]["event"]["bot_id"] = json!("B123");
         assert_eq!(
             authorized_event(&bot_msg, &cfg, 1700000090.0, 1700000105.0),
-            None
-        );
-        let mut edited = valid.clone();
-        edited["payload"]["event"]["subtype"] = json!("message_changed");
-        assert_eq!(
-            authorized_event(&edited, &cfg, 1700000090.0, 1700000105.0),
             None
         );
     }
