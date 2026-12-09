@@ -566,7 +566,7 @@ pub fn slack_test(args: Value) -> Result<Value, String> {
     } else {
         incoming_app.trim().to_string()
     };
-    let channel = match args_obj
+    let channel_raw = match args_obj
         .get("channelId")
         .and_then(Value::as_str)
         .map(str::trim)
@@ -575,6 +575,12 @@ pub fn slack_test(args: Value) -> Result<Value, String> {
         Some(value) => value.to_string(),
         None => string_field(cur_obj, "channelId"),
     };
+    let channel = channel_raw
+        .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+        .map(str::trim)
+        .find(|s| !s.is_empty())
+        .unwrap_or("")
+        .to_string();
     if bot_token.is_empty() {
         return Ok(json!({ "ok": false, "error": "bot token (xoxb-) missing" }));
     }

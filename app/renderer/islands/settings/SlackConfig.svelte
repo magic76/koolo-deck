@@ -113,27 +113,30 @@
     </div>
 
     <div class="settings-row" style="margin-top:6px">
-      <label for="slack-channel-id">Channel / DM ID (<code>D...</code> or <code>C...</code>)</label>
+      <label for="slack-channel-id">Channel / DM ID(s) (<code>D...</code> or <code>C...</code>, comma-separated)</label>
       <input
         id="slack-channel-id"
         type="text"
-        placeholder="D0123456789"
+        placeholder="D0123456789, C0987654321"
         spellcheck="false"
         bind:value={channelId}
       />
+      <div class="settings-hint">
+        Comma-separated IDs supported. Commands reply in the channel they came from; notifications go to the first ID.
+      </div>
     </div>
 
     <div class="settings-row" style="margin-top:6px">
-      <label for="slack-user-id">Allowed User ID (<code>U...</code>)</label>
+      <label for="slack-user-id">Allowed User ID(s) (<code>U...</code>, comma-separated)</label>
       <input
         id="slack-user-id"
         type="text"
-        placeholder="U0123456789"
+        placeholder="U0123456789, U0987654321"
         spellcheck="false"
         bind:value={allowedUserId}
       />
       <div class="settings-hint">
-        Only messages from this Slack member ID in the channel above are accepted.
+        Only messages from these Slack member IDs in the allowed channel(s) are accepted.
       </div>
     </div>
 

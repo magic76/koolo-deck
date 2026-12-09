@@ -25,13 +25,33 @@ pub(in crate::ws_hub) struct Config {
     pub(super) bot_token: String,
     pub(super) app_token: String,
     pub(super) channel_id: String,
-    pub(super) allowed_user_id: String,
+    pub(super) channel_ids: Vec<String>,
+    pub(super) allowed_user_ids: Vec<String>,
 }
 
 impl Config {
     pub(in crate::ws_hub) fn is_current(&self) -> bool {
-        remote_config().as_ref() == Some(self)
+        remote_config().as_ref().is_some_and(|cur| {
+            cur.bot_token == self.bot_token
+                && cur.app_token == self.app_token
+                && cur.channel_ids == self.channel_ids
+                && cur.allowed_user_ids == self.allowed_user_ids
+        })
     }
+
+    fn for_channel(&self, channel_id: &str) -> Self {
+        let mut copy = self.clone();
+        copy.channel_id = channel_id.to_string();
+        copy
+    }
+}
+
+fn parse_id_list(raw: &str) -> Vec<String> {
+    raw.split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .collect()
 }
 
 #[derive(Clone)]
@@ -46,7 +66,7 @@ fn outbound_config() -> Option<OutboundConfig> {
         return None;
     }
     let bot_token = v["botToken"].as_str()?.trim().to_string();
-    let channel_id = v["channelId"].as_str()?.trim().to_string();
+    let channel_id = parse_id_list(v["channelId"].as_str()?).into_iter().next()?;
     if !bot_token.starts_with("xoxb-") || channel_id.is_empty() {
         return None;
     }
@@ -63,20 +83,21 @@ fn remote_config() -> Option<Config> {
     }
     let bot_token = v["botToken"].as_str()?.trim().to_string();
     let app_token = v["appToken"].as_str()?.trim().to_string();
-    let channel_id = v["channelId"].as_str()?.trim().to_string();
-    let allowed_user_id = v["allowedUserId"].as_str()?.trim().to_string();
+    let channel_ids = parse_id_list(v["channelId"].as_str()?);
+    let allowed_user_ids = parse_id_list(v["allowedUserId"].as_str()?);
+    let primary_channel = channel_ids.first()?.clone();
     if !bot_token.starts_with("xoxb-")
         || !app_token.starts_with("xapp-")
-        || channel_id.is_empty()
-        || allowed_user_id.is_empty()
+        || allowed_user_ids.is_empty()
     {
         return None;
     }
     Some(Config {
         bot_token,
         app_token,
-        channel_id,
-        allowed_user_id,
+        channel_id: primary_channel,
+        channel_ids,
+        allowed_user_ids,
     })
 }
 
@@ -285,12 +306,13 @@ async fn open_socket_url(client: &reqwest::Client, app_token: &str) -> Result<St
 }
 
 /// Authorize an inbound Slack Events API envelope against strict owner/channel/freshness rules.
+/// Returns `(channel_id, text)` on success.
 fn authorized_event<'a>(
     envelope: &'a Value,
     cfg: &Config,
     since_secs: f64,
     current_secs: f64,
-) -> Option<&'a str> {
+) -> Option<(&'a str, &'a str)> {
     if envelope.get("type").and_then(Value::as_str) != Some("events_api") {
         return None;
     }
@@ -307,17 +329,20 @@ fn authorized_event<'a>(
     {
         return None;
     }
-    if event.get("channel").and_then(Value::as_str) != Some(cfg.channel_id.as_str()) {
+    let channel = event.get("channel").and_then(Value::as_str)?;
+    if !cfg.channel_ids.iter().any(|c| c == channel) {
         return None;
     }
-    if event.get("user").and_then(Value::as_str) != Some(cfg.allowed_user_id.as_str()) {
+    let user = event.get("user").and_then(Value::as_str)?;
+    if !cfg.allowed_user_ids.iter().any(|u| u == user) {
         return None;
     }
     let ts: f64 = event.get("ts").and_then(Value::as_str)?.parse().ok()?;
     if ts < since_secs - 2.0 || (current_secs - ts) > 120.0 || ts > current_secs + 15.0 {
         return None;
     }
-    event.get("text").and_then(Value::as_str)
+    let text = event.get("text").and_then(Value::as_str)?;
+    Some((channel, text))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -755,10 +780,11 @@ pub(in crate::ws_hub) async fn run(store: Arc<SessionStore>) {
                             if !cfg.is_current() {
                                 break;
                             }
-                            if let Some(raw_text) = authorized_event(&envelope, &cfg, since_secs, now_secs()) {
+                            if let Some((ev_channel, raw_text)) = authorized_event(&envelope, &cfg, since_secs, now_secs()) {
+                                let reply_cfg = cfg.for_channel(ev_channel);
                                 let cmd = parse_command(raw_text);
-                                if let Some(reply) = handle_command(cmd, &store, &cfg).await {
-                                    if let Err(e) = post_text(&client, &cfg.bot_token, &cfg.channel_id, &reply).await {
+                                if let Some(reply) = handle_command(cmd, &store, &reply_cfg).await {
+                                    if let Err(e) = post_text(&client, &reply_cfg.bot_token, &reply_cfg.channel_id, &reply).await {
                                         log::warn!("[slack] reply failed: {e}");
                                     }
                                 }
@@ -783,7 +809,8 @@ mod tests {
             bot_token: "xoxb-test-token".into(),
             app_token: "xapp-1-test-token".into(),
             channel_id: "D0123456789".into(),
-            allowed_user_id: "U0123456789".into(),
+            channel_ids: vec!["D0123456789".into(), "C0987654321".into()],
+            allowed_user_ids: vec!["U0123456789".into(), "U0987654321".into()],
         }
     }
 
@@ -847,7 +874,19 @@ mod tests {
         });
         assert_eq!(
             authorized_event(&valid, &cfg, 1700000090.0, 1700000105.0),
-            Some("do h")
+            Some(("D0123456789", "do h"))
+        );
+        // Second allowed user & second allowed channel both pass
+        let mut second = valid.clone();
+        second["payload"]["event"]["user"] = json!("U0987654321");
+        second["payload"]["event"]["channel"] = json!("C0987654321");
+        assert_eq!(
+            authorized_event(&second, &cfg, 1700000090.0, 1700000105.0),
+            Some(("C0987654321", "do h"))
+        );
+        assert_eq!(
+            parse_id_list("U111, U222 ; U333\nU444"),
+            vec!["U111", "U222", "U333", "U444"]
         );
         assert_eq!(
             authorized_event(&valid, &cfg, 1700000200.0, 1700000205.0),
