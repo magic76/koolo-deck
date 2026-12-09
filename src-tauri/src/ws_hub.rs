@@ -12,6 +12,7 @@ mod mcp;
 mod memory_search;
 mod pty;
 mod session;
+mod slack;
 mod spawn_registry;
 mod stuck_detector;
 mod telegram;
@@ -132,6 +133,7 @@ pub async fn run(addr: SocketAddr) -> anyhow::Result<()> {
     // Never poll a real bot from the standalone smoke/test hub.
     if addr.port() == 18316 && std::env::var_os("CREW_DECK_BROWSER_TEST").is_none() {
         tokio::spawn(telegram::run(store.clone()));
+        tokio::spawn(slack::run(store.clone()));
     }
     loop {
         let (stream, peer) = listener.accept().await?;

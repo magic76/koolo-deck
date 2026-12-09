@@ -107,6 +107,27 @@ pub async fn handle_send_message(
     send_from_role(params, from_role, store, None).await
 }
 
+enum RemoteAuth<'a> {
+    Telegram(&'a crate::ws_hub::telegram::Config),
+    Slack(&'a crate::ws_hub::slack::Config),
+}
+
+impl RemoteAuth<'_> {
+    fn channel_name(&self) -> &'static str {
+        match self {
+            Self::Telegram(_) => "Telegram",
+            Self::Slack(_) => "Slack",
+        }
+    }
+
+    fn is_current(&self) -> bool {
+        match self {
+            Self::Telegram(cfg) => cfg.is_current(),
+            Self::Slack(cfg) => cfg.is_current(),
+        }
+    }
+}
+
 // Only the in-process Telegram receiver can use the authenticated user sender.
 pub(in crate::ws_hub) async fn send_from_telegram(
     role: &str,
@@ -118,7 +139,23 @@ pub(in crate::ws_hub) async fn send_from_telegram(
         &json!({"to": role, "content": content}),
         "user".into(),
         store,
-        Some(authorization),
+        Some(RemoteAuth::Telegram(authorization)),
+    )
+    .await
+}
+
+// Only the in-process Slack Socket Mode receiver can use the authenticated user sender.
+pub(in crate::ws_hub) async fn send_from_slack(
+    role: &str,
+    content: &str,
+    store: &SessionStore,
+    authorization: &crate::ws_hub::slack::Config,
+) -> Result<Value, String> {
+    send_from_role(
+        &json!({"to": role, "content": content}),
+        "user".into(),
+        store,
+        Some(RemoteAuth::Slack(authorization)),
     )
     .await
 }
@@ -127,9 +164,9 @@ async fn send_from_role(
     params: &Value,
     from_role: String,
     store: &SessionStore,
-    remote: Option<&crate::ws_hub::telegram::Config>,
+    remote: Option<RemoteAuth<'_>>,
 ) -> Result<Value, String> {
-    let telegram = remote.is_some();
+    let is_remote = remote.is_some();
     let to = params.get("to").and_then(|v| v.as_str()).unwrap_or("");
     let content = params.get("content").and_then(|v| v.as_str()).unwrap_or("");
     let priority = if params.get("priority").and_then(|v| v.as_str()) == Some("urgent") {
@@ -163,8 +200,8 @@ async fn send_from_role(
         return Err("sender has no role assigned — set a role first".into());
     }
 
-    // Never route Telegram messages to broadcast, special destinations or raw shells.
-    let remote_target = if telegram {
+    // Never route remote messages to broadcast, special destinations or raw shells.
+    let remote_target = if is_remote {
         if to == "*" || to == "user" || to.starts_with("tag:") || is_external_mcp_dest(to) {
             return Err("Choose one running agent role".into());
         }
@@ -208,9 +245,10 @@ async fn send_from_role(
     }
 
     let re_part = reply_to.map(|r| format!(" | re:{r}")).unwrap_or_default();
-    let framed = if telegram {
+    let framed = if let Some(ref auth) = remote {
         format!(
-            "[from user via Telegram | id:{message_id}{re_part} | reply with crew MCP send_message(to:\"user\", content:\"...\")] {pasted_body}"
+            "[from user via {} | id:{message_id}{re_part} | reply with crew MCP send_message(to:\"user\", content:\"...\")] {pasted_body}",
+            auth.channel_name()
         )
     } else {
         format!("[from {from_role} | id:{message_id}{re_part}] {pasted_body}")
@@ -231,6 +269,7 @@ async fn send_from_role(
         });
         let history_warning = publish_message(store, &message).await?;
         store.msg_state.inbox.lock().await.push(message.clone());
+        crate::ws_hub::slack::notify_user_message(&from_role, &flat, priority);
         return Ok(with_history_warning(
             json!({ "ok": true, "id": message_id, "from": from_role, "to": to, "delivered": 0, "gateway": "app" }),
             history_warning,
@@ -304,7 +343,7 @@ async fn send_from_role(
         *rec.last_input_at.lock().await = now;
         let result: Result<bool, String> = async {
             wait_for_idle(rec).await?;
-            if let Some(authorization) = remote {
+            if let Some(ref authorization) = remote {
                 if rec.role.lock().await.as_str() != to || !rec.pty.has_foreground_agent().await {
                     return Err("Agent is no longer in the foreground".into());
                 }
@@ -312,7 +351,7 @@ async fn send_from_role(
                     return Err("Remote control was disabled or changed".into());
                 }
             }
-            if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() && !telegram {
+            if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() && !is_remote {
                 rec.agent_test_message(&framed).await?;
             } else {
                 if let Err(error) = rec.agent_write(&paste).await {
@@ -320,7 +359,7 @@ async fn send_from_role(
                     return Ok(false);
                 }
                 tokio::time::sleep(Duration::from_millis(150)).await;
-                if let Some(authorization) = remote {
+                if let Some(ref authorization) = remote {
                     if !authorization.is_current() || !rec.pty.has_foreground_agent().await {
                         return Err(super::super::agent_detection::after_paste("Agent left the foreground before submission".into(), false));
                     }

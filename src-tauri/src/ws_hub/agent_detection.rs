@@ -325,21 +325,36 @@ pub struct Model {
 
 impl Model {
     pub fn new(rows: u16, cols: u16) -> Self {
-        Self { parser: vt100::Parser::new(rows.max(1), cols.max(1), 0),
+        Self { parser: vt100::Parser::new(rows.max(2), cols.max(4), 0),
             last: State::Unknown, done: false, dirty: false, active: false }
     }
     pub fn feed(&mut self, bytes: &[u8]) {
-        self.parser.process(bytes);
+        let (rows, cols) = self.parser.screen().size();
+        let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.parser.process(bytes);
+        }));
+        if ok.is_err() {
+            log::warn!("[agent_detection] vt100 parser panicked on feed; resetting parser ({rows}x{cols})");
+            self.parser = vt100::Parser::new(rows.max(2), cols.max(4), 0);
+        }
         self.dirty = true;
     }
     pub fn resize(&mut self, rows: u16, cols: u16) {
-        self.parser.set_size(rows.max(1), cols.max(1));
+        let r = rows.max(2);
+        let c = cols.max(4);
+        let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.parser.set_size(r, c);
+        }));
+        if ok.is_err() {
+            log::warn!("[agent_detection] vt100 parser panicked on resize; resetting parser ({r}x{c})");
+            self.parser = vt100::Parser::new(r, c, 0);
+        }
         self.dirty = true;
     }
     #[allow(dead_code)]
     pub fn rebuild<'a>(&mut self, rows: u16, cols: u16, chunks: impl IntoIterator<Item = &'a str>) {
-        self.parser = vt100::Parser::new(rows.max(1), cols.max(1), 0);
-        for chunk in chunks { self.parser.process(chunk.as_bytes()); }
+        self.parser = vt100::Parser::new(rows.max(2), cols.max(4), 0);
+        for chunk in chunks { self.feed(chunk.as_bytes()); }
         self.dirty = true;
     }
     pub fn dirty(&self) -> bool { self.dirty }
