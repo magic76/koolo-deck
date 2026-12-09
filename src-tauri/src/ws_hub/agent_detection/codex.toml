@@ -33,3 +33,13 @@ priority = 20
 region = "bottom_non_empty_lines(3)"
 last_any = ["? for shortcuts"]
 description = "Normal input footer."
+
+[[rules]]
+id = "codex-directory-trust"
+state = "blocked"
+priority = 100
+region = "bottom_non_empty_lines(12)"
+line_any = ["Do you trust the contents of this directory?","Do you trust this directory?","Do you trust the files in this folder?"]
+all = ["Yes","No"]
+last_any = ["Press enter to continue","Enter to continue","Press enter to confirm"]
+description = "Directory trust prompt requires a user choice."

@@ -23,7 +23,7 @@ id = "agy-working"
 state = "working"
 priority = 50
 region = "bottom_non_empty_lines(4)"
-last_any = ["esc to interrupt"]
+last_any = ["esc to interrupt", "esc to cancel"]
 description = "Interrupt hint in the footer."
 
 [[rules]]
@@ -31,5 +31,24 @@ id = "agy-idle"
 state = "idle"
 priority = 20
 region = "bottom_non_empty_lines(3)"
-last_any = ["Type your message"]
+last_any = ["Type your message", "? for shortcuts"]
 description = "Normal input footer."
+
+[[rules]]
+id = "agy-permission-request"
+state = "blocked"
+priority = 100
+region = "bottom_non_empty_lines(16)"
+line_any = ["Requesting permission for:","Requested Permission"]
+all = ["↑/↓ Navigate","tab Amend"]
+last_any = ["↑/↓ Navigate","esc to cancel"]
+description = "Tool permission choices await explicit selection."
+
+[[rules]]
+id = "agy-folder-trust"
+state = "blocked"
+priority = 100
+region = "bottom_non_empty_lines(12)"
+all = ["Yes, I trust this folder","No, exit"]
+last_any = ["↑/↓ Navigate","enter Confirm","Enter to confirm","Esc to cancel"]
+description = "Workspace trust choices await explicit confirmation."

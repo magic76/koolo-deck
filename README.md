@@ -255,6 +255,8 @@ Local TOML overrides at `~/.koolo-deck/agent-detection/<agent>.toml` replace
 built-in rules when valid; Diagnostics reports invalid files and fallback.
 There is no remote rule update. Automated prompts are rejected with
 `agent_blocked` while a recognized approval/input modal is visible; nothing is
-queued or retried. Explicit user terminal keys, Telegram /press and /cancel
+queued or retried. If the screen becomes blocked after paste, the distinct
+`agent_blocked_after_paste` result warns that residual text may remain; inspect
+and clear or deliberately submit it before retrying. Explicit user terminal keys, Telegram /press and /cancel
 remain available. Unknown screens retain the existing time-based idle policy.
 Built-in CLI screen examples require verification on real Mac CLIs.

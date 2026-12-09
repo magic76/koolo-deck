@@ -407,6 +407,42 @@ mod tests {
     }
 
     #[test]
+    fn reconstructed_review_modal_variants_need_mac_validation() {
+        // Independently reconstructed from review feedback and reported CLI UI
+        // wording; no third-party detection manifests or implementation copied.
+        let blocked = [
+            ("claude", "Do you want to make this edit to a.ts?\n❯ 1. Yes\n2. No\nEsc to cancel · Tab to amend", "claude-approval"),
+            ("claude", "Would you like to proceed?\n❯ 1. Yes, execute the plan\n2. No\nctrl+g to edit in nano", "claude-plan-approval"),
+            ("claude", "The plan is ready. Would you like to proceed?\n1. Yes\n2. No\nEnter to continue · Esc to cancel", "claude-plan-approval"),
+            ("claude", "WARNING: Claude Code running in Bypass Permissions mode\n❯ No, exit\nYes, I accept\nEnter to confirm · Esc to cancel", "claude-bypass-warning"),
+            ("claude", "Quick safety check: Is this a project you created or one you trust?\n❯ 1. Yes, I trust this folder\n2. No, exit\nEnter to confirm · Esc to cancel", "claude-folder-trust"),
+            ("codex", "Do you trust the contents of this directory?\n› 1. Yes, continue\n2. No, quit\nPress enter to continue", "codex-directory-trust"),
+            ("opencode", "△ Permission required\nAllow once\nAlways allow\nReject", "opencode-approval"),
+            ("opencode", "△ Permission required\nAllow once\nAlways allow\nReject\nenter confirm · esc cancel", "opencode-permission-controls"),
+            ("agy", "Requesting permission for: echo test\n1. Yes\n2. No\n↑/↓ Navigate · tab Amend", "agy-permission-request"),
+            ("agy", "Requesting permission for:\necho test\n1. Yes\n2. No\n↑/↓ Navigate · tab Amend\nesc to cancel", "agy-permission-request"),
+            ("agy", "Trust this workspace?\n> Yes, I trust this folder\nNo, exit\n↑/↓ Navigate · enter Confirm", "agy-folder-trust"),
+        ];
+        for (agent, screen, id) in blocked {
+            let result = sample(agent, screen);
+            assert_eq!(result.state, State::Blocked, "{agent}: {screen}");
+            assert_eq!(result.rule_id.as_deref(), Some(id));
+            let footer = match agent {
+                "opencode" => "tab agents",
+                _ => "? for shortcuts",
+            };
+            // Historic modal text above a normal prompt must not block.
+            assert_eq!(sample(agent, &format!("{screen}\n> normal draft\n{footer}")).state,
+                State::Idle, "stale modal: {screen}");
+        }
+        assert_eq!(sample("agy", "Generating...\nesc to cancel").state, State::Working);
+        assert_eq!(sample("agy", ">\n? for shortcuts").state, State::Idle);
+        assert_ne!(sample("claude", "> Do you want to make this edit to a.ts?\n? for shortcuts").state, State::Blocked);
+        assert_ne!(sample("opencode", "> Permission required\n tab agents").state, State::Blocked);
+        assert_ne!(sample("agy", "> Requesting permission for: test\n? for shortcuts").state, State::Blocked);
+    }
+
+    #[test]
     fn override_priority_title_and_bad_fallback() {
         let home = std::env::temp_dir().join(format!("deck-detection-{}", uuid::Uuid::new_v4()));
         let dir = home.join(".koolo-deck/agent-detection");

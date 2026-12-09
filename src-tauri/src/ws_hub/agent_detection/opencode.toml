@@ -33,3 +33,13 @@ priority = 20
 region = "bottom_non_empty_lines(3)"
 last_any = ["tab agents"]
 description = "Normal input footer."
+
+[[rules]]
+id = "opencode-permission-controls"
+state = "blocked"
+priority = 100
+region = "bottom_non_empty_lines(10)"
+line_any = ["Permission required"]
+all = ["Allow once","Reject"]
+last_any = ["enter confirm","enter to confirm","esc cancel","esc to cancel"]
+description = "Permission controls await explicit confirmation."
