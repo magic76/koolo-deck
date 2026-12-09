@@ -1,0 +1,35 @@
+# Independently written, reconstructed CLI screen samples. Verify on Mac with real CLI versions.
+[[rules]]
+id = "agy-approval"
+state = "blocked"
+priority = 100
+region = "bottom_non_empty_lines(8)"
+line_any = ["Allow this action?"]
+all = ["Allow","↑/↓ Navigate · tab Amend"]
+last_any = ["↑/↓ Navigate · tab Amend"]
+description = "Approval menu awaiting explicit user input."
+
+[[rules]]
+id = "agy-question"
+state = "blocked"
+priority = 100
+region = "bottom_non_empty_lines(8)"
+line_any = ["Choose an option"]
+last_any = ["↑/↓ Navigate · tab Amend"]
+description = "Question menu awaiting an explicit selection."
+
+[[rules]]
+id = "agy-working"
+state = "working"
+priority = 50
+region = "bottom_non_empty_lines(4)"
+last_any = ["esc to interrupt"]
+description = "Interrupt hint in the footer."
+
+[[rules]]
+id = "agy-idle"
+state = "idle"
+priority = 20
+region = "bottom_non_empty_lines(3)"
+last_any = ["Type your message"]
+description = "Normal input footer."

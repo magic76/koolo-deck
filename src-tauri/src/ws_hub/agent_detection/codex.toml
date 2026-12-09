@@ -1,0 +1,35 @@
+# Independently written, reconstructed CLI screen samples. Verify on Mac with real CLI versions.
+[[rules]]
+id = "codex-approval"
+state = "blocked"
+priority = 100
+region = "bottom_non_empty_lines(8)"
+line_any = ["Would you like to run the following command?"]
+all = ["1. Yes","Press enter to confirm"]
+last_any = ["Press enter to confirm"]
+description = "Approval menu awaiting explicit user input."
+
+[[rules]]
+id = "codex-question"
+state = "blocked"
+priority = 100
+region = "bottom_non_empty_lines(8)"
+line_any = ["Question"]
+last_any = ["Enter to submit"]
+description = "Question menu awaiting an explicit selection."
+
+[[rules]]
+id = "codex-working"
+state = "working"
+priority = 50
+region = "bottom_non_empty_lines(4)"
+last_any = ["esc to interrupt"]
+description = "Interrupt hint in the footer."
+
+[[rules]]
+id = "codex-idle"
+state = "idle"
+priority = 20
+region = "bottom_non_empty_lines(3)"
+last_any = ["? for shortcuts"]
+description = "Normal input footer."

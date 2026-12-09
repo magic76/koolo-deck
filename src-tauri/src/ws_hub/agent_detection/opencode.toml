@@ -1,0 +1,35 @@
+# Independently written, reconstructed CLI screen samples. Verify on Mac with real CLI versions.
+[[rules]]
+id = "opencode-approval"
+state = "blocked"
+priority = 100
+region = "bottom_non_empty_lines(8)"
+line_any = ["Permission required"]
+all = ["Allow once","Reject"]
+last_any = ["Reject"]
+description = "Approval menu awaiting explicit user input."
+
+[[rules]]
+id = "opencode-question"
+state = "blocked"
+priority = 100
+region = "bottom_non_empty_lines(8)"
+line_any = ["Question"]
+last_any = ["Submit answers"]
+description = "Question menu awaiting an explicit selection."
+
+[[rules]]
+id = "opencode-working"
+state = "working"
+priority = 50
+region = "bottom_non_empty_lines(4)"
+last_any = ["esc interrupt"]
+description = "Interrupt hint in the footer."
+
+[[rules]]
+id = "opencode-idle"
+state = "idle"
+priority = 20
+region = "bottom_non_empty_lines(3)"
+last_any = ["tab agents"]
+description = "Normal input footer."
