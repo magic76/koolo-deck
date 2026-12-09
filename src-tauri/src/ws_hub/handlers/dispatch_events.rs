@@ -39,7 +39,14 @@ pub async fn handle_dispatch_event(
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
-            *store.active_role.lock().await = role;
+            let prior = {
+                let mut active = store.active_role.lock().await;
+                std::mem::replace(&mut *active, role.clone())
+            };
+            if prior != role {
+                if let Some(rec) = store.find_by_role(&prior).await { rec.pty.set_screen_active(false); }
+            }
+            if let Some(rec) = store.find_by_role(&role).await { rec.pty.set_screen_active(true); }
         }
         "capture_terminal_result" => {
             super::screenshot::resolve_capture_terminal_result(parsed).await;
@@ -82,8 +89,7 @@ pub async fn handle_dispatch_event(
         }
         "trace" => {
             if let Some(rec) = rec_arc {
-                let pty = rec.pty.clone();
-                let _ = super::annotation::handle_trace(parsed, pty).await;
+                let _ = super::annotation::handle_trace(parsed, rec.clone()).await;
             }
             return DispatchAction::Continue;
         }

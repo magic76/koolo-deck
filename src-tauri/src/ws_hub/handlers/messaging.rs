@@ -284,7 +284,17 @@ async fn send_from_role(
         return Err("cannot send message to yourself".into());
     }
 
+    // Preflight all recipients before any write; recheck after idle wait and
+    // at each actual PTY write. A tag may still become blocked mid-delivery.
+    for rec in &targets {
+        if let Err(error) = rec.agent_guard().await {
+            store.msg_state.recent_sends.lock().await.remove(&dedup_key);
+            return Err(error);
+        }
+    }
     let mut delivered = 0;
+    let mut delivered_roles = Vec::<String>::new();
+    let mut blocked_error = None;
     for rec in &targets {
         let paste = format!("\x1b[200~{framed}\x1b[201~");
         let now = std::time::SystemTime::now()
@@ -292,34 +302,47 @@ async fn send_from_role(
             .unwrap_or_default()
             .as_millis() as u64;
         *rec.last_input_at.lock().await = now;
-        wait_for_idle(rec).await;
-        if let Some(authorization) = remote {
-            if rec.role.lock().await.as_str() != to || !rec.pty.has_foreground_agent().await {
-                return Err("Agent is no longer in the foreground".into());
-            }
-            if !authorization.is_current() {
-                return Err("Remote control was disabled or changed".into());
-            }
-        }
-        if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() && !telegram {
-            rec.pty
-                .write_test_message(&framed)
-                .await
-                .map_err(|e| e.to_string())?;
-            delivered += 1;
-        } else if rec.pty.write(&paste).await.is_ok() {
-            tokio::time::sleep(Duration::from_millis(150)).await;
+        let result: Result<bool, String> = async {
+            wait_for_idle(rec).await?;
             if let Some(authorization) = remote {
-                if !authorization.is_current() || !rec.pty.has_foreground_agent().await {
-                    return Err("Agent left the foreground before submission".into());
+                if rec.role.lock().await.as_str() != to || !rec.pty.has_foreground_agent().await {
+                    return Err("Agent is no longer in the foreground".into());
                 }
-                rec.pty.write("\r").await.map_err(|_| "Agent input failed".to_string())?;
-            } else {
-                let _ = rec.pty.write("\r").await;
+                if !authorization.is_current() {
+                    return Err("Remote control was disabled or changed".into());
+                }
             }
-            delivered += 1;
+            if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() && !telegram {
+                rec.agent_test_message(&framed).await?;
+            } else {
+                if let Err(error) = rec.agent_write(&paste).await {
+                    if is_agent_blocked(&error) { return Err(error); }
+                    return Ok(false);
+                }
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                if let Some(authorization) = remote {
+                    if !authorization.is_current() || !rec.pty.has_foreground_agent().await {
+                        return Err("Agent left the foreground before submission".into());
+                    }
+                }
+                // Never submit Enter to a modal which appeared during the paste delay.
+                rec.agent_write("\r").await?;
+            }
+            Ok(true)
+        }.await;
+        match result {
+            Ok(true) => delivered += 1,
+            Ok(false) => continue,
+            Err(error) if is_agent_blocked(&error) => {
+                store.msg_state.recent_sends.lock().await.remove(&dedup_key);
+                if delivered == 0 { return Err(error); }
+                blocked_error = Some(error);
+                break;
+            }
+            Err(error) => return Err(error),
         }
         let target_role = rec.role.lock().await.clone();
+        delivered_roles.push(target_role.clone());
         let preview: String = flat.chars().take(80).collect();
         crate::ws_hub::emit_to_renderers(
             store,
@@ -352,6 +375,13 @@ async fn send_from_role(
         "delivered": delivered,
     });
     let history_warning = publish_message(store, &message).await?;
+    if let Some(error) = blocked_error {
+        let mut detail: Value = serde_json::from_str(&error).unwrap_or_else(|_| json!({"code": "agent_blocked"}));
+        detail["delivered"] = json!(delivered);
+        detail["delivered_roles"] = json!(delivered_roles);
+        detail["retry_hint"] = json!("Partial tag delivery: retry only the undelivered roles individually.");
+        return Err(detail.to_string());
+    }
     store.check_pending_replies(to, &message).await;
 
     if !to.starts_with("tag:") {
@@ -540,19 +570,24 @@ fn role_tag(role: &str) -> Option<String> {
     role_config_value(role, "tag")
 }
 
-async fn wait_for_idle(rec: &crate::ws_hub::session::TerminalRecord) {
+pub(super) fn is_agent_blocked(error: &str) -> bool {
+    serde_json::from_str::<Value>(error).ok().is_some_and(|v| v["code"] == "agent_blocked")
+}
+
+async fn wait_for_idle(rec: &crate::ws_hub::session::TerminalRecord) -> Result<(), String> {
     let start = now_ms();
     loop {
+        rec.agent_guard().await?;
         let now = now_ms();
         let last_activity = *rec.last_activity_at.lock().await;
         let last_input = *rec.last_input_at.lock().await;
         let output_busy = now.saturating_sub(last_activity) < 2000;
         let input_busy = now.saturating_sub(last_input) < 2000;
         if !output_busy && !input_busy {
-            return;
+            return Ok(());
         }
         if now.saturating_sub(start) >= 30_000 {
-            return;
+            return Ok(());
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }

@@ -447,6 +447,7 @@ async fn cmd_send(role: &str, body: &str, store: &SessionStore, cfg: &Config) ->
         // Successful delivery is silent; the agent replies via crew MCP.
         Ok(v) if v["delivered"].as_u64() == Some(1) => CmdReply::Silent,
         Ok(_) => CmdReply::Text("Message not delivered.".into()),
+        Err(e) if messaging::is_agent_blocked(&e) => CmdReply::Text(format!("Not delivered: {role} is waiting for approval or input. Use /press or /cancel deliberately, then resend.")),
         Err(e) => CmdReply::Text(format!("Not delivered: {e}").chars().take(3800).collect()),
     }
 }
@@ -859,6 +860,7 @@ async fn cmd_press(
     if !cfg.is_current() {
         return "❌ Remote control was disabled or changed".into();
     }
+    rec.pty.mark_seen();
     if !text.is_empty() && rec.pty.write(&text).await.is_err() {
         return format!("❌ pty.write failed for `{role}`");
     }
@@ -916,17 +918,23 @@ async fn cmd_explain(
     let prompt = format!(
         "{what} clearly as a Markdown card using mcp__crew__show_card: lead with the conclusion, then reasoning and details, with a vertical flowchart or concise (<=3 columns) comparison table if helpful. The card will be rendered and sent back to Telegram automatically; no extra send_message needed."
     );
-    crate::ws_hub::handlers::cards::arm_explain(&role, cfg);
-    if rec
-        .pty
-        .write(&format!("\x1b[200~{prompt}\x1b[201~"))
-        .await
-        .is_err()
-    {
-        return format!("❌ pty.write failed for `{role}`");
+    let result: Result<(), String> = async {
+        rec.agent_guard().await?;
+        rec.agent_write(&format!("\x1b[200~{prompt}\x1b[201~")).await?;
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        if !cfg.is_current() || !rec.pty.has_foreground_agent().await {
+            return Err("Remote control changed or agent left foreground".into());
+        }
+        rec.agent_guard().await?;
+        crate::ws_hub::handlers::cards::arm_explain(&role, cfg);
+        rec.agent_write("\r").await
+    }.await;
+    if let Err(error) = result {
+        if messaging::is_agent_blocked(&error) {
+            return format!("❌ {role} is waiting for approval or input. Use /press or /cancel deliberately, then resend.");
+        }
+        return format!("❌ explanation not submitted for {role}");
     }
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    let _ = rec.pty.write("\r").await;
     format!("✓ `{role}` is preparing an explanation card; the image will arrive here when ready.")
 }
 
@@ -951,6 +959,7 @@ async fn cmd_cancel(
     if !cfg.is_current() {
         return "❌ Remote control was disabled or changed".into();
     }
+    rec.pty.mark_seen();
     if rec.pty.write("\x1b").await.is_err() {
         return format!("❌ pty.write failed for `{role}`");
     }

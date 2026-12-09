@@ -264,12 +264,13 @@ pub struct Model {
     last: State,
     done: bool,
     dirty: bool,
+    active: bool,
 }
 
 impl Model {
     pub fn new(rows: u16, cols: u16) -> Self {
         Self { parser: vt100::Parser::new(rows.max(1), cols.max(1), 0),
-            last: State::Unknown, done: false, dirty: false }
+            last: State::Unknown, done: false, dirty: false, active: false }
     }
     pub fn feed(&mut self, bytes: &[u8]) {
         self.parser.process(bytes);
@@ -287,6 +288,23 @@ impl Model {
     }
     pub fn dirty(&self) -> bool { self.dirty }
     pub fn seen(&mut self) { self.done = false; }
+    pub fn active(&self) -> bool { self.active }
+    pub fn set_active(&mut self, active: bool) {
+        self.active = active;
+        if active { self.seen(); }
+    }
+    /// Check the current screen and submit exactly this batch while holding the
+    /// screen lock. The caller must already own the PTY writer lock.
+    pub fn guarded_write<W: std::io::Write + ?Sized>(&mut self, role: &str,
+        agent: &'static str, source: &'static str, rules: &Rules, writer: &mut W,
+        bytes: &[u8]) -> Result<(), String> {
+        if let Some(error) = self.evaluate(role, agent, source, rules, self.active, None).blocked_error() {
+            return Err(error);
+        }
+        writer.write_all(bytes).and_then(|_| writer.flush()).map_err(|e| e.to_string())?;
+        self.seen();
+        Ok(())
+    }
     pub fn evaluate(&mut self, role: &str, agent: &'static str, source: &'static str,
         rules: &Rules, active: bool, sample: Option<&str>) -> Explanation {
         if let Some(sample) = sample {
@@ -294,6 +312,7 @@ impl Model {
             parser.process(sample.replace("\r\n", "\n").replace('\n', "\r\n").as_bytes());
             return evaluate(role, agent, source, rules, &parser.screen().contents(), parser.screen().title());
         }
+        self.set_active(active);
         let mut result = evaluate(role, agent, source, rules, &self.parser.screen().contents(), self.parser.screen().title());
         if self.last == State::Working && result.state == State::Idle && !active {
             self.done = true;
@@ -379,6 +398,28 @@ description = "blocked"
         assert_eq!(rules.source, "builtin");
         assert!(rules.warning.is_some());
         std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn guarded_write_zero_bytes_then_retry_and_user_input() {
+        use std::io::Write;
+        let rules = Rules::load("claude", None);
+        let mut model = Model::new(24, 100);
+        model.feed("Do you want to proceed?\r\n1. Yes\r\nEsc to cancel".as_bytes());
+        let mut writer = Vec::new();
+        let error = model.guarded_write("fixture", "claude", "fixture", &rules, &mut writer, b"payload\r").unwrap_err();
+        assert!(error.contains("agent_blocked"));
+        assert!(writer.is_empty());
+        // Explicit user keys intentionally bypass the guard.
+        writer.write_all(b"\r\x1b").unwrap();
+        assert_eq!(&writer, b"\r\x1b");
+        writer.clear();
+        for screen in ["? for shortcuts", "esc to interrupt", "unrecognized text"] {
+            model.feed(b"\x1b[2J\x1b[H");
+            model.feed(screen.as_bytes());
+            model.guarded_write("fixture", "claude", "fixture", &rules, &mut writer, b"payload\r").unwrap();
+        }
+        assert_eq!(&writer, b"payload\rpayload\rpayload\r");
     }
 
     #[test]

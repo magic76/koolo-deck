@@ -3,6 +3,7 @@
 // Bind a TcpListener, accept WS connections, dispatch messages.
 // Desktop WS port :18316; isolated browser test port :18318.
 
+pub(crate) mod agent_detection;
 mod archive;
 mod context;
 mod dispatch_persist;
@@ -107,6 +108,25 @@ pub async fn run(addr: SocketAddr) -> anyhow::Result<()> {
     // P3 Layer 2: transcript poller. Layer 1 (PTY scan) is in spawn_pump.
     tokio::spawn(context::start_context_poller(store.clone()));
     tokio::spawn(stuck_detector_loop(store.clone()));
+    // Sample only dirty screens, independently of the output pump; a quick
+    // working->idle transition between ticks is intentionally not guessed.
+    {
+        let store = store.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                let records: Vec<_> = store.live.lock().await.values().cloned().collect();
+                let active = store.active_role.lock().await.clone();
+                for rec in records {
+                    let role = rec.role.lock().await.clone();
+                    rec.pty.set_screen_active(!role.is_empty() && role == active);
+                    if rec.pty.screen_dirty() {
+                        let _ = rec.explain_agent(None).await;
+                    }
+                }
+            }
+        });
+    }
     tokio::spawn(spawn_registry_gc_loop());
     tokio::spawn(observer_broadcast_loop(store.clone()));
     // Never poll a real bot from the standalone smoke/test hub.
@@ -362,6 +382,7 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
             Message::Text(text) => {
                 if !text.starts_with('{') {
                     if let Some(p) = &pty_arc {
+                        p.mark_seen();
                         let _ = p.write(&text).await;
                     }
                     continue;

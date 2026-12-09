@@ -10,7 +10,6 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::ws_hub::pty::Pty;
 use crate::ws_hub::session::{SessionStore, TerminalRecord, WsSink};
 use std::sync::Arc;
 use tokio::sync::Mutex as TokioMutex;
@@ -80,6 +79,10 @@ pub async fn handle_annotation(
     caller_sink: Option<Arc<TokioMutex<Option<WsSink>>>>,
     _store: Arc<SessionStore>,
 ) -> Value {
+    if let Err(error) = rec.agent_guard().await {
+        log::warn!("[annotation] agent_blocked: prompt not submitted");
+        return serde_json::from_str(&error).unwrap_or_else(|_| json!({"ok": false, "code": "agent_blocked"}));
+    }
     ensure_annotation_dir();
     let ann_id = msg.get("id").and_then(|v| v.as_str()).unwrap_or("");
     if dedup_id(ann_id) {
@@ -316,6 +319,55 @@ pub async fn handle_annotation(
     }
     let context_md = lines.join("\n");
 
+    let user_text = msg
+        .get("description")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .split_whitespace()
+        .collect::<Vec<&str>>()
+        .join(" ");
+    let mut blocks: Vec<String> = Vec::new();
+    if !user_text.is_empty() {
+        blocks.push(format!("📨 [companion] {user_text}"));
+    } else {
+        blocks.push("📨 Message from browser companion.".to_string());
+    }
+    blocks.push(String::new());
+    blocks.push("<context>".to_string());
+    blocks.push(context_md);
+    blocks.push("</context>".to_string());
+    if !screenshot_paths.is_empty() {
+        blocks.push(String::new());
+        blocks.push(format!(
+            "User-attached screenshot(s): {}",
+            screenshot_paths.join(" ")
+        ));
+    }
+    blocks.push(String::new());
+    blocks.push("Routing & tool rules: call mcp__crew__companion_guide() if unfamiliar with handling companion annotations.".to_string());
+
+    let short_cmd = blocks.join("\n");
+
+    // Determine if this is the first annotation to this terminal (longer delay)
+    let session_id = rec.session_id.clone();
+    let first_time = {
+        let mut guard = FIRST_ANNOTATION_SEEN.lock().unwrap();
+        let set = guard.get_or_insert_with(HashSet::new);
+        let was_new = !set.contains(&session_id);
+        set.insert(session_id.clone());
+        was_new
+    };
+    let delay_ms = if first_time { 500 } else { 150 };
+
+    if let Err(error) = submit_annotation(&rec, &short_cmd, delay_ms).await {
+        if let Ok(mut ids) = RECENT_IDS.lock() {
+            if let Some(ids) = ids.as_mut() { ids.remove(ann_id); }
+        }
+        log::warn!("[annotation] prompt not submitted (blocked or write failure)");
+        return serde_json::from_str(&error).unwrap_or_else(|_| json!({"ok": false, "error": "PTY write failed"}));
+    }
+
     // Record dispatch entry
     let task_id = format!(
         "ann-{}-{}",
@@ -361,55 +413,6 @@ pub async fn handle_annotation(
         }
     }
 
-    let user_text = msg
-        .get("description")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim()
-        .split_whitespace()
-        .collect::<Vec<&str>>()
-        .join(" ");
-    let mut blocks: Vec<String> = Vec::new();
-    if !user_text.is_empty() {
-        blocks.push(format!("📨 [companion] {user_text}"));
-    } else {
-        blocks.push("📨 Message from browser companion.".to_string());
-    }
-    blocks.push(String::new());
-    blocks.push("<context>".to_string());
-    blocks.push(context_md);
-    blocks.push("</context>".to_string());
-    if !screenshot_paths.is_empty() {
-        blocks.push(String::new());
-        blocks.push(format!(
-            "User-attached screenshot(s): {}",
-            screenshot_paths.join(" ")
-        ));
-    }
-    blocks.push(String::new());
-    blocks.push("Routing & tool rules: call mcp__crew__companion_guide() if unfamiliar with handling companion annotations.".to_string());
-
-    let short_cmd = blocks.join("\n");
-
-    // Determine if this is the first annotation to this terminal (longer delay)
-    let session_id = rec.session_id.clone();
-    let first_time = {
-        let mut guard = FIRST_ANNOTATION_SEEN.lock().unwrap();
-        let set = guard.get_or_insert_with(HashSet::new);
-        let was_new = !set.contains(&session_id);
-        set.insert(session_id.clone());
-        was_new
-    };
-    let delay_ms = if first_time { 500 } else { 150 };
-
-    let pty = rec.pty.clone();
-    let _ = pty
-        .write(&format!("{PASTE_BEGIN}{short_cmd}{PASTE_END}"))
-        .await;
-    tokio::time::sleep(Duration::from_millis(delay_ms)).await;
-    let _ = pty.write("\r").await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    let _ = pty.write("\r").await;
     log::info!(
         "[PTY] annotation prompt sent ({} bytes, delay={}ms, double-enter)",
         short_cmd.len(),
@@ -419,7 +422,7 @@ pub async fn handle_annotation(
     json!({ "ok": true, "taskId": task_id, "worker": role })
 }
 
-pub async fn handle_trace(msg: &Value, pty: Arc<Pty>) -> Value {
+pub async fn handle_trace(msg: &Value, rec: Arc<TerminalRecord>) -> Value {
     let el = msg.get("element").unwrap_or(&Value::Null);
     let text_content = el
         .get("textContent")
@@ -502,13 +505,17 @@ pub async fn handle_trace(msg: &Value, pty: Arc<Pty>) -> Value {
     }
 
     let prompt = blocks.join("\n");
-    let _ = pty
-        .write(&format!("{PASTE_BEGIN}{prompt}{PASTE_END}"))
-        .await;
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    let _ = pty.write("\r").await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    let _ = pty.write("\r").await;
-
+    if let Err(error) = submit_annotation(&rec, &prompt, 150).await {
+        log::warn!("[annotation] trace prompt not submitted (blocked or write failure)");
+        return serde_json::from_str(&error).unwrap_or_else(|_| json!({"ok": false, "error": "PTY write failed"}));
+    }
     json!({ "ok": true })
+}
+
+async fn submit_annotation(rec: &TerminalRecord, prompt: &str, delay_ms: u64) -> Result<(), String> {
+    rec.agent_write(&format!("{PASTE_BEGIN}{prompt}{PASTE_END}")).await?;
+    tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+    rec.agent_write("\r").await?;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    rec.agent_write("\r").await
 }

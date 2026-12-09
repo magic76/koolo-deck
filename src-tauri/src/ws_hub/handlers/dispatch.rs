@@ -60,9 +60,9 @@ async fn handle_write_to_terminal(params: &Value, store: &SessionStore) -> Resul
         .unwrap_or_default()
         .as_millis() as u64;
     *rec.last_input_at.lock().await = now;
-    rec.pty.write(&paste).await.map_err(|e| e.to_string())?;
+    rec.agent_write(&paste).await?;
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-    let _ = rec.pty.write("\r").await;
+    rec.agent_write("\r").await?;
     Ok(json!({ "ok": true, "role": role, "bytes": text.len() }))
 }
 
@@ -376,6 +376,7 @@ async fn handle_report_done(
         None
     };
 
+    if let Some(target) = &test_target { target.agent_guard().await?; }
     let attempt = match params.get("attempt").and_then(Value::as_u64) {
         Some(value) => value as u32,
         None => match store.find(caller_session).await {
@@ -392,6 +393,17 @@ async fn handle_report_done(
         }
     }
 
+    // The browser test uses a real PTY. Do not enqueue a failed delivery.
+    if let Some(target) = test_target {
+        if let Err(error) = target.agent_test_message(&format!("[report from {role}] {summary}")).await {
+            if !resolved_task_id.is_empty() && attempt > 0 {
+                let completion_key = format!("{}:{attempt}:report", resolved_task_id);
+                store.msg_state.recent_sends.lock().await.remove(&completion_key);
+            }
+            return Err(error);
+        }
+    }
+
     // The report's card: a one-page summary for the user, kept on the role.
     // Saved after the dedup above so a repeated report leaves one card.
     if let Some(markdown) = params.get("card").and_then(Value::as_str).filter(|m| !m.trim().is_empty()) {
@@ -404,15 +416,6 @@ async fn handle_report_done(
             }
             Err(e) => log::warn!("[cards] report_done card for {role} not saved: {e}"),
         }
-    }
-
-    // The browser test uses a real PTY. Do not enqueue a failed delivery.
-    if let Some(target) = test_target {
-        target
-            .pty
-            .write_test_message(&format!("[report from {role}] {summary}"))
-            .await
-            .map_err(|e| e.to_string())?;
     }
 
     if !resolved_task_id.is_empty() {
@@ -603,6 +606,7 @@ async fn idle_gated_write(
 ) -> Result<(), String> {
     let start = now_ms();
     loop {
+        rec.agent_guard().await?;
         let now = now_ms();
         let last_activity = *rec.last_activity_at.lock().await;
         let last_input = *rec.last_input_at.lock().await;
@@ -618,6 +622,7 @@ async fn idle_gated_write(
     // Recheck after the idle gate, not only when the target is resolved.
     // Keep role/index/live stable across the actual write (the test receipt
     // is read directly from the PTY reader, not the hub pump).
+    let launch = rec.launch_command.lock().await.clone();
     let actual_role = rec.role.lock().await;
     let index = store.by_role.lock().await;
     let live = store.live.lock().await;
@@ -632,14 +637,14 @@ async fn idle_gated_write(
     if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() {
         return rec
             .pty
-            .write_test_message(text)
+            .write_test_message(text, role, &launch)
             .await
             .map_err(|e| e.to_string());
     }
     let paste = format!("{PASTE_BEGIN}{text}{PASTE_END}");
-    rec.pty.write(&paste).await.map_err(|e| e.to_string())?;
+    rec.pty.write_guarded(role, &launch, &paste).await?;
     tokio::time::sleep(Duration::from_millis(150)).await;
-    rec.pty.write("\r").await.map_err(|e| e.to_string())?;
+    rec.pty.write_guarded(role, &launch, "\r").await?;
     Ok(())
 }
 

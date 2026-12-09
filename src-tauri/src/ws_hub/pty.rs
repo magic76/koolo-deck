@@ -13,12 +13,14 @@ use anyhow::Result;
 use portable_pty::{CommandBuilder, NativePtySystem, PtySize, PtySystem};
 use tokio::sync::mpsc;
 use tokio::sync::Mutex;
+use super::agent_detection::{self, Explanation, Model, Rules};
 
 pub struct Pty {
     pub writer: Arc<Mutex<Box<dyn std::io::Write + Send>>>,
     pub child: Arc<Mutex<Box<dyn portable_pty::Child + Send + Sync>>>,
     pub master: Mutex<Box<dyn portable_pty::MasterPty + Send>>,
     pub pid: Option<u32>,
+    screen: Arc<std::sync::Mutex<Model>>,
     /// What went into this PTY and which line of code sent it. Every writer
     /// goes through `write` / `write_bytes`, so recording here covers all of
     /// them without each call site having to say who it is — the caller's
@@ -213,6 +215,8 @@ impl Pty {
             (None, None)
         };
 
+        let screen = Arc::new(std::sync::Mutex::new(Model::new(rows, cols)));
+        let reader_screen = screen.clone();
         // Blocking reader on a dedicated thread. Accumulates incomplete
         // UTF-8 across chunks (mirrors TS StringDecoder) so multi-byte glyphs
         // split across read() boundaries still decode.
@@ -224,6 +228,8 @@ impl Pty {
                 match reader.read(&mut buf) {
                     Ok(0) => break,
                     Ok(n) => {
+                        // Model raw bytes before forwarding to the hub; no rule matching here.
+                        reader_screen.lock().unwrap_or_else(|e| e.into_inner()).feed(&buf[..n]);
                         if let Some(tx) = &test_tx {
                             tx.send_modify(|tail| {
                                 tail.extend_from_slice(&buf[..n]);
@@ -278,6 +284,7 @@ impl Pty {
                 child: Arc::new(Mutex::new(child)),
                 master: Mutex::new(master),
                 pid,
+                screen,
                 journal: std::sync::Mutex::new(VecDeque::new()),
                 session_id: session_id.to_string(),
                 test_output,
@@ -289,38 +296,77 @@ impl Pty {
     // Fail closed unless the foreground process is a supported AI CLI.
     // This is a best-effort guard, not a security sandbox.
     pub async fn has_foreground_agent(&self) -> bool {
+        self.foreground_name().await.is_some_and(|name| !matches!(name.as_str(),
+            "sh" | "zsh" | "bash" | "fish" | "dash" | "csh" | "tcsh" | "ksh" | "login"))
+    }
+
+    async fn foreground_name(&self) -> Option<String> {
         #[cfg(unix)]
         {
             let group = self.master.lock().await.process_group_leader();
-            let Some(pid) = group.filter(|pid| *pid > 0) else { return false; };
-            if self.pid.is_none() || Some(pid as u32) == self.pid { return false; }
-            let result = tokio::task::spawn_blocking(move || {
+            let pid = group.filter(|pid| *pid > 0)?;
+            if self.pid.is_none() { return None; }
+            if Some(pid as u32) == self.pid { return Some("sh".into()); }
+            tokio::task::spawn_blocking(move || {
                 let output = std::process::Command::new("ps")
                     .args(["-p", &pid.to_string(), "-o", "comm="])
                     .output().ok()?;
                 if !output.status.success() { return None; }
                 let comm = String::from_utf8(output.stdout).ok()?;
-                let comm = comm.trim();
-                let name = std::path::Path::new(comm).file_name()?.to_str()?;
-                let name = name.trim_start_matches('-');
-                // Allow any foreground child process (agy, claude, codex, opencode,
-                // custom CLIs/wrappers) while still blocking bare interactive shells.
-                Some(!matches!(
-                    name,
-                    "sh" | "zsh" | "bash" | "fish" | "dash" | "csh" | "tcsh" | "ksh" | "login"
-                ))
-            }).await;
-            return matches!(result, Ok(Some(true)));
+                let name = std::path::Path::new(comm.trim()).file_name()?.to_str()?;
+                Some(name.trim_start_matches('-').to_owned())
+            }).await.ok().flatten()
         }
         #[cfg(not(unix))]
-        { false }
+        { None }
+    }
+
+    async fn detection_rules(&self, launch: &str) -> (&'static str, &'static str, Rules) {
+        let foreground = self.foreground_name().await;
+        let (agent, source) = agent_detection::identify(foreground.as_deref(), launch);
+        let rules = Rules::load(agent, dirs::home_dir().as_deref());
+        (agent, source, rules)
+    }
+
+    pub fn screen_dirty(&self) -> bool {
+        self.screen.lock().unwrap_or_else(|e| e.into_inner()).dirty()
+    }
+    pub fn mark_seen(&self) {
+        self.screen.lock().unwrap_or_else(|e| e.into_inner()).seen();
+    }
+    pub fn set_screen_active(&self, active: bool) {
+        self.screen.lock().unwrap_or_else(|e| e.into_inner()).set_active(active);
+    }
+    pub async fn explain_screen(&self, role: &str, launch: &str, sample: Option<&str>) -> Explanation {
+        let (agent, source, rules) = self.detection_rules(launch).await;
+        let mut model = self.screen.lock().unwrap_or_else(|e| e.into_inner());
+        let active = model.active();
+        model.evaluate(role, agent, source, &rules, active, sample)
+    }
+    pub async fn check_agent_guard(&self, role: &str, launch: &str) -> Result<(), String> {
+        match self.explain_screen(role, launch, None).await.blocked_error() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
+    /// Automated text only. Explicit user keys must use write/write_bytes.
+    /// Resolve rules before taking writer lock, then inspect the latest screen
+    /// and write under the same screen lock as the raw output reader.
+    pub async fn write_guarded(&self, role: &str, launch: &str, data: &str) -> Result<(), String> {
+        let (agent, source, rules) = self.detection_rules(launch).await;
+        let mut writer = self.writer.lock().await;
+        let mut model = self.screen.lock().unwrap_or_else(|e| e.into_inner());
+        model.guarded_write(role, agent, source, &rules, &mut **writer, data.as_bytes())?;
+        self.record("ws_hub/pty.rs", 0, data.as_bytes(), false);
+        Ok(())
     }
 
     /// Test shells are not AI CLIs. Print the message as literal text,
     /// then acknowledge successful stdout output from the actual shell.
     /// The nonce and session ID are assembled by printf, so echoed input
     /// cannot satisfy the receipt. Never resend on a missing receipt.
-    pub async fn write_test_message(&self, text: &str) -> std::io::Result<()> {
+    pub async fn write_test_message(&self, text: &str, role: &str, launch: &str) -> std::io::Result<()> {
         let mut output = self.test_output.clone().ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::Unsupported, "not a browser-test PTY")
         })?;
@@ -334,7 +380,7 @@ impl Pty {
         let command = format!(
             "printf '\\n%s\\n' '{quoted}' && printf '%s%s:%s\\n' 'DECK_PTY_ACK_' '{nonce}' \"$CREW_DECK_SESSION_ID\"\r"
         );
-        self.write(&command).await?;
+        self.write_guarded(role, launch, &command).await.map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
         let result = tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop {
                 if output
@@ -450,7 +496,9 @@ impl Pty {
                 cols,
                 pixel_width: 0,
                 pixel_height: 0,
-            })
+            })?;
+        self.screen.lock().unwrap_or_else(|e| e.into_inner()).resize(rows, cols);
+        Ok(())
     }
 
     pub async fn kill(&self) -> std::io::Result<()> {
