@@ -206,6 +206,7 @@ interface NativePane {
    *  the first call registered, but it re-sends the frame and the focus for
    *  nothing. */
   showing: boolean;
+  focusAfterShow?: boolean;
 }
 
 // Declared before module-init storage callbacks (e.g. sidebarHidden) that can
@@ -3089,10 +3090,11 @@ async function _nativeShow(inst: TerminalInstance, st: NativePane): Promise<void
   // Marked on screen only once the call has actually succeeded, so a failed
   // create is retried by the next sync — and, until one succeeds, no pane
   // claims to be drawn, which is what keeps the web terminals visible.
-  if (!ok) return;
+  if (!ok) { st.focusAfterShow = false; return; }
   // An in-flight native show may finish after the drawer opened.
   if (document.body.classList.contains("crew-forced-open")) {
     st.onScreen = false;
+    st.focusAfterShow = false;
     void _nativeInvoke("native_term_hide", { session_id: st.sessionId });
     return;
   }
@@ -3118,6 +3120,16 @@ async function _nativeShow(inst: TerminalInstance, st: NativePane): Promise<void
   }
   st.rect = JSON.stringify(geom);
   st.onScreen = true;
+  if (st.focusAfterShow) {
+    st.focusAfterShow = false;
+    if (inst.id === activeTermId && nativePanes.get(inst.id) === st && !_nativeParked &&
+        !hasBlockingOverlay() && !hasOtherInputFocus() &&
+        !document.body.classList.contains('crew-forced-open') &&
+        !document.body.classList.contains('workbench-overview') &&
+        !document.getElementById('terminal-view')?.classList.contains('hidden')) {
+      void _nativeInvoke("native_term_focus", { session_id: st.sessionId });
+    }
+  }
   // A pane's geometry is not final the instant it becomes visible (layout and
   // the opacity transition are still settling) and the difference check in the
   // sync would then never re-send. Re-assert a few times so the view lands where
@@ -3271,17 +3283,25 @@ export function parkNativeTerms(): void {
   syncNativeTerms();
 }
 
-export function unparkNativeTerms(): void {
+export function unparkNativeTerms(focusActive = true): void {
   if (hasBlockingOverlay()) return;
   if (!_nativeParked) return;
   _nativeParked = false;
   syncNativeTerms();
   const inst = getActiveTerminal();
   const st = inst ? nativePanes.get(inst.id) : undefined;
-  if (st) void _nativeInvoke("native_term_focus", { session_id: st.sessionId });
+  if (focusActive && st?.onScreen) void _nativeInvoke("native_term_focus", { session_id: st.sessionId });
+}
+
+export function hasOtherInputFocus(): boolean {
+  const el = document.activeElement;
+  return !!el?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]') &&
+    !el.closest(".xterm-helper-textarea");
 }
 
 export function refreshWorkbenchGeometry(focusActive = false): void {
+  // A new geometry request supersedes any pending focus from an older drawer action.
+  for (const native of nativePanes.values()) native.focusAfterShow = false;
   // Hide native views immediately on opening, before the next paint.
   syncNativeTerms();
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -3291,12 +3311,20 @@ export function refreshWorkbenchGeometry(focusActive = false): void {
       }
     }
     syncNativeTerms();
-    if (focusActive && !document.body.classList.contains('crew-forced-open') && !document.body.classList.contains('workbench-overview')) {
+    if (focusActive && !hasBlockingOverlay() && !hasOtherInputFocus() &&
+        !document.getElementById('terminal-view')?.classList.contains('hidden') &&
+        !document.body.classList.contains('crew-forced-open') && !document.body.classList.contains('workbench-overview')) {
       const active = getActiveTerminal();
       if (active?.termEl?.offsetWidth && active.termEl.offsetHeight) {
         const native = nativePanes.get(active.id);
-        if (native) void _nativeInvoke('native_term_focus', { session_id: native.sessionId });
-        else active.term?.focus();
+        // The registry also holds failed/in-flight native views (including
+        // browser mode). Only a successfully shown view owns visible focus.
+        if (native?.onScreen && !_nativeParked) {
+          void _nativeInvoke('native_term_focus', { session_id: native.sessionId });
+        } else {
+          active.term?.focus();
+          if (native?.showing && !_nativeParked) native.focusAfterShow = true;
+        }
       }
     }
   }));
