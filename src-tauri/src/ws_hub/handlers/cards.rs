@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::ws_hub::session::SessionStore;
+use crate::ws_hub::slack::{self, Config as SlackConfig};
 use crate::ws_hub::telegram::{self, Config as TelegramConfig};
 
 /// How long a `/explain` waits for the role's card before it stops counting.
@@ -88,20 +89,33 @@ async fn show_markdown_card(
         let sent = send_card_image(&role, &card.title, markdown, &target, store).await;
         if let Err(e) = &sent {
             log::warn!("[explain] {role}: {e}");
-            let _ = telegram::send_text_direct(
-                &target.cfg,
-                &format!("{role}: card image failed ({e}); open the card in Koolo Deck."),
-            )
-            .await;
+            let fallback = format!("{role}: card image failed ({e}); open the card in Koolo Deck.");
+            match &target.channel {
+                ExplainChannel::Telegram(cfg) => {
+                    let _ = telegram::send_text_direct(cfg, &fallback).await;
+                }
+                ExplainChannel::Slack(cfg) => {
+                    let _ = slack::send_text_direct(cfg, &fallback).await;
+                }
+            }
         }
-        result["telegram"] = json!(sent.map(|()| "sent".to_string()).unwrap_or_else(|e| format!("error: {e}")));
+        let key = match &target.channel {
+            ExplainChannel::Telegram(_) => "telegram",
+            ExplainChannel::Slack(_) => "slack",
+        };
+        result[key] = json!(sent.map(|()| "sent".to_string()).unwrap_or_else(|e| format!("error: {e}")));
     }
     Ok(result)
 }
 
+enum ExplainChannel {
+    Telegram(TelegramConfig),
+    Slack(SlackConfig),
+}
+
 struct ExplainTarget {
     at: Instant,
-    cfg: TelegramConfig,
+    channel: ExplainChannel,
 }
 
 fn explain_targets() -> &'static Mutex<HashMap<String, ExplainTarget>> {
@@ -114,7 +128,20 @@ fn explain_targets() -> &'static Mutex<HashMap<String, ExplainTarget>> {
 pub(in crate::ws_hub) fn arm_explain(role: &str, cfg: &TelegramConfig) {
     let target = ExplainTarget {
         at: Instant::now(),
-        cfg: cfg.clone(),
+        channel: ExplainChannel::Telegram(cfg.clone()),
+    };
+    explain_targets()
+        .lock()
+        .unwrap()
+        .insert(role.to_string(), target);
+}
+
+/// `/explain` from Slack: the next Markdown card `role` makes goes back to
+/// this Slack channel as an uploaded image.
+pub(in crate::ws_hub) fn arm_explain_slack(role: &str, cfg: &SlackConfig) {
+    let target = ExplainTarget {
+        at: Instant::now(),
+        channel: ExplainChannel::Slack(cfg.clone()),
     };
     explain_targets()
         .lock()
@@ -137,8 +164,17 @@ async fn send_card_image(
     target: &ExplainTarget,
     store: &SessionStore,
 ) -> Result<(), String> {
-    if !target.cfg.is_current() {
-        return Err("Telegram remote control was disabled or changed".into());
+    match &target.channel {
+        ExplainChannel::Telegram(cfg) => {
+            if !cfg.is_current() {
+                return Err("Telegram remote control was disabled or changed".into());
+            }
+        }
+        ExplainChannel::Slack(cfg) => {
+            if !cfg.is_current() {
+                return Err("Slack remote control was disabled or changed".into());
+            }
+        }
     }
     let html = card_html(markdown, title, store).await?;
     #[cfg(target_os = "macos")]
@@ -153,7 +189,11 @@ async fn send_card_image(
         let _ = (html, IMAGE_WIDTH);
         return Err("HTML card image rendering is only supported on macOS".into());
     };
-    telegram::send_photo_base64(&target.cfg, &jpeg, &format!("{role}: {title}")).await
+    let caption = format!("{role}: {title}");
+    match &target.channel {
+        ExplainChannel::Telegram(cfg) => telegram::send_photo_base64(cfg, &jpeg, &caption).await,
+        ExplainChannel::Slack(cfg) => slack::send_photo_base64(cfg, &jpeg, &caption).await,
+    }
 }
 
 /// The card renderer lives in the webview, so the HTML comes from there.

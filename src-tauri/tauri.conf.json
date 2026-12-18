@@ -32,7 +32,6 @@
     ],
     "resources": [
       "../app/resources/crew-statusline.cjs",
-      "../app/claude-hooks/*.js",
       "../extension/dist/**/*"
     ],
     "externalBin": [

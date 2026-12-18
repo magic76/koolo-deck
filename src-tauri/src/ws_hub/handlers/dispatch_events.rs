@@ -39,7 +39,35 @@ pub async fn handle_dispatch_event(
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
-            *store.active_role.lock().await = role;
+            let prior = {
+                let mut active = store.active_role.lock().await;
+                std::mem::replace(&mut *active, role.clone())
+            };
+            if prior != role {
+                if let Some(rec) = store.find_by_role(&prior).await { rec.pty.set_screen_active(false); }
+            }
+            if let Some(rec) = store.find_by_role(&role).await { rec.pty.set_screen_active(true); }
+        }
+        "submit_agent_prompt" => {
+            let result = async {
+                let rec = rec_arc.as_ref().ok_or("No terminal")?;
+                let text = parsed.get("text").and_then(Value::as_str).ok_or("No prompt")?;
+                if text.trim().is_empty() { return Err("Empty prompt".to_string()); }
+                rec.agent_write(&format!("\x1b[200~{text}\x1b[201~")).await?;
+                tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+                rec.agent_write("\r").await.map_err(|e| super::super::agent_detection::after_paste(e, false))
+            }.await;
+            let response = match result {
+                Ok(()) => json!({"type": "agent_prompt_result", "ok": true}),
+                Err(error) => {
+                    let mut detail = serde_json::from_str::<Value>(&error).ok().filter(Value::is_object)
+                        .unwrap_or_else(|| json!({"ok": false, "code": "write_failed"}));
+                    detail["type"] = json!("agent_prompt_result");
+                    detail
+                },
+            };
+            send_json(ws_sink, response).await;
+            return DispatchAction::Continue;
         }
         "capture_terminal_result" => {
             super::screenshot::resolve_capture_terminal_result(parsed).await;
@@ -82,8 +110,7 @@ pub async fn handle_dispatch_event(
         }
         "trace" => {
             if let Some(rec) = rec_arc {
-                let pty = rec.pty.clone();
-                let _ = super::annotation::handle_trace(parsed, pty).await;
+                let _ = super::annotation::handle_trace(parsed, rec.clone()).await;
             }
             return DispatchAction::Continue;
         }
@@ -216,16 +243,6 @@ pub async fn handle_dispatch_event(
                 );
             }
         }
-        "agent_stopped" => {
-            let sid = parsed
-                .get("sessionId")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            if !sid.is_empty() {
-                store.fail_pending_markers(&sid, "TERMINAL_CLOSED").await;
-            }
-        }
         "hot_reload" => {}
         "browser_test_identity" if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() => {
             let reservations = store.by_role.lock().await.clone();
@@ -317,34 +334,13 @@ pub async fn handle_dispatch_event(
                     !prior.is_empty(),
                 );
                 *rec.launch_command.lock().await = command.clone();
-                let is_resume = command.contains("--resume")
-                    || command.contains("--continue")
-                    || command.contains(" -r ")
-                    || command.contains(" resume ");
-                *rec.persona_loaded.lock().await = is_resume;
-                if !is_resume
-                    && command.contains("codex")
-                    && !command.contains("opencode")
-                {
-                    rec.inject_persona(std::time::Duration::from_secs(10), "startup")
-                        .await;
-                }
+                *rec.persona_loaded.lock().await = true;
             }
         }
         "inject_persona" => {
-            let sid = parsed
-                .get("sessionId")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            if let Some(rec) = store.find(&sid).await {
-                let source = parsed
-                    .get("source")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("manual");
-                rec.inject_persona(std::time::Duration::from_secs(6), source)
-                    .await;
-            }
+            // Persona context is synced pre-launch into ~/.koolo-deck/personas
+            // and per-role AGENTS.md / --append-system-prompt-file rather than
+            // typing `load_my_persona()` into the user's terminal.
         }
         // Renderer-originated consensus / topic-board ops.
         "consensus_select"

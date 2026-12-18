@@ -570,9 +570,19 @@ async fn notify_role(role: &str, message: &str, store: &SessionStore) {
         return;
     };
     let paste = format!("\x1b[200~{message}\x1b[201~");
-    if rec.pty.write(&paste).await.is_ok() {
+    let result: Result<(), String> = async {
+        rec.agent_write(&paste).await?;
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-        let _ = rec.pty.write("\r").await;
+        rec.agent_write("\r").await.map_err(|e| super::super::agent_detection::after_paste(e, false))
+    }.await;
+    if let Err(error) = result {
+        if super::super::agent_detection::is_after_paste(&error) {
+            log::warn!("[consensus] role={role}; text pasted but submission failed; inspect residual input before retry");
+        } else if super::messaging::is_agent_blocked(&error) {
+            log::warn!("[consensus] agent_blocked: role={role}; notification not submitted");
+        } else {
+            log::warn!("[consensus] role={role}; notification write failed");
+        }
     }
 }
 

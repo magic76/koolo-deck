@@ -135,6 +135,23 @@ impl WsClient {
         }
     }
 
+    // Best-effort report, retry on the next tool call if disconnected.
+    // Wait for the initial MCP handshake, which the supervisor sends under
+    // the same writer lock before this event can be sent.
+    pub async fn report_agy_conversation(&self, conversation_id: &str) {
+        let msg = json!({"type":"agy_conversation","conversationId":conversation_id});
+        for _ in 0..20 {
+            {
+                let mut guard = self.write.lock().await;
+                if let Some(w) = guard.as_mut() {
+                    let _ = w.send(Message::Text(msg.to_string())).await;
+                    return;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
     // Fire-and-forget codex rollout-thread binding. Dedup is the caller's job
     // (matches TS reportCodexThread — lastReportedThreadId guard is stateful
     // per-process; we keep it in dispatch).

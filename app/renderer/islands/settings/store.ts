@@ -23,6 +23,7 @@ export interface RoleConfig {
   tag?: string;
   sprite?: string;
   color?: string;
+  useWorktree?: boolean;
 }
 
 // Combine protocol + systemContext into the single blob pty-server seeds
@@ -63,10 +64,9 @@ async function mirrorAllRoles(roles: RoleConfig[]): Promise<void> {
   ).crewDeckAPI;
   if (!api?.mirrorRoleSystemContext) return;
   for (const r of roles) {
-    if (!r.role || !r.cwd) continue;
+    if (!r.role) continue;
     const content = effectiveSystemContext(r);
-    if (!content) continue;
-    try { await api.mirrorRoleSystemContext({ role: r.role, cwd: r.cwd, content }); }
+    try { await api.mirrorRoleSystemContext({ role: r.role, cwd: r.cwd || '', content }); }
     catch (e) { console.warn(`[settings] mirror failed for '${r.role}':`, (e as Error).message); }
   }
 }
@@ -110,6 +110,17 @@ export interface TelegramConfig {
   hasToken: boolean;
 }
 
+export interface SlackConfig {
+  enabled: boolean;
+  receiveCommands?: boolean;
+  botToken: string;
+  appToken: string;
+  channelId: string;
+  allowedUserId: string;
+  hasBotToken: boolean;
+  hasAppToken: boolean;
+}
+
 export interface StatuslineStatus {
   isCrewInstalled: boolean;
   hasAny: boolean;
@@ -128,17 +139,6 @@ export interface McpServerEntry {
   config: Record<string, unknown>;
   enabled: boolean;
   targets: string[];
-}
-
-export interface CodexHooksStatus {
-  allInstalled: boolean;
-  hooks: Array<{
-    name: string;
-    matcher: string;
-    scriptCopied: boolean;
-    wiredInToml: boolean;
-    bundledScriptExists: boolean;
-  }>;
 }
 
 export interface SettingsApi {
@@ -167,16 +167,6 @@ export interface SettingsApi {
   prereqCheck?(): Promise<{ xcodeCli: boolean; gitPath?: string; gitWorks?: boolean; isStub?: boolean }>;
   prereqInstallXcodeCli?(): Promise<{ ok: boolean; message?: string; error?: string }>;
 
-  // Claude Code hooks
-  claudeHooksStatus?(): Promise<{ allInstalled: boolean; hooks: Array<{ name: string; matcher: string; scriptCopied: boolean; wiredInSettings: boolean; bundledScriptExists: boolean }> }>;
-  claudeHooksInstall?(): Promise<{ ok: boolean; error?: string }>;
-  claudeHooksUninstall?(): Promise<{ ok: boolean; error?: string }>;
-
-  // Codex CLI hooks
-  codexHooksStatus?(): Promise<CodexHooksStatus>;
-  codexHooksInstall?(): Promise<{ ok: boolean; skipped?: string; error?: string }>;
-  codexHooksUninstall?(): Promise<{ ok: boolean; error?: string }>;
-
   // Extension install
   extensionPath?(): Promise<string>;
   extensionReveal?(targetPath?: string): Promise<{ ok: boolean; error?: string }>;
@@ -192,6 +182,11 @@ export interface SettingsApi {
   telegramSet?(cfg: { enabled: boolean; receiveCommands: boolean; botToken: string; chatId: string }): Promise<{ ok: boolean; error?: string }>;
   telegramTest?(args?: { botToken?: string; chatId?: string }): Promise<{ ok: boolean; error?: string }>;
   telegramDiscoverChatId?(args?: { botToken?: string }): Promise<{ ok: boolean; error?: string; chatId?: string; firstName?: string; username?: string }>;
+
+  // Slack (Socket Mode)
+  slackGet?(): Promise<SlackConfig>;
+  slackSet?(cfg: { enabled: boolean; receiveCommands: boolean; botToken: string; appToken: string; channelId: string; allowedUserId: string }): Promise<{ ok: boolean; error?: string }>;
+  slackTest?(args?: { botToken?: string; appToken?: string; channelId?: string }): Promise<{ ok: boolean; error?: string }>;
 }
 
 export function getApi(): SettingsApi | null {

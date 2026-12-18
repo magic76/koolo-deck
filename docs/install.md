@@ -7,34 +7,47 @@
 | macOS | Apple Silicon or Intel |
 | [Claude Code CLI](https://claude.ai/code) (`claude` / `cc`) | For AI terminals |
 | Codex CLI | Optional — for Codex-based terminals |
+| OpenCode CLI (`opencode`) | Optional — for OpenCode-based terminals |
+| Google Antigravity CLI (`agy`) | Optional — for Antigravity-based terminals |
 | Chrome / Chromium | Optional — only if you want the companion extension |
 
 ---
 
 ## 1. Install the Desktop App
 
-1. Download the latest `.dmg` from the Releases page.
-2. Open the `.dmg`, drag **Koolo Deck** into `/Applications`.
-3. Launch **Koolo Deck** — macOS may prompt to allow it on first run.
+```sh
+curl -fsSL https://raw.githubusercontent.com/magic76/koolo-deck/main/scripts/install.sh | sh
+```
 
-> The app starts a local WebSocket server at `ws://localhost:18316` which all agents and (optionally) the browser extension connect to.
+On Apple Silicon (arm64), this downloads the latest GitHub Release bundle and installs **Koolo Deck.app** into `/Applications`. You do not need Rust or Node.js. If the repository has no published Release yet, the installer stops with a clear message; use [Build from source](https://github.com/magic76/koolo-deck#build-from-source) until the first `v*` release is available. Intel Macs must build from source.
 
----
+To install manually once a release is published:
+
+1. Download the versioned `koolo-deck-<version>-arm64.dmg` from [GitHub Releases](https://github.com/magic76/koolo-deck/releases).
+2. Open the `.dmg` and drag **Koolo Deck** into `/Applications`.
+3. Clear the quarantine attribute:
+
+   ```sh
+   xattr -cr "/Applications/Koolo Deck.app"
+   ```
+
+The app is unsigned and not notarized. If macOS blocks its first launch, Control-click the app and choose **Open**. The app starts a local WebSocket server at `ws://localhost:18316` which all agents and (optionally) the browser extension connect to.
 
 ## 2. MCP Server Registration (automatic)
 
-Koolo Deck ships a bundled MCP proxy (`mcp_proxy`) that gives Claude Code, Codex, and OpenCode tools like `send_message`, `recall`, `handoff`, etc.
+Koolo Deck ships a bundled MCP proxy (`mcp_proxy`) that gives Claude Code, Codex, OpenCode, and Google Antigravity CLI (`agy`) tools like `send_message`, `recall`, `handoff`, etc.
 
 **You don't need to do anything** — every time the app launches, it:
 
 - Resolves the bundled `mcp_proxy` sidecar binary (shipped alongside the app via Tauri `externalBin` — no separate copy)
 - Registers a `crew` MCP server entry in Claude Code (`~/.claude.json`)
 - Registers a `crew` MCP server entry in Codex (`~/.codex/config.toml`, with `env_vars = ["CREW_DECK_SESSION_ID"]`) — only if Codex is installed (`~/.codex/` exists)
-- Registers a `crew` MCP server entry in OpenCode (`opencode.jsonc`) — only if OpenCode is installed
+- Registers a `crew` MCP server entry in OpenCode (`~/.config/opencode/opencode.jsonc`) — only if OpenCode is installed
+- Registers a `crew` MCP server entry for agy in `~/.gemini/config/mcp_config.json` — only if `~/.gemini` exists
 
-Verify anytime with `claude mcp list` — `crew` should show ✓.
+Verify Claude Code with `claude mcp list` — `crew` should show ✓. For agy, confirm `~/.gemini/config/mcp_config.json` contains `mcpServers.crew`.
 
-If you install Codex **after** Koolo Deck, or something looks wrong, use **Settings → Diagnostics → Re-register MCP** inside the app to force a re-install.
+If you install another CLI **after** Koolo Deck, or something looks wrong, use **Settings → Diagnostics → Re-register MCP** inside the app to force a re-install.
 
 ---
 

@@ -104,9 +104,9 @@ try {
   // Create real old PTYs, not fake index entries. First disconnect one
   // and check orphan removal, then keep a second connected as a displaced
   // session while the real renderer starts the new recipient.
-  async function oldRecipient(suffix) {
+  async function oldRecipient(suffix, role = 'testb') {
     const sid = 'smoke-stale-' + roundId + '-' + suffix;
-    await page.evaluate(async sid => {
+    await page.evaluate(async ({sid, role}) => {
       const socket = new WebSocket('ws://127.0.0.1:18318');
       const entry = {socket, output:''};
       (window.__smokeOldRecipients ||= {})[sid] = entry;
@@ -121,12 +121,66 @@ try {
         socket.onopen = resolve;
         socket.onerror = reject;
       });
-      socket.send(JSON.stringify({type:'terminal_init',sessionId:sid,intendedRole:'testb',cols:120,rows:24,cwd:'~'}));
-      socket.send(JSON.stringify({type:'set_terminal_role',sessionId:sid,role:'testb'}));
-    }, sid);
-    await until(async () => (await hubIdentity()).bound.testb === sid, 'old real recipient bound');
+      socket.send(JSON.stringify({type:'terminal_init',sessionId:sid,intendedRole:role,cols:120,rows:24,cwd:'~'}));
+      socket.send(JSON.stringify({type:'set_terminal_role',sessionId:sid,role}));
+    }, {sid, role});
+    await until(async () => (await hubIdentity()).bound[role] === sid, 'old real recipient bound');
     return sid;
   }
+  // Exercise the real wait_for_marker RPC and terminal teardown, before UI
+  // geometry assertions. A retired agent_stopped event must not settle a wait.
+  const markerRole = 'marker-probe';
+  const markerSid = await oldRecipient('marker-probe', markerRole);
+  const markerRequest = (marker, timeoutSeconds, action) => page.evaluate(
+    ({sid, role, marker, timeoutSeconds, action}) => new Promise((resolve, reject) => {
+      const socket = new WebSocket('ws://127.0.0.1:18318');
+      const target = window.__smokeOldRecipients[sid].socket;
+      const id = 'marker-regression';
+      const deadline = setTimeout(() => { socket.close(); reject(new Error('marker RPC deadline')); }, 8000);
+      let timer;
+      const finish = (error, result) => {
+        clearTimeout(deadline);
+        clearTimeout(timer);
+        socket.close();
+        if (error) reject(new Error(error)); else resolve(result);
+      };
+      socket.onerror = () => finish('marker RPC socket error');
+      socket.onopen = () => {
+        socket.send(JSON.stringify({type:'mcp_init',sessionId:sid}));
+        socket.send(JSON.stringify({__mcp:true,id,type:'wait_for_marker',role,marker,timeoutSeconds}));
+        const start = performance.now();
+        socket.onmessage = e => {
+          let data;
+          try { data = JSON.parse(e.data); } catch { return; }
+          if (!data.__mcp || data.id !== id) return;
+          finish(data.error, {value:data.data, elapsed:performance.now()-start});
+        };
+        // Separate terminal connection: a blocking RPC cannot block its PTY.
+        timer = setTimeout(() => {
+          if (action === 'marker') {
+            // The marker must come from shell output, not echoed input.
+            const split = Math.floor(marker.length/2);
+            target.send("printf '%s%s\\n' '" + marker.slice(0,split) + "' '" + marker.slice(split) + "'\r");
+          } else if (action === 'retired-stop') {
+            target.send(JSON.stringify({type:'agent_stopped',sessionId:sid}));
+          } else if (action === 'close') {
+            target.send(JSON.stringify({type:'kill_pty'}));
+          }
+        }, 350);
+      };
+    }), {sid:markerSid,role:markerRole,marker,timeoutSeconds,action});
+  const marker = await markerRequest('DECK_A2_MARKER_' + roundId, 5, 'marker');
+  assert.equal(marker.value.found, true, 'real PTY marker resolves wait');
+  assert.ok(marker.value.output.includes('DECK_A2_MARKER_' + roundId));
+  const timeout = await markerRequest('DECK_A2_ABSENT_' + roundId, 1, 'retired-stop');
+  assert.equal(timeout.value.found, false, 'old agent_stopped cannot resolve wait');
+  assert.ok(timeout.elapsed >= 900, 'wait reaches its real timeout');
+  const closed = await markerRequest('DECK_A2_CLOSED_' + roundId, 5, 'close');
+  assert.equal(closed.value.output, 'TERMINAL_CLOSED', 'explicit terminal close settles wait');
+  assert.ok(closed.elapsed < 4500, 'close settles before timeout');
+  await until(async () => !(await hubIdentity()).liveSessions.includes(markerSid), 'marker probe closed');
+  console.log('A2 marker regression: marker / timeout / retired stop / close passed');
+
   const orphanId = await oldRecipient('orphan');
   await page.evaluate(sid => window.__smokeOldRecipients[sid].socket.close(), orphanId);
   await until(async () => {
@@ -584,6 +638,25 @@ try {
     }, {name}), 'role name and cwd persisted');
     assert.equal(await cwdInput.inputValue(), '/tmp');
   }
+  // A3: deterministic modal simulation in the isolated HOME. A title
+  // override lets the real test shell act as blocked without running an AI CLI.
+  await write('testa', "mkdir -p \"$HOME/.koolo-deck/agent-detection\"; printf '%s\\n' '[[rules]]' 'id = \"smoke-approval\"' 'state = \"blocked\"' 'priority = 100' 'region = \"osc_title\"' 'contains = \"DECK_SMOKE_BLOCK\"' 'description = \"isolated fixture\"' > \"$HOME/.koolo-deck/agent-detection/shell.toml\"; printf '%s%s\\n' RULE_ READY");
+  await until(async () => (await screen('testa')).includes('RULE_READY'), 'screen override ready');
+  await write('testb', "printf '\\033]2;DECK_SMOKE_BLOCK\\007'; printf '%s%s\\n' SCREEN_ BLOCKED");
+  await until(async () => (await screen('testb')).includes('SCREEN_BLOCKED'), 'blocked title emitted');
+  await expectMcp('testa', 'explain_agent_state', {role:'testb'}, {label:'SCREEN_EXPLAIN',state:'blocked',ruleId:'smoke-approval'});
+  const blockedArgs = {to:'testb',content:'A3_BLOCKED_PAYLOAD'};
+  await expectMcp('testa', 'send_message', blockedArgs, {label:'SCREEN_SEND_BLOCKED',error:'agent_blocked'});
+  await expectMcp('testa', 'send_message', blockedArgs, {label:'SCREEN_RETRY_BLOCKED',error:'agent_blocked'});
+  await expectMcp('testa', 'handoff', {to:'testb',summary:'A3_BLOCKED_HANDOFF'}, {label:'SCREEN_HANDOFF_BLOCKED',error:'agent_blocked'});
+  await expectMcp('testa', 'write_to_terminal', {role:'testb',text:'A3_BLOCKED_WRITE'}, {label:'SCREEN_WRITE_BLOCKED',error:'agent_blocked'});
+  assert.ok(!(await screen('testb')).includes('A3_BLOCKED_'), 'blocked calls did not write their text');
+  // Explicit user input remains possible even while the override says blocked.
+  await write('testb', "printf '\\033]2;DECK_SMOKE_CLEAR\\007'; printf '%s%s\\n' SCREEN_ CLEARED");
+  await until(async () => (await screen('testb')).includes('SCREEN_CLEARED'), 'explicit user keys clear modal');
+  await expectMcp('testa', 'explain_agent_state', {role:'testb'}, {label:'SCREEN_UNKNOWN',state:'unknown'});
+  await expectMcp('testa', 'send_message', blockedArgs, {label:'SCREEN_RETRY_OK',delivered:1,notDeduplicated:true});
+  await until(async () => (await screen('testb')).includes('A3_BLOCKED_PAYLOAD'), 'retry really delivered');
   console.log('DECK_BROWSER_SMOKE_PASS round ' + round);
 } catch (error) {
   if (page) {

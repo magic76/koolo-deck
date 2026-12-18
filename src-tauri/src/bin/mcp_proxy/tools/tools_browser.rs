@@ -232,7 +232,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "type": "object",
                 "properties": {
                     "name": { "type": "string", "description": "Function name on window.__crewRpc." },
-                    "args": { "type": "array", "description": "JSON-serializable args array." }
+                    "args": { "type": "array", "items": { "description": "JSON-serializable argument value." }, "description": "JSON-serializable args array." }
                 },
                 "required": ["name"]
             }),
@@ -281,7 +281,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "type": "object",
                 "properties": {
                     "function": { "type": "string", "description": "JS expression evaluating to a function, e.g. \"() => document.title\"." },
-                    "args": { "type": "array", "description": "JSON-serializable args array." }
+                    "args": { "type": "array", "items": { "description": "JSON-serializable argument value." }, "description": "JSON-serializable args array." }
                 },
                 "required": ["function"]
             }),

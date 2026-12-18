@@ -90,6 +90,7 @@
     { pane: 'integrations', category: 'Integrations', section: 'Browser Extension', label: 'Browser Extension', keywords: ['browser', 'extension', 'chrome', 'companion'] },
     { pane: 'notifications', category: 'Integrations', section: 'Sound', label: 'Notification Sound', keywords: ['sound', 'ding', 'notify', 'audio', 'glass'] },
     { pane: 'notifications', category: 'Integrations', section: 'Telegram', label: 'Telegram', keywords: ['telegram', 'bot', 'notification', 'token', 'chat'] },
+    { pane: 'notifications', category: 'Integrations', section: 'Slack', label: 'Slack (Socket Mode)', keywords: ['slack', 'bot', 'socket', 'notification', 'token', 'channel'] },
     { pane: 'advanced', category: 'Advanced', section: 'Commands', label: 'Worker Default Command', keywords: ['worker', 'command', 'spawn', 'adhoc'] },
     { pane: 'advanced', category: 'Advanced', section: 'Commands', label: 'Context Polling', keywords: ['context', 'poll', 'cpu', 'transcript'] },
     { pane: 'advanced', category: 'Advanced', section: 'Context Bar', label: 'Context Bar (statusline)', keywords: ['statusline', 'context', 'bar', 'shell', 'prompt'] },

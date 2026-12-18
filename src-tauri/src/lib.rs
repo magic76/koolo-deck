@@ -10,9 +10,11 @@ mod commands_mem;
 mod commands_misc;
 mod commands_net;
 mod commands_spawn;
+mod commands_worktree;
 mod crew_cli;
 mod commands_stub;
 mod native_term;
+mod hook_migration;
 pub mod ws_hub;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -25,6 +27,10 @@ pub fn run() {
                         .level(log::LevelFilter::Info)
                         .build(),
                 )?;
+            }
+
+            if let Some(home) = dirs::home_dir() {
+                hook_migration::migrate(&home);
             }
 
             spawn_ws_hub();
@@ -168,12 +174,6 @@ pub fn run() {
             commands_fs::diag_collect,
             commands_fs::diag_reregister_mcp,
             commands_fs::save_avatar,
-            commands_spawn::claude_hooks_status,
-            commands_spawn::claude_hooks_install,
-            commands_spawn::claude_hooks_uninstall,
-            commands_spawn::codex_hooks_status,
-            commands_spawn::codex_hooks_install,
-            commands_spawn::codex_hooks_uninstall,
             commands_spawn::statusline_status,
             commands_spawn::statusline_install,
             commands_spawn::statusline_uninstall,
@@ -188,6 +188,10 @@ pub fn run() {
             commands_net::telegram_set,
             commands_net::telegram_test,
             commands_net::telegram_discover_chat_id,
+            commands_net::slack_get,
+            commands_net::slack_get_full,
+            commands_net::slack_set,
+            commands_net::slack_test,
             commands_net::tasks_list,
             commands_net::tasks_activity,
             commands_net::tasks_mark_done,
@@ -205,11 +209,15 @@ pub fn run() {
             commands_misc::settings_set_context_poller_enabled,
             commands_misc::helper_bootstrap,
             commands_misc::mirror_role_system_context,
+            commands_misc::prepare_role_persona,
             commands_misc::telegram_whoami,
             commands_misc::presence_activity,
             commands_misc::open_file,
             commands_misc::open_directory,
             commands_misc::open_external,
+            commands_worktree::worktree_ensure,
+            commands_worktree::worktree_status,
+            commands_worktree::worktree_remove,
             commands_mem::memory_create,
             commands_mem::memory_move_to_crew,
             commands_mem::memory_analyze,
@@ -1115,7 +1123,7 @@ function __crewScheduleSave() {
         'teamGroups','tagLeaders','teamProjects','gridSlotRoles','gridColFrs','gridRowFrs',
         'gridLayoutSpec','termOrder','inGridTerminalIds','recentTermIds','roleFreshStart',
         'notifySoundEnabled','welcomeDismissed','memoryPrimerSeen',
-        'roleClaudeSessions','roleCodexSessions','roleOpencodeSessions',
+        'roleClaudeSessions','roleCodexSessions','roleOpencodeSessions','roleAgySessions',
         'sharedRoles','modelList','modelTiers','opencodeModelList','opencodeModelTiers',
         'modelListInitialized','helperBootstrapped','appMode',
         'teamsTagMigrationDone','teamsTagMigrationV2Done',

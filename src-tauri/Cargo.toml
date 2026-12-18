@@ -22,7 +22,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "mcp_proxy"
 path = "src/bin/mcp_proxy/main.rs"
 
-# A1 smoke harness — bind :18317, spawn zsh, verify raw output.
+# Smoke harness — isolated WS hub, spawn shell, verify raw output.
 # required-features gates it out of cargo-tauri build (else Tauri bundles it into the .app).
 [[bin]]
 name = "ws_hub_smoke"
@@ -54,6 +54,8 @@ tauri-build = { version = "2.6.3", features = [] }
 [dependencies]
 serde_json = { version = "1.0", features = ["preserve_order"] }
 serde = { version = "1.0", features = ["derive"] }
+# Use the TOML package already in the Tauri runtime dependency graph.
+toml = "1.1.4"
 log = "0.4"
 cpal = "0.15"
 tauri = { version = "2.11.3", features = ["macos-private-api"] }

@@ -36,6 +36,10 @@ lines.on('line', line => {
         passed = (!expectation.warning || (value.ok === true && typeof value.historyWarning === 'string'))
           && (!expectation.deduplicated || value.deduplicated === true)
           && (!expectation.targetSessionId || (value.ok === true && value.targetSessionId === expectation.targetSessionId))
+          && (!expectation.state || value.state === expectation.state)
+          && (!expectation.ruleId || value.rule_id === expectation.ruleId)
+          && (expectation.delivered == null || value.delivered === expectation.delivered)
+          && (!expectation.notDeduplicated || value.deduplicated !== true)
           && (!expectation.absentSummary || (Array.isArray(value.events) && !value.events.some(e => e.summary === expectation.absentSummary)));
       }
       if (expectation.maxMs != null) passed &&= elapsed < expectation.maxMs;

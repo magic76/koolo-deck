@@ -9,6 +9,8 @@ import { terminals } from './terminal.js';
 
 interface DiagResult {
   timestamp: string;
+  hookWarnings?: string[];
+  agentDetection?: Array<{ agent: string; source: string; warning: string | null }>;
   app: { version: string; packaged: boolean; platform: string; electron: string };
   paths: { userData: string; logs: string; bridgePath: string };
   ptyServer: { port: number; hostedInProcess: boolean; portOwner: string | null };
@@ -77,6 +79,13 @@ function renderSummary(d: DiagResult): string {
     if (codex.warnings?.length) codexDetail += ` · ${codex.warnings.join(' · ')}`;
   }
   rows.push(row('Codex MCP', codexOk, codexDetail));
+  const hookWarnings = d.hookWarnings || [];
+  const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  rows.push(row('Legacy hook references', hookWarnings.length === 0,
+    hookWarnings.length ? hookWarnings.map(escape).join(' · ') : 'No known legacy references'));
+  const detection = d.agentDetection || [];
+  rows.push(row('Agent screen detection', detection.length > 0 && detection.every((r) => !r.warning),
+    detection.length ? detection.map((r) => escape(r.agent + ': ' + r.source + (r.warning ? ' (' + r.warning + ')' : ''))).join(' · ') : 'Unavailable'));
   rows.push(row('Terminals connected', wsTotal === 0 || wsActive === wsTotal,
     `${wsActive} / ${wsTotal} have live WebSocket`));
 

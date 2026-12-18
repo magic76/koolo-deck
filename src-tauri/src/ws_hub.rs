@@ -1,18 +1,18 @@
 // Rust WS hub — replaces Node pty-server. Phase A.
 //
 // Bind a TcpListener, accept WS connections, dispatch messages.
-// Test port :18318 (doesn't conflict with running Node pty-server :18316
-// or its hook receiver on :18317). Final switch to :18316 is user-manual.
+// Desktop WS port :18316; isolated browser test port :18318.
 
+pub(crate) mod agent_detection;
 mod archive;
 mod context;
 mod dispatch_persist;
 mod handlers;
-mod hook;
 mod mcp;
 mod memory_search;
 mod pty;
 mod session;
+mod slack;
 mod spawn_registry;
 mod stuck_detector;
 mod telegram;
@@ -37,6 +37,81 @@ pub fn start_command_from_config(config: Option<&Value>) -> Option<String> {
         .map(str::trim)
         .filter(|command| !command.is_empty())
         .map(ToOwned::to_owned)
+}
+
+fn clean_command_token(word: &str) -> &str {
+    word.trim_matches(|ch: char| {
+        ch.is_ascii_punctuation() && !matches!(ch, '/' | '_' | '-' | '.')
+    })
+}
+
+fn command_segment_uses_cli(segment: &str, cli: &str) -> bool {
+    let mut words = segment.split_whitespace();
+    let mut executable = words.next().map(clean_command_token);
+    if executable == Some("env") {
+        executable = words.next().map(clean_command_token);
+    }
+    while executable.is_some_and(|word| {
+        word.split_once('=')
+            .map(|(name, _)| {
+                !name.is_empty()
+                    && name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            })
+            .unwrap_or(false)
+    }) {
+        executable = words.next().map(clean_command_token);
+    }
+    executable
+        .and_then(|word| word.rsplit('/').next())
+        == Some(cli)
+}
+
+fn command_uses_cli(start_command: &str, cli: &str) -> bool {
+    // Treat quoted separators in arguments as text, not new command segments.
+    let single_quote = 39 as char;
+    let backslash = 92 as char;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut segment_start = 0;
+    for (index, ch) in start_command.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if ch == backslash && quote != Some(single_quote) {
+            escaped = true;
+            continue;
+        }
+        if let Some(active_quote) = quote {
+            if ch == active_quote {
+                quote = None;
+            }
+            continue;
+        }
+        if ch == single_quote || ch == '"' {
+            quote = Some(ch);
+            continue;
+        }
+        if matches!(ch, ';' | '&' | '|') {
+            if command_segment_uses_cli(&start_command[segment_start..index], cli) {
+                return true;
+            }
+            segment_start = index + ch.len_utf8();
+        }
+    }
+    command_segment_uses_cli(&start_command[segment_start..], cli)
+}
+
+fn agent_type_from_start_command(start_command: &str) -> &'static str {
+    if command_uses_cli(start_command, "opencode") {
+        "opencode"
+    } else if command_uses_cli(start_command, "codex") {
+        "codex"
+    } else if command_uses_cli(start_command, "agy") {
+        "agy"
+    } else {
+        "claude"
+    }
 }
 
 pub(super) fn role_config(role: &str) -> Option<Value> {
@@ -108,16 +183,32 @@ pub async fn run(addr: SocketAddr) -> anyhow::Result<()> {
     dispatch_persist::load_persisted(&store).await;
     // P3 Layer 2: transcript poller. Layer 1 (PTY scan) is in spawn_pump.
     tokio::spawn(context::start_context_poller(store.clone()));
-    // The browser harness uses a separate home and must not bind the desktop hook port.
-    if std::env::var_os("CREW_DECK_BROWSER_TEST").is_none() {
-        tokio::spawn(hook::start_hook_receiver(store.clone()));
-    }
     tokio::spawn(stuck_detector_loop(store.clone()));
+    // Sample only dirty screens, independently of the output pump; a quick
+    // working->idle transition between ticks is intentionally not guessed.
+    {
+        let store = store.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                let records: Vec<_> = store.live.lock().await.values().cloned().collect();
+                let active = store.active_role.lock().await.clone();
+                for rec in records {
+                    let role = rec.role.lock().await.clone();
+                    rec.pty.set_screen_active(!role.is_empty() && role == active);
+                    if rec.pty.screen_dirty() {
+                        let _ = rec.explain_agent(None).await;
+                    }
+                }
+            }
+        });
+    }
     tokio::spawn(spawn_registry_gc_loop());
     tokio::spawn(observer_broadcast_loop(store.clone()));
     // Never poll a real bot from the standalone smoke/test hub.
     if addr.port() == 18316 && std::env::var_os("CREW_DECK_BROWSER_TEST").is_none() {
         tokio::spawn(telegram::run(store.clone()));
+        tokio::spawn(slack::run(store.clone()));
     }
     loop {
         let (stream, peer) = listener.accept().await?;
@@ -210,13 +301,7 @@ pub async fn build_crew_state_snapshot(store: &SessionStore) -> Value {
         let user_prompt = rec.last_user_prompt.lock().await.clone();
         let assistant_msg = rec.last_assistant_message.lock().await.clone();
         let start_cmd = rec.start_command.lock().await.clone();
-        let agent_type = if start_cmd.contains("opencode") {
-            "opencode"
-        } else if start_cmd.contains("codex") {
-            "codex"
-        } else {
-            "claude"
-        };
+        let agent_type = agent_type_from_start_command(&start_cmd);
         roles.push(json!({
             "name": role,
             "status": status,
@@ -368,6 +453,7 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
             Message::Text(text) => {
                 if !text.starts_with('{') {
                     if let Some(p) = &pty_arc {
+                        p.mark_seen();
                         let _ = p.write(&text).await;
                     }
                     continue;
@@ -433,6 +519,32 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                             .get("sessionId")
                             .and_then(|v| v.as_str())
                             .map(String::from);
+                    }
+                    "agy_conversation" => {
+                        // Bind only to the MCP connection's initialized Deck pane,
+                        // never a sessionId supplied in the event payload.
+                        if let (Some(sid), Some(id)) = (mcp_session.as_deref(),
+                            parsed.get("conversationId").and_then(Value::as_str)) {
+                            if uuid::Uuid::parse_str(id).is_ok() {
+                                if let Some(rec) = store.find(sid).await {
+                                    let role = rec.role.lock().await.clone();
+                                    if !role.is_empty() && store.find_by_role(&role).await
+                                        .is_some_and(|current| current.session_id == rec.session_id) {
+                                        let changed = {
+                                            let mut current = rec.agy_session_id.lock().await;
+                                            if current.as_deref() == Some(id) { false }
+                                            else { *current = Some(id.to_owned()); true }
+                                        };
+                                        if changed {
+                                            emit_to_renderers(&store, "agent_update", json!({
+                                                "role": role, "sessionId": &rec.session_id,
+                                                "agySessionId": id
+                                            })).await;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     "terminal_init" => {
                         // Init and teardown must be ordered across sockets.
@@ -569,6 +681,7 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                                 launch_command: Mutex::new(String::new()),
                                 persona_loaded: Mutex::new(false),
                                 persona_injected_at: Mutex::new(None),
+                                agy_session_id: Mutex::new(None),
                             });
                             store.register(rec.clone(), intended_role, false).await;
                             let pump = spawn_pump(rx, sid.clone(), ws_sink.clone(), store.clone());
@@ -688,8 +801,10 @@ async fn handle_conn(raw: TcpStream, store: Arc<SessionStore>) -> anyhow::Result
                 if let Some(p) = &pty_arc {
                     use std::io::Write;
                     if let Ok(mut w) = p.writer.try_lock() {
-                        let _ = w.write_all(&b);
-                        let _ = w.flush();
+                        if w.write_all(&b).is_ok() {
+                            let _ = w.flush();
+                            if !b.is_empty() { p.mark_seen(); }
+                        }
                     }
                 }
             }
@@ -761,6 +876,33 @@ fn with_model_flag(start_cmd: &str, model: &str) -> String {
         flag
     } else {
         format!("{} {}", start_cmd.trim_end(), flag)
+    }
+}
+
+#[cfg(test)]
+mod agent_type_tests {
+    use super::agent_type_from_start_command;
+
+    #[test]
+    fn identifies_cli_executables_by_token_and_path_basename() {
+        assert_eq!(agent_type_from_start_command("agy --continue"), "agy");
+        assert_eq!(
+            agent_type_from_start_command("source ~/.zshrc && /opt/homebrew/bin/agy"),
+            "agy"
+        );
+        assert_eq!(agent_type_from_start_command("env CREW=1 opencode"), "opencode");
+        assert_eq!(agent_type_from_start_command("codex --yolo"), "codex");
+    }
+
+    #[test]
+    fn does_not_classify_cli_names_in_arguments_or_substrings() {
+        assert_eq!(agent_type_from_start_command("claude --model agy"), "claude");
+        assert_eq!(agent_type_from_start_command("notagy"), "claude");
+        assert_eq!(agent_type_from_start_command("echo opencode"), "claude");
+        assert_eq!(
+            agent_type_from_start_command("claude --prompt 'run & agy'"),
+            "claude"
+        );
     }
 }
 

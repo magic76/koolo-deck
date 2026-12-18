@@ -141,6 +141,7 @@ fn write_to_session(sid: String, text: Vec<u8>) {
     };
     tauri::async_runtime::spawn(async move {
         if let Some(rec) = store.find(&sid).await {
+            rec.pty.mark_seen();
             let _ = rec.pty.write_bytes(&text).await;
         }
     });
@@ -176,6 +177,7 @@ extern "C" fn on_paste_image(ctx: *mut c_void) {
         };
         if let Some(rec) = store.find(&sid).await {
             // Trailing space so Claude Code treats it as a complete @-attachment.
+            rec.pty.mark_seen();
             let _ = rec.pty.write(&format!("@{path} ")).await;
         }
     });

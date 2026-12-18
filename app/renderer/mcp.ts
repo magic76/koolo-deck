@@ -1,5 +1,5 @@
 import { activeTabId, getSession } from '../../shared/state.js';
-import { createTerminal, removeTerminal, switchTerminal, setTerminalRole, terminals, deckDebugState, sendToPtyServer, waitForTerminalReady, roleConfigExists, recordLaunchCommand, applyCodexResume, applyOpencodeResume, withOpencodeModel, withOpencodePersonaPrompt, isCodexCommand, isOpenCodeCommand } from './terminal.js';
+import { createTerminal, removeTerminal, switchTerminal, setTerminalRole, terminals, deckDebugState, sendToPtyServer, waitForTerminalReady, roleConfigExists, recordLaunchCommand, prepareRoleLaunchCommand, syncRolePersonaForLaunch, ensureRoleWorktree, resolveRoleCwd } from './terminal.js';
 import { subscribe as subscribeWs } from './stores/ws.js';
 
 interface RoleConfig {
@@ -12,6 +12,19 @@ interface RoleConfig {
   avatar: string;
   tag?: string;
   sprite?: string;
+  useWorktree?: boolean;
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+async function waitForTerminalInit(inst: { terminalInitialized?: boolean }, timeoutMs = 10000): Promise<void> {
+  const start = Date.now();
+  while (!inst.terminalInitialized && Date.now() - start < timeoutMs) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  if (!inst.terminalInitialized) throw new Error('Timed out waiting for terminal_init');
 }
 
 // Origin gate (renderer-side) — mirrors extension's now-permissive
@@ -221,6 +234,25 @@ export async function handleMcpRequest(req: any): Promise<any> {
       const roles: RoleConfig[] = result.agentRoles || [];
       const config = roles.find((r) => r.role === roleName);
       if (!config) throw new Error(`Role '${roleName}' not found in settings (configure it in Agent Roles first)`);
+      const alreadyRunning = Array.from(terminals.values()).find(
+        (terminal) => terminal.role === roleName && terminal.hasLaunchedCli,
+      );
+      if (alreadyRunning) {
+        return { ok: true, role: roleName, terminalId: alreadyRunning.id, alreadyExisted: true };
+      }
+      const resolvedCwd = await resolveRoleCwd(config);
+      let launchConfig: RoleConfig = { ...config, cwd: resolvedCwd || config.cwd || '' };
+      let launchWorktree: { worktreePath?: string; branch?: string } | null = null;
+      let launchWorktreeError = '';
+      if (config.useWorktree) {
+        const result = await ensureRoleWorktree(launchConfig.cwd, roleName);
+        if (result.ok && result.worktreePath) {
+          launchWorktree = result;
+          launchConfig = { ...launchConfig, cwd: result.worktreePath };
+        } else {
+          launchWorktreeError = result.error || 'Could not create a Git worktree';
+        }
+      }
       // Role-bound terminals use the role's startCommand; if the user left
       // it blank, default to `claude`. Global terminalCmd/startCmd are only
       // used by plain (unroled) shells, not by role spawns.
@@ -237,48 +269,18 @@ export async function handleMcpRequest(req: any): Promise<any> {
         return { ok: true, role: roleName, terminalId: inst.id, command: baseCmd };
       }
       const freshStart = !!req.freshStart;
-
-      // Fresh start: strip any resume flags from startCommand.
-      // Claude: --resume / -r; OpenCode: -s / --session. Codex's `resume`
-      // subcommand is handled by applyCodexResume below with freshStart:true.
-      if (freshStart) {
-        baseCmd = baseCmd
-          .replace(/\s+--resume\s+\S+/g, '')
-          .replace(/\s+-r\s+\S+/g, '')
-          .replace(/\s+(?:-s|--session)\s+\S+/g, '')
-          .trim();
-      }
-
-      // Auto-resume: if we have a saved Claude session for this role, pass --resume.
-      // Skip for opencode — it has its own resume path via applyOpencodeResume.
-      if (!freshStart && !isOpenCodeCommand(baseCmd) && !baseCmd.includes('--resume') && !baseCmd.includes('-r ')) {
-        const savedSessions: Record<string, string> = await new Promise((resolve) => {
-          chrome.storage.local.get('roleClaudeSessions', (r: any) =>
-            resolve(r.roleClaudeSessions || {}));
+      if (overrideCommand) {
+        await syncRolePersonaForLaunch(launchConfig as any, false, launchConfig.cwd);
+      } else {
+        const rawWithFlags = launchConfig.claudeFlags?.trim()
+          ? `${baseCmd} ${launchConfig.claudeFlags.trim()}`
+          : baseCmd;
+        baseCmd = await prepareRoleLaunchCommand(roleName, rawWithFlags, launchConfig as any, {
+          freshStart,
+          roles: roles as any,
+          cwd: launchConfig.cwd,
         });
-        const savedId = savedSessions[roleName];
-        if (savedId) {
-          baseCmd = baseCmd.replace('--continue', '').trim() + ` --resume ${savedId}`;
-        }
       }
-
-      // Auto-resume for Codex — single source of truth in terminal.ts so this
-      // can't be missed on one launch path again (the recurring bug). No-op for
-      // non-codex / already-resuming / freshStart / missing-id.
-      baseCmd = await applyCodexResume(roleName, baseCmd, { freshStart });
-
-      // Auto-resume for OpenCode — same single-source-of-truth pattern. No-op
-      // for non-opencode / already-resuming (-s/--session present) / freshStart.
-      baseCmd = await applyOpencodeResume(roleName, baseCmd, { freshStart });
-
-      // Inject role model into opencode commands. No-op
-      // for non-opencode / commands already carrying -m / roles with no model.
-      baseCmd = withOpencodeModel(baseCmd, config.model);
-
-      // Fire load_my_persona() as the initial prompt on new opencode sessions
-      // so the per-role persona loads before the agent responds. No-op for
-      // resume sessions (-s/--session) or commands already carrying --prompt.
-      baseCmd = withOpencodePersonaPrompt(baseCmd);
 
       // Reuse existing terminal if role already has one — BUT verify the CLI
       // is actually running. When the user Cmd+Q's the app and reopens after
@@ -291,10 +293,18 @@ export async function handleMcpRequest(req: any): Promise<any> {
       // the caller's next dispatch lands in Claude.
       for (const existing of terminals.values()) {
         if (existing.role !== roleName) continue;
-        if (existing.hasLaunchedCli) {
-          return { ok: true, role: roleName, terminalId: existing.id, alreadyExisted: true };
+        if (launchConfig.cwd) existing.cwd = launchConfig.cwd;
+        if (launchWorktree) {
+          existing.worktreePath = launchWorktree.worktreePath;
+          existing.worktreeBranch = launchWorktree.branch;
+          existing.worktreeWarning = undefined;
+        } else if (config.useWorktree) {
+          existing.worktreePath = undefined;
+          existing.worktreeBranch = undefined;
+          existing.worktreeWarning = launchWorktreeError || 'Could not create a Git worktree';
         }
         switchTerminal(existing.id);
+        await waitForTerminalInit(existing);
         if (existing.ws?.readyState === WebSocket.OPEN) {
           let cmd: string;
           if (overrideCommand) {
@@ -307,15 +317,14 @@ export async function handleMcpRequest(req: any): Promise<any> {
             // silently failing on the && short-circuit. The shell still
             // prints the original cd error so the user sees what gave
             // up, but execution continues.
-            const cwdPart = config.cwd ? `cd ${config.cwd} || cd; ` : '';
-            const flagsPart = config.claudeFlags?.trim() ? ` ${config.claudeFlags.trim()}` : '';
+            const cwdPart = launchConfig.cwd ? `cd ${shellQuote(launchConfig.cwd)} || cd; ` : '';
             // `hash -r` clears zsh/bash command hash before launch —
             // self-updating CLIs replace their binary at
             // the same path, poisoning the previous session's hash entry
             // and producing a "command not found" on the next manual
             // retype after Ctrl+C. Stderr-redirected so non-zsh/bash
             // shells silently no-op.
-            cmd = `hash -r 2>/dev/null; ${cwdPart}${baseCmd}${flagsPart}\r`;
+            cmd = `hash -r 2>/dev/null; ${cwdPart}${baseCmd}\r`;
           }
           existing.ws.send('\x03');
           await new Promise((r) => setTimeout(r, 300));
@@ -324,23 +333,24 @@ export async function handleMcpRequest(req: any): Promise<any> {
           existing.hasLaunchedCli = true;
         }
         const readyRelaunch = await waitForTerminalReady(existing, { timeoutMs: 20000 });
-        return { ok: true, role: roleName, terminalId: existing.id, cwd: config.cwd, command: baseCmd, ready: readyRelaunch, relaunched: true };
+        return { ok: true, role: roleName, terminalId: existing.id, cwd: launchConfig.cwd, command: baseCmd, ready: readyRelaunch, relaunched: true };
       }
 
       // Create new terminal and show it
-      const inst = createTerminal();
+      const inst = createTerminal({ role: roleName, suppressAutoLaunch: true });
       switchTerminal(inst.id);
 
       // Wait for WebSocket to connect (PTY spawned)
       await new Promise<void>((resolve, reject) => {
         const start = Date.now();
         const check = setInterval(() => {
-          if (inst.wsConnected) { clearInterval(check); resolve(); }
+          if (inst.terminalInitialized) { clearInterval(check); resolve(); }
           else if (Date.now() - start > 10000) { clearInterval(check); reject(new Error('Timed out waiting for terminal to connect')); }
         }, 100);
       });
 
-      // Assign role (triggers set_terminal_role so pty-server can route dispatches to it)
+      // The role was assigned before WebSocket open so terminal_init used the
+      // worktree cwd. Send the explicit assignment for server-side routing.
       setTerminalRole(inst, roleName);
 
       // Small delay so the role registration message reaches pty-server before we write
@@ -359,12 +369,11 @@ export async function handleMcpRequest(req: any): Promise<any> {
           // above. Same rationale: tolerate missing cwd so the CLI still
           // launches when the configured directory doesn't exist on this
           // machine (helper bootstrap default of ~/git/crew-deck etc.).
-          const cwdPart = config.cwd ? `cd ${config.cwd} || cd; ` : '';
-          const flagsPart = config.claudeFlags?.trim() ? ` ${config.claudeFlags.trim()}` : '';
+          const cwdPart = launchConfig.cwd ? `cd ${shellQuote(launchConfig.cwd)} || cd; ` : '';
           // hash -r — see comment in the relaunch branch above. Same
           // rationale: clear zsh/bash command hash before fresh spawn so
           // a previously-stale entry can't shadow the real binary.
-          cmd = `hash -r 2>/dev/null; ${cwdPart}${baseCmd}${flagsPart}\r`;
+          cmd = `hash -r 2>/dev/null; ${cwdPart}${baseCmd}\r`;
         }
 
         // Some CLI wrappers (e.g. cc) show an interactive upgrade dialog on first run.
@@ -381,7 +390,7 @@ export async function handleMcpRequest(req: any): Promise<any> {
       // window. Resolves false on timeout (non-Claude shells, slow boot);
       // callers may still proceed but with a heads-up.
       const ready = await waitForTerminalReady(inst, { timeoutMs: 20000 });
-      return { ok: true, role: roleName, terminalId: inst.id, cwd: config.cwd, command: baseCmd, ready };
+      return { ok: true, role: roleName, terminalId: inst.id, cwd: launchConfig.cwd, command: baseCmd, ready };
     }
 
     case 'spawn_adhoc_worker': {

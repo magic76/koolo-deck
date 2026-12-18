@@ -447,6 +447,8 @@ async fn cmd_send(role: &str, body: &str, store: &SessionStore, cfg: &Config) ->
         // Successful delivery is silent; the agent replies via crew MCP.
         Ok(v) if v["delivered"].as_u64() == Some(1) => CmdReply::Silent,
         Ok(_) => CmdReply::Text("Message not delivered.".into()),
+        Err(e) if super::agent_detection::is_after_paste(&e) => CmdReply::Text(format!("Warning: text was pasted into {role}, but submission failed. Residual text may remain. Inspect the terminal and clear it or explicitly submit it before retrying. Do not blindly use /press or resend.")),
+        Err(e) if messaging::is_agent_blocked(&e) => CmdReply::Text(format!("Not delivered: {role} is waiting for approval or input. Use /press or /cancel deliberately, then resend.")),
         Err(e) => CmdReply::Text(format!("Not delivered: {e}").chars().take(3800).collect()),
     }
 }
@@ -491,7 +493,7 @@ fn resolve_to_routing(rest: &str, live_roles: &[String]) -> Option<(String, Stri
     }
 }
 
-fn resolve_role_or_number(token: &str) -> String {
+pub(in crate::ws_hub) fn resolve_role_or_number(token: &str) -> String {
     if let Ok(num) = token.parse::<usize>() {
         if let Some(role) = resolve_peer_number(num) {
             return role;
@@ -616,7 +618,7 @@ fn resolve_peer_number(num: usize) -> Option<String> {
         .cloned()
 }
 
-async fn cmd_peers(store: &SessionStore) -> String {
+pub(in crate::ws_hub) async fn cmd_peers(store: &SessionStore) -> String {
     let mut rows = peer_rows(store).await;
     if rows.is_empty() {
         return "No agent terminals. Start an agent in Deck first.".into();
@@ -660,7 +662,7 @@ async fn cmd_peers(store: &SessionStore) -> String {
     format!("{header}\n{}", lines.join("\n"))
 }
 
-async fn cmd_list(store: &SessionStore) -> String {
+pub(in crate::ws_hub) async fn cmd_list(store: &SessionStore) -> String {
     let mut rows = peer_rows(store).await;
     if rows.is_empty() {
         return "(no peers online)".into();
@@ -679,7 +681,7 @@ async fn cmd_list(store: &SessionStore) -> String {
     format!("Peers by role ({}):\n{}", rows.len(), lines.join("\n"))
 }
 
-async fn cmd_sticky(arg: Option<&str>, store: &SessionStore) -> String {
+pub(in crate::ws_hub) async fn cmd_sticky(arg: Option<&str>, store: &SessionStore) -> String {
     let Some(raw) = arg else {
         let current = load_sticky_role();
         return match current {
@@ -711,7 +713,7 @@ async fn cmd_sticky(arg: Option<&str>, store: &SessionStore) -> String {
     }
 }
 
-fn load_sticky_role() -> Option<String> {
+pub(in crate::ws_hub) fn load_sticky_role() -> Option<String> {
     let v = crate::commands_net::telegram_get_full().ok()?;
     v.get("stickyRole")
         .and_then(Value::as_str)
@@ -746,7 +748,7 @@ fn save_sticky_role(role: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-async fn cmd_check(rest: &str, default_role: Option<&str>, store: &SessionStore) -> String {
+pub(in crate::ws_hub) async fn cmd_check(rest: &str, default_role: Option<&str>, store: &SessionStore) -> String {
     let mut parts = rest.split_whitespace();
     let first = parts.next();
     let second = parts.next();
@@ -859,6 +861,7 @@ async fn cmd_press(
     if !cfg.is_current() {
         return "❌ Remote control was disabled or changed".into();
     }
+    rec.pty.mark_seen();
     if !text.is_empty() && rec.pty.write(&text).await.is_err() {
         return format!("❌ pty.write failed for `{role}`");
     }
@@ -916,17 +919,27 @@ async fn cmd_explain(
     let prompt = format!(
         "{what} clearly as a Markdown card using mcp__crew__show_card: lead with the conclusion, then reasoning and details, with a vertical flowchart or concise (<=3 columns) comparison table if helpful. The card will be rendered and sent back to Telegram automatically; no extra send_message needed."
     );
-    crate::ws_hub::handlers::cards::arm_explain(&role, cfg);
-    if rec
-        .pty
-        .write(&format!("\x1b[200~{prompt}\x1b[201~"))
-        .await
-        .is_err()
-    {
-        return format!("❌ pty.write failed for `{role}`");
+    let result: Result<(), String> = async {
+        rec.agent_guard().await?;
+        rec.agent_write(&format!("\x1b[200~{prompt}\x1b[201~")).await?;
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        if !cfg.is_current() || !rec.pty.has_foreground_agent().await {
+            return Err(super::agent_detection::after_paste("Remote control changed or agent left foreground".into(), false));
+        }
+        rec.agent_write("\r").await.map_err(|e| super::agent_detection::after_paste(e, false))?;
+        // Only arm a card once the submission actually succeeded.
+        crate::ws_hub::handlers::cards::arm_explain(&role, cfg);
+        Ok(())
+    }.await;
+    if let Err(error) = result {
+        if super::agent_detection::is_after_paste(&error) {
+            return format!("❌ Text was pasted into {role}, but submission failed. Inspect and clear or explicitly submit residual input before retrying. Do not blindly use /press or resend.");
+        }
+        if messaging::is_agent_blocked(&error) {
+            return format!("❌ {role} is waiting for approval or input. Use /press or /cancel deliberately, then resend.");
+        }
+        return format!("❌ explanation not submitted for {role}");
     }
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    let _ = rec.pty.write("\r").await;
     format!("✓ `{role}` is preparing an explanation card; the image will arrive here when ready.")
 }
 
@@ -951,13 +964,14 @@ async fn cmd_cancel(
     if !cfg.is_current() {
         return "❌ Remote control was disabled or changed".into();
     }
+    rec.pty.mark_seen();
     if rec.pty.write("\x1b").await.is_err() {
         return format!("❌ pty.write failed for `{role}`");
     }
     format!("✓ ESC sent to `{role}` — current generation interrupted")
 }
 
-async fn cmd_restart(
+pub(in crate::ws_hub) async fn cmd_restart(
     role_arg: Option<&str>,
     default_role: Option<&str>,
     store: &SessionStore,
@@ -980,7 +994,7 @@ async fn cmd_restart(
     format!("✓ restart requested for `{role}`")
 }
 
-async fn cmd_model(rest: &str, store: &SessionStore) -> String {
+pub(in crate::ws_hub) async fn cmd_model(rest: &str, store: &SessionStore) -> String {
     if rest.is_empty() || rest.eq_ignore_ascii_case("list") {
         return "Usage: /model <role> <model>".into();
     }
@@ -1008,7 +1022,7 @@ async fn cmd_model(rest: &str, store: &SessionStore) -> String {
     }
 }
 
-async fn cmd_retro(days_arg: Option<&str>, store: &SessionStore) -> String {
+pub(in crate::ws_hub) async fn cmd_retro(days_arg: Option<&str>, store: &SessionStore) -> String {
     let days = match days_arg {
         Some(arg) => match arg.split_whitespace().next().unwrap_or("").parse::<u64>() {
             Ok(n) if (1..=90).contains(&n) => n,
@@ -1072,6 +1086,45 @@ async fn cmd_dashboard(
     match dashboard::start_dashboard(client, cfg, &role, line_width, store).await {
         Ok(()) => CmdReply::Silent,
         Err(reason) => CmdReply::Text(format!("❌ dashboard failed: {reason}")),
+    }
+}
+
+pub(in crate::ws_hub) async fn capture_role_screenshot_base64(
+    role: &str,
+    store: &SessionStore,
+) -> Result<String, String> {
+    let Some(rec) = store.find_by_role(role).await else {
+        return Err(format!("no agent with role `{role}` is online"));
+    };
+
+    #[cfg(target_os = "macos")]
+    let mut native = crate::native_term::capture_session_jpeg_base64(&rec.session_id);
+    #[cfg(not(target_os = "macos"))]
+    let native: Option<String> = None;
+
+    #[cfg(target_os = "macos")]
+    if native.is_none() {
+        log::info!("[screenshot] {role} is not on screen, bringing it forward");
+        crate::native_term::activate_app();
+        crate::ws_hub::emit_to_renderers(store, "focus_role", json!({ "role": role })).await;
+        for _ in 0..80 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if crate::native_term::session_has_view(&rec.session_id) {
+                for _ in 1..=10 {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                    native = crate::native_term::capture_session_jpeg_base64(&rec.session_id);
+                    if native.is_some() {
+                        break;
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    match native {
+        Some(b64) => Ok(b64),
+        None => crate::ws_hub::handlers::screenshot::capture_full_window_viewport(role, store).await,
     }
 }
 

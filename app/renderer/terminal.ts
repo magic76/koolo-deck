@@ -51,6 +51,15 @@ import { t as i18nStrings } from "./i18n/strings.js";
 import { get as storeGet } from "svelte/store";
 import { presets as presetStore } from "./islands/preset-fab/store";
 import { cardsDebugState } from "./islands/cards/store";
+import { effectiveSystemContext } from "./islands/settings/store.js";
+import {
+  parsePersonaLaunch,
+  isPersonaResume,
+  withoutPersonaResume,
+  withClaudePersonaFile,
+  withAgyResume,
+  withAgyAgent,
+} from "./persona-launch.js";
 // Re-export the public API for callers that used to grab these from
 // terminal.ts (find-bar + grid controls + sidebar).
 export { openFindBar, closeFindBar, isTerminalFocused };
@@ -114,6 +123,15 @@ export interface TerminalInstance {
    *  or the server told us Claude/Codex registered MCP. Used to decide
    *  whether switchTerminal should show the launch overlay. */
   hasLaunchedCli?: boolean;
+  /** Worktree selected for this role before terminal_init. Cached on the
+   *  instance so persona sync, MCP launches, cards, and menus share one path. */
+  worktreePath?: string;
+  worktreeBranch?: string;
+  worktreeWarning?: string;
+  /** Set once terminal_init has been sent after asynchronous cwd resolution. */
+  terminalInitialized?: boolean;
+  /** MCP and duplicate-role flows send their own prepared launch command. */
+  suppressAutoLaunch?: boolean;
   // Agent status (pushed from pty-server via agent_update messages)
   lastActivityAt: number; // epoch ms — derive idle/working from age
   lastTask: string; // last dispatched task preview (up to 80 chars)
@@ -369,6 +387,7 @@ interface RoleConfig {
   sprite?: string;
   title?: string;
   color?: string;
+  useWorktree?: boolean;
 }
 
 // Combine protocol + systemContext into the single blob pty-server
@@ -383,6 +402,40 @@ function mergeRoleContext(r: RoleConfig | null): RoleConfig | null {
   return { ...r, systemContext: combined };
 }
 export let availableRoles: RoleConfig[] = [];
+
+export interface RoleWorktreeResult {
+  ok: boolean;
+  worktreePath?: string;
+  branch?: string;
+  created?: boolean;
+  error?: string;
+}
+
+/** Resolve the same cwd precedence used by terminal_init. */
+export async function resolveRoleCwd(roleConfig?: Pick<RoleConfig, 'cwd'> | null): Promise<string> {
+  let cwd = (roleConfig?.cwd && roleConfig.cwd.trim()) || getProjectRootSetting() || '';
+  if (!cwd) {
+    const stored = await new Promise<{ projectRoot?: string }>((resolve) => {
+      chrome.storage.local.get('projectRoot', (r) => resolve(r as any));
+    });
+    cwd = (stored.projectRoot || '').trim();
+  }
+  return cwd;
+}
+
+/** Ensure and return a role's worktree. Failures are returned so callers can
+ *  keep the configured cwd and surface a visible warning instead. */
+export async function ensureRoleWorktree(cwd: string, role: string): Promise<RoleWorktreeResult> {
+  const api = (window as unknown as {
+    crewDeckAPI?: { worktreeEnsure?: (args: { cwd: string; role: string }) => Promise<RoleWorktreeResult> };
+  }).crewDeckAPI;
+  if (!api?.worktreeEnsure) return { ok: false, error: 'worktreeEnsure is unavailable' };
+  try {
+    return await api.worktreeEnsure({ cwd, role });
+  } catch (error) {
+    return { ok: false, error: (error as Error).message || String(error) };
+  }
+}
 
 // Load roles on module init and listen for changes
 chrome.storage.local.get("agentRoles", (result) => {
@@ -640,6 +693,27 @@ export function clearRoleCodexSession(role: string): Promise<void> {
   });
 }
 
+export function saveRoleAgySession(role: string, agySessionId: string): void {
+  const id = (agySessionId || '').trim();
+  if (!role || !id) return;
+  chrome.storage.local.get('roleAgySessions', (r) => {
+    const map: Record<string, string> = (r as any).roleAgySessions || {};
+    if (map[role] === id) return;
+    map[role] = id;
+    chrome.storage.local.set({ roleAgySessions: map });
+  });
+}
+
+export function clearRoleAgySession(role: string): Promise<void> {
+  return new Promise((resolve) => {
+    chrome.storage.local.get('roleAgySessions', (r) => {
+      const map: Record<string, string> = (r as any).roleAgySessions || {};
+      delete map[role];
+      chrome.storage.local.set({ roleAgySessions: map }, () => resolve());
+    });
+  });
+}
+
 // New Session "fresh start" marker, keyed by ROLE (not by the in-memory
 // TerminalInstance). The instance object can be rebuilt across the kill_pty →
 // reconnect cycle while keeping the same numeric id, so a flag on `inst` gets
@@ -707,18 +781,6 @@ function hasResumeArg(cmd: string): boolean {
 
 function hasOpencodeResumeArg(cmd: string): boolean {
   return /(?:^|\s)(?:-s|--session)(?:\s|$)/.test(cmd);
-}
-
-// Fire `load_my_persona()` as the initial prompt on NEW opencode sessions so
-// the per-role persona loads before the agent responds to anything. Skipped
-// on resume (`-s`/`--session`) since the persona is already in context, and
-// when the startCommand already carries a `--prompt`. opencode's `--prompt`
-// flag sends an initial user message that the agent runs on boot.
-export function withOpencodePersonaPrompt(cmd: string): string {
-  if (!isOpenCodeCommand(cmd)) return cmd;
-  if (hasOpencodeResumeArg(cmd)) return cmd;
-  if (/(?:^|\s)--prompt(?:\s|$)/.test(cmd)) return cmd;
-  return cmd + ' --prompt "load_my_persona()"';
 }
 
 function withCodexResume(cmd: string, sessionId?: string): string {
@@ -797,6 +859,99 @@ export async function applyOpencodeResume(
   return withOpencodeResume(cmd, stored[role]);
 }
 
+export async function applyAgyResume(
+  role: string | undefined,
+  cmd: string,
+  opts: { freshStart?: boolean } = {},
+): Promise<string> {
+  if (opts.freshStart || !role || parsePersonaLaunch(cmd)?.cli !== 'agy' || isPersonaResume(cmd)) {
+    return cmd;
+  }
+  const stored = await new Promise<Record<string, string>>((resolve) => {
+    chrome.storage.local.get('roleAgySessions', (r) =>
+      resolve((r as any).roleAgySessions || {}),
+    );
+  });
+  return withAgyResume(cmd, stored[role]);
+}
+
+export async function syncRolePersonaForLaunch(
+  cfg: Pick<RoleConfig, 'role' | 'cwd' | 'protocol' | 'systemContext'> | null | undefined,
+  agy = false,
+  cwdOverride?: string,
+): Promise<{ personaPath?: string; sharedCwd?: boolean; agyAgent?: string }> {
+  if (!cfg?.role) return {};
+  const api = (window as unknown as {
+    crewDeckAPI?: {
+      prepareRolePersona?: (a: { role: string; cwd: string; content: string; agy?: boolean }) => Promise<{
+        ok?: boolean;
+        personaPath?: string;
+        sharedCwd?: boolean;
+        agyAgent?: string;
+        warning?: string;
+      }>;
+    };
+  }).crewDeckAPI;
+  if (!api?.prepareRolePersona) return {};
+  try {
+    const res = await api.prepareRolePersona({
+      role: cfg.role,
+      cwd: cwdOverride || cfg.cwd || '',
+      agy,
+      content: effectiveSystemContext({
+        protocol: cfg.protocol || '',
+        systemContext: cfg.systemContext || '',
+      }),
+    });
+    if (res?.warning) console.warn(`[persona] agy agent skipped for '${cfg.role}':`, res.warning);
+    return { personaPath: res?.personaPath, sharedCwd: res?.sharedCwd, agyAgent: res?.agyAgent };
+  } catch (e) {
+    console.warn(`[persona] prepareRolePersona failed for '${cfg.role}':`, (e as Error).message);
+    return {};
+  }
+}
+
+export async function prepareRoleLaunchCommand(
+  role: string | undefined,
+  rawCmd: string,
+  cfg: RoleConfig | null | undefined,
+  opts: { freshStart?: boolean; instClaudeSessionId?: string; roles?: RoleConfig[]; cwd?: string } = {},
+): Promise<string> {
+  let cmd = rawCmd.trim();
+  const synced = await syncRolePersonaForLaunch(cfg, parsePersonaLaunch(cmd)?.cli === 'agy', opts.cwd);
+
+  if (opts.freshStart) {
+    if (role) await clearRoleAgySession(role);
+    cmd = withoutPersonaResume(cmd);
+  } else if (role) {
+    cmd = await applyCodexResume(role, cmd);
+    cmd = await applyOpencodeResume(role, cmd);
+    cmd = await applyAgyResume(role, cmd);
+    const parsed = parsePersonaLaunch(cmd);
+    if (parsed?.cli === 'claude' && !isPersonaResume(cmd)) {
+      let claudeSessionId = opts.instClaudeSessionId;
+      if (!claudeSessionId) {
+        const stored = await new Promise<Record<string, string>>((resolve) => {
+          chrome.storage.local.get('roleClaudeSessions', (r) =>
+            resolve((r as any).roleClaudeSessions || {}),
+          );
+        });
+        claudeSessionId = stored[role];
+      }
+      if (claudeSessionId) {
+        cmd = cmd.trimEnd() + ` --resume ${claudeSessionId}`;
+      }
+    }
+  }
+
+  cmd = withOpencodeModel(cmd, cfg?.model);
+  if (synced.agyAgent) cmd = withAgyAgent(cmd, synced.agyAgent);
+  if (synced.personaPath) {
+    cmd = withClaudePersonaFile(cmd, synced.personaPath);
+  }
+  return cmd;
+}
+
 async function autoLaunchTerminal(inst: TerminalInstance): Promise<void> {
   if (!inst.role || inst.hasLaunchedCli) return;
   // New Session marker lives in storage keyed by role (survives inst rebuild
@@ -815,47 +970,11 @@ async function autoLaunchTerminal(inst: TerminalInstance): Promise<void> {
   if (!cmd) return;
   // The test hub has already spawned an interactive /bin/sh.
   if ((window as any).__crewDeckBrowserTest && /^(?:\/bin\/)?sh$/.test(cmd)) { inst.hasLaunchedCli = true; refreshLaunchButton(inst); return; }
-  // Fresh start: skip ALL resume injection (claude/codex/opencode) and strip
-  // any resume flags baked into the startCommand, so the respawn starts clean.
-  if (freshStart) {
-    cmd = cmd
-      .replace(/--resume\s+\S+/g, '')
-      .replace(/-r\s+\S+/g, '')
-      .replace(/(?:-s|--session)\s+\S+/g, '')
-      .replace(/--continue/g, '')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
-    cmd = withOpencodeModel(cmd, cfg?.model);
-    cmd = withOpencodePersonaPrompt(cmd);
-    setTimeout(() => {
-      if (!inst.ws || inst.ws.readyState !== WebSocket.OPEN) return;
-      if (inst.hasLaunchedCli) return;
-      recordLaunchCommand(inst, cmd);
-      inst.ws.send(cmd + "\r");
-      inst.hasLaunchedCli = true;
-      refreshLaunchButton(inst);
-    }, 300);
-    return;
-  }
-  cmd = await applyCodexResume(inst.role, cmd);
-  cmd = await applyOpencodeResume(inst.role, cmd);
-  cmd = withOpencodeModel(cmd, cfg?.model);
-  cmd = withOpencodePersonaPrompt(cmd);
-  // Load saved Claude session for this role (survives terminal remove/re-add)
-  if (!inst.claudeSessionId) {
-    const stored = await new Promise<Record<string, string>>((resolve) => {
-      chrome.storage.local.get('roleClaudeSessions', (r) =>
-        resolve((r as any).roleClaudeSessions || {}),
-      );
-    });
-    if (stored[inst.role!]) inst.claudeSessionId = stored[inst.role!];
-  }
-  if (inst.claudeSessionId && !cmd.includes('--resume') && !cmd.includes('-r ')) {
-    if (!isCodexCommand(cmd) && !isOpenCodeCommand(cmd)) {
-      cmd = cmd.replace('--continue', '').trim() + ` --resume ${inst.claudeSessionId}`;
-    }
-    // codex resume handled by applyCodexResume() below
-  }
+  cmd = await prepareRoleLaunchCommand(inst.role, cmd, cfg, {
+    freshStart,
+    instClaudeSessionId: inst.claudeSessionId,
+    cwd: inst.worktreePath || inst.cwd || cfg?.cwd,
+  });
   setTimeout(() => {
     if (!inst.ws || inst.ws.readyState !== WebSocket.OPEN) return;
     if (inst.hasLaunchedCli) return; // user beat us to it — don't double-launch
@@ -863,7 +982,7 @@ async function autoLaunchTerminal(inst: TerminalInstance): Promise<void> {
     inst.ws.send(cmd + "\r");
     inst.hasLaunchedCli = true;
     refreshLaunchButton(inst);
-  }, 500);
+  }, freshStart ? 300 : 500);
 }
 
 /**
@@ -968,6 +1087,7 @@ export function createTerminal(opts?: {
   sessionId?: string;
   role?: string;
   label?: string;
+  suppressAutoLaunch?: boolean;
 }): TerminalInstance {
   const id = ++termCounter;
   const inst: TerminalInstance = {
@@ -975,6 +1095,8 @@ export function createTerminal(opts?: {
     label: opts?.label || `Terminal ${id}`,
     sessionId: opts?.sessionId || crypto.randomUUID(),
     role: opts?.role || "",
+    suppressAutoLaunch: !!opts?.suppressAutoLaunch,
+    terminalInitialized: false,
     ws: null,
     wsConnected: false,
     term: null,
@@ -1160,6 +1282,7 @@ function connectTerminalWs(inst: TerminalInstance) {
 
   ws.onopen = async () => {
     inst.wsConnected = true;
+    inst.terminalInitialized = false;
     bumpTerminals();
     inst._wsReconnectAttempts = 0;  // reset backoff counter on success
     // Send session ID first so pty-server can reclaim the correct orphaned shell
@@ -1169,18 +1292,31 @@ function connectTerminalWs(inst: TerminalInstance) {
     // Precedence: role-specific cwd > in-memory Project Root > fresh read
     // from chrome.storage (covers the app-restart case where the Settings
     // module hasn't finished hydrating by the time terminals reconnect).
-    const roleConfig = inst.role
+    let roleConfig = inst.role
       ? availableRoles.find((r) => r.role === inst.role)
       : null;
-    let cwd =
-      (roleConfig?.cwd && roleConfig.cwd.trim()) ||
-      getProjectRootSetting() ||
-      "";
-    if (!cwd) {
-      const stored = await new Promise<{ projectRoot?: string }>((resolve) => {
-        chrome.storage.local.get("projectRoot", (r) => resolve(r as any));
+    if (inst.role && !roleConfig) {
+      const stored = await new Promise<{ agentRoles?: RoleConfig[] }>((resolve) => {
+        chrome.storage.local.get('agentRoles', (r) => resolve(r as any));
       });
-      cwd = (stored.projectRoot || "").trim();
+      if (stored.agentRoles) {
+        availableRoles = stored.agentRoles;
+        roleConfig = stored.agentRoles.find((r) => r.role === inst.role) || null;
+      }
+    }
+    let cwd = await resolveRoleCwd(roleConfig);
+    inst.worktreePath = undefined;
+    inst.worktreeBranch = undefined;
+    inst.worktreeWarning = undefined;
+    if (inst.role && roleConfig?.useWorktree) {
+      const worktree = await ensureRoleWorktree(cwd, inst.role);
+      if (worktree.ok && worktree.worktreePath) {
+        inst.worktreePath = worktree.worktreePath;
+        inst.worktreeBranch = worktree.branch;
+        cwd = worktree.worktreePath;
+      } else {
+        inst.worktreeWarning = worktree.error || 'Could not create a Git worktree';
+      }
     }
     inst.cwd = cwd;
     bumpPaneFacts(inst);
@@ -1207,12 +1343,27 @@ function connectTerminalWs(inst: TerminalInstance) {
         }),
       );
     }
+    inst.terminalInitialized = true;
+    bumpTerminals();
     renderTerminalTabs();
     _onConnectionChange?.();
   };
 
   ws.onmessage = async (event) => {
     const data = event.data as string;
+    if (typeof data === "string" && data.startsWith("{") && data.includes('"agent_prompt_result"')) {
+      try {
+        const result = JSON.parse(data);
+        if (result.type === "agent_prompt_result") {
+          if (!result.ok) window.alert(result.pasted
+            ? "Text was pasted, but submission failed. Inspect and clear or explicitly submit residual input before retrying. Do not blindly press Enter."
+            : result.code === "agent_blocked"
+              ? "Agent is waiting for approval or input. Respond in the terminal, then resend."
+              : "Agent prompt was not submitted.");
+          return;
+        }
+      } catch {}
+    }
     if (typeof data === "string" && data.startsWith('{"__mcp":')) {
       _onMcpReceived?.();
       try {
@@ -1275,8 +1426,15 @@ function connectTerminalWs(inst: TerminalInstance) {
         // sends shell_spawned (not shell_adopted), so the "don't double-
         // launch" guard that flag was protecting no longer applies.
         if (!adopted && inst.role) {
-          inst.hasLaunchedCli = false;
-          autoLaunchTerminal(inst);
+          if (inst.suppressAutoLaunch) {
+            // MCP and duplicate-role flows send their own command after this
+            // first shell is ready. Consume suppression once so a later
+            // New Session reconnect can use the normal role auto-launch.
+            inst.suppressAutoLaunch = false;
+          } else {
+            inst.hasLaunchedCli = false;
+            autoLaunchTerminal(inst);
+          }
         }
         // Adoption skips auto-launch because the CLI is still running in that
         // PTY — but the flag that says so was left false, so every other
@@ -1559,6 +1717,7 @@ function connectTerminalWs(inst: TerminalInstance) {
 
   ws.onclose = () => {
     inst.wsConnected = false;
+    inst.terminalInitialized = false;
     bumpTerminals();
     renderTerminalTabs();
     _onConnectionChange?.();
@@ -1837,10 +1996,9 @@ export function initTerminalUI(inst: TerminalInstance) {
       setTimeout(() => refreshLaunchButton(inst), 2000);
       return;
     }
-    cmd = await applyCodexResume(inst.role, cmd);
-    cmd = await applyOpencodeResume(inst.role, cmd);
-    cmd = withOpencodeModel(cmd, cfg?.model);
-    cmd = withOpencodePersonaPrompt(cmd);
+    cmd = await prepareRoleLaunchCommand(inst.role, cmd, cfg, {
+      instClaudeSessionId: inst.claudeSessionId,
+    });
     recordLaunchCommand(inst, cmd);
     inst.ws.send(cmd + "\r");
     inst.hasLaunchedCli = true;
@@ -2355,11 +2513,9 @@ export function focusRoleTerminal(role: string, message?: string): boolean {
     switchTerminal(inst.id);
     const text = (message || '').trim();
     if (text && inst.ws && inst.ws.readyState === WebSocket.OPEN) {
-      // Bracket-paste wrap so multi-word / special chars land as one input
-      // token in the agent CLI, then submit with Enter. Small delay lets the
-      // paste settle before the CR so the TUI doesn't swallow it.
-      inst.ws.send('\x1b[200~' + text + '\x1b[201~');
-      setTimeout(() => { try { inst.ws?.send('\r'); } catch {} }, 60);
+      // External/voice prompt submission is automated, not explicit keys.
+      // The hub checks the screen before the paste and again before Enter.
+      inst.ws.send(JSON.stringify({ type: 'submit_agent_prompt', text }));
     }
     return true;
   }

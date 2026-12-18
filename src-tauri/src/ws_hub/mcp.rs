@@ -37,6 +37,16 @@ pub async fn dispatch(
         "get_peers" => handle_get_peers(params, caller_session, store).await,
         "list_terminals" => handle_list_terminals(store).await,
         "read_terminal_output" => handle_read_terminal_output(params, store).await,
+        "agent_state" | "explain_agent_state" => {
+            let role = params.get("role").and_then(Value::as_str).filter(|s| !s.is_empty())
+                .ok_or("role is required")?;
+            let rec = store.find_by_role(role).await.ok_or_else(|| format!("no terminal with role '{role}'"))?;
+            let sample = params.get("screen").and_then(Value::as_str);
+            if sample.is_some_and(|s| s.len() > 64 * 1024) {
+                return Err("screen sample exceeds 64 KiB".into());
+            }
+            serde_json::to_value(rec.explain_agent(sample).await).map_err(|e| e.to_string())
+        },
         "read_session_archive" => {
             crate::ws_hub::handlers::archive::handle_read_session_archive(params, store).await
         }

@@ -777,19 +777,31 @@ struct ConvEntry {
 ///   * claude   → ~/.claude/projects/**/<session>.jsonl
 ///   * codex    → ~/.codex/sessions/**/rollout-*-<session>.jsonl
 ///   * opencode → ~/.local/share/opencode/opencode.db (SQLite: part ⋈ message)
+///   * agy      → no reader until its transcript format is verified
 /// Returns entries oldest→newest; an empty list means "not found" (the caller
 /// then falls back to the screen buffer).
+fn role_conversation_entries(
+    cli: &str,
+    session_id: &str,
+    count: usize,
+) -> Result<Vec<ConvEntry>, String> {
+    match cli {
+        "claude" => Ok(claude_conv_entries(session_id, count)),
+        "codex" => Ok(codex_conv_entries(session_id, count)),
+        "opencode" => Ok(opencode_conv_entries(session_id, count)),
+        "agy" => Ok(Vec::new()),
+        other => Err(format!("unknown cli: {other}")),
+    }
+}
+
 #[tauri::command]
 pub async fn read_role_conversation(args: ReadRoleConversationArgs) -> Result<Value, String> {
     let cli = args.cli.clone();
     let session_id = args.session_id.clone();
     let count = args.count.unwrap_or(30).clamp(1, 80);
     // File reads + a SQLite query — keep them off the UI thread.
-    let entries = tokio::task::spawn_blocking(move || match cli.as_str() {
-        "claude" => Ok(claude_conv_entries(&session_id, count)),
-        "codex" => Ok(codex_conv_entries(&session_id, count)),
-        "opencode" => Ok(opencode_conv_entries(&session_id, count)),
-        other => Err(format!("unknown cli: {other}")),
+    let entries = tokio::task::spawn_blocking(move || {
+        role_conversation_entries(&cli, &session_id, count)
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -2228,6 +2240,8 @@ pub fn diag_collect(app: tauri::AppHandle) -> Result<Value, String> {
 
     Ok(json!({
         "timestamp": iso_timestamp(),
+        "hookWarnings": crate::hook_migration::diagnostics(&home),
+        "agentDetection": crate::ws_hub::agent_detection::diagnostics(&home),
         "app": {
             "version": app.package_info().version.to_string(),
             "packaged": !cfg!(debug_assertions),
@@ -2330,7 +2344,16 @@ fn register_codex_mcp(bridge_path: &Path) -> Result<(), String> {
         return Ok(());
     }
     let proxy = path_string(bridge_path).replace('\\', "/");
-    let mut content = fs::read_to_string(&path).unwrap_or_default();
+    let mut content = match fs::read_to_string(&path) {
+        Ok(raw) => {
+            if toml::from_str::<toml::Value>(&raw).is_err() {
+                return Err("Codex config is malformed; left unchanged".into());
+            }
+            raw
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => return Err("Cannot read Codex config; left unchanged".into()),
+    };
     content = remove_codex_crew_sections(&content).trim_end().to_string();
     content.push_str(&format!(
         "\n\n[mcp_servers.crew]\ncommand = {}\nargs = []\nenv = {{ PATH = {}, CREW_DECK_WS_URL = \"ws://127.0.0.1:18316\" }}\nenv_vars = [\"CREW_DECK_SESSION_ID\"]\n",
@@ -2608,6 +2631,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn agy_conversation_returns_empty_to_fall_back_to_terminal_screen() {
+        let entries = role_conversation_entries("agy", "confirmed-agy-session", 30).unwrap();
+        assert!(entries.is_empty());
+    }
+
+    #[test]
     fn register_gemini_mcp_strips_hardcoded_session_id_and_preserves_other_servers() {
         let dir = std::env::temp_dir().join(format!(
             "koolo_gemini_mcp_test_{}",
@@ -2652,4 +2681,5 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
 }

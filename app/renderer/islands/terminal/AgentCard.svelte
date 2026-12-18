@@ -16,6 +16,7 @@
   import { onDestroy } from 'svelte';
   import type { TerminalInstance } from '../../terminal';
   import { activeTermId, availableRoles, terminals, termOrder, removeTerminal, switchTerminal, isCodexCommand, isOpenCodeCommand } from '../../terminal';
+  import { parsePersonaLaunch } from '../../persona-launch.js';
   import { computeAgentState } from '../../terminal-agent-state';
   import { titleOf } from '../../mood';
   import { setTermInGrid, applyTermGridLayout, termLayoutMode } from '../../terminal-grid';
@@ -124,6 +125,9 @@
   const activeSubagents = $derived((void _tick, inst.activeSubagents || []));
   const wsConnected = $derived((void _tick, inst.wsConnected));
   const role = $derived((void _tick, inst.role));
+  const worktreeBranch = $derived((void _tick, inst.worktreeBranch));
+  const worktreePath = $derived((void _tick, inst.worktreePath));
+  const worktreeWarning = $derived((void _tick, inst.worktreeWarning));
   // Report cards this role left (src-tauri/src/cards.rs). Opens in a window of
   // its own, so nothing has to be parked to show it.
   const cardInfo = $derived(role ? $cardCounts.get(role) : undefined);
@@ -158,6 +162,7 @@ const cliLabel = $derived.by(() => {
   if (!cmd) return '';
   if (isOpenCodeCommand(cmd)) return 'opencode';
   if (isCodexCommand(cmd)) return 'codex';
+  if (parsePersonaLaunch(cmd)?.cli === 'agy') return 'agy';
   if (/(?:^|[\s"'(=])(?:[\w./-]*\/)?claude(?:\s|$)/.test(cmd)) return 'claude';
   return '';
 });
@@ -435,6 +440,11 @@ const cliLabel = $derived.by(() => {
       class="agent-card-name"
       title={displayName}
     >{displayName}</div>
+    {#if worktreeWarning}
+      <div class="agent-card-worktree warning" title={$strings.roles.worktreeWarningHint(worktreeWarning)}>{$strings.roles.worktreeWarning}</div>
+    {:else if worktreeBranch}
+      <div class="agent-card-worktree" title={worktreePath}>{$strings.roles.worktreeBadge(worktreeBranch)}</div>
+    {/if}
     <div class="workbench-card-status" data-state={workbenchState}>{workbenchLabel}</div>
 
     {#if contextPercent !== null && contextTrustworthy && !ctxNoiseBand}
@@ -488,5 +498,18 @@ const cliLabel = $derived.by(() => {
   .agent-card-cards.has-unseen {
     opacity: 1;
     background: color-mix(in srgb, var(--accent, #4a9eff) 28%, transparent);
+  }
+  .agent-card-worktree {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 9px;
+    line-height: 1.2;
+    opacity: 0.48;
+  }
+  .agent-card-worktree.warning {
+    color: var(--warning, #d69e2e);
+    opacity: 0.85;
   }
 </style>

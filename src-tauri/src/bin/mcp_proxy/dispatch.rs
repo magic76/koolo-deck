@@ -471,6 +471,10 @@ pub async fn dispatch_tool(name: &str, args: Value, ws: &WsClient) -> ToolOutput
             Ok(d) => text_out(d),
             Err(e) => error_out(e),
         },
+        "explain_agent_state" => match ws.request("explain_agent_state", args).await {
+            Ok(d) => text_out(d),
+            Err(e) => error_out(e),
+        },
         "read_terminal_output" => match ws.request("read_terminal_output", args).await {
             Ok(d) => text_out(d),
             Err(e) => error_out(e),

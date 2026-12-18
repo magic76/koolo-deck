@@ -1,0 +1,8 @@
+# Generic shell fallback; never infer an agent approval from a shell screen.
+[[rules]]
+id = "shell-prompt"
+state = "idle"
+priority = 10
+region = "bottom_non_empty_lines(1)"
+ends_with = ["$","%","#",">"]
+description = "Possible normal shell prompt."

@@ -63,15 +63,15 @@ pub struct TerminalRecord {
     pub dispatch_status: Mutex<String>,
     pub task_attempt: Mutex<u32>,
     pub last_task: Mutex<String>,
-    // P0 hook receiver fields
+    // Legacy observation fields retained for PR B
     pub last_user_prompt: Mutex<String>,
     pub current_tool: Mutex<String>,
     pub tool_input: Mutex<serde_json::Value>,
     pub last_stop_at: Mutex<u64>,
     pub last_assistant_message: Mutex<String>,
     pub last_input_at: Mutex<u64>,
-    // lastActivityAt — bumped on every PTY output chunk (pump) and every
-    // hook event. Observers read this via agent_update to decide
+    // lastActivityAt — bumped on every PTY output chunk (pump).
+    // Observers read this via agent_update to decide
     // idle/active; mirrors TS state.ts lastActivityAt.
     pub last_activity_at: Mutex<u64>,
     // Throttle for lastActivityAt broadcasts in the pump (2s per role,
@@ -93,45 +93,35 @@ pub struct TerminalRecord {
     /// again is the point of the feature; twice in a row is a bug in whoever
     /// asked for it.
     pub persona_injected_at: Mutex<Option<Instant>>,
+    pub agy_session_id: Mutex<Option<String>>,
 }
 
 impl TerminalRecord {
-    /// Type `load_my_persona()` into this session's PTY, at most once per window.
-    ///
-    /// Several things ask for this — the SessionStart hook, a fresh codex launch,
-    /// the renderer — and more than one can fire for the same context: an install
-    /// that left a duplicate hook entry, a terminal that keeps respawning, a
-    /// shortcut pressed twice. The persona is one call per fresh context, and a
-    /// second one seconds later only makes the user watch the same line get typed
-    /// again. `/clear` resets the context on purpose, so it is never debounced.
-    pub async fn inject_persona(&self, delay: Duration, source: &str) {
-        const WINDOW: Duration = Duration::from_secs(60);
-        {
-            let mut last = self.persona_injected_at.lock().await;
-            if source != "clear" {
-                if let Some(at) = *last {
-                    if at.elapsed() < WINDOW {
-                        log::info!(
-                            "[persona] skip duplicate inject (source='{source}', {:.0}s after the last)",
-                            at.elapsed().as_secs_f32()
-                        );
-                        return;
-                    }
-                }
-            }
-            *last = Some(Instant::now());
+    pub async fn explain_agent(&self, sample: Option<&str>) -> super::agent_detection::Explanation {
+        let role = self.role.lock().await.clone();
+        let launch = self.launch_command.lock().await.clone();
+        self.pty.explain_screen(&role, &launch, sample).await
+    }
+    pub async fn agent_guard(&self) -> Result<(), String> {
+        match self.explain_agent(None).await.blocked_error() {
+            Some(error) => Err(error),
+            None => Ok(()),
         }
-        *self.persona_loaded.lock().await = true;
-        let pty = self.pty.clone();
-        let source = source.to_string();
-        tokio::spawn(async move {
-            tokio::time::sleep(delay).await;
-            if let Err(e) = pty.write("load_my_persona()\r").await {
-                log::warn!("[persona] inject write failed: {e}");
-            } else {
-                log::info!("[persona] injected load_my_persona() (source='{source}')");
-            }
-        });
+    }
+    #[track_caller]
+    pub fn agent_write<'a>(&'a self, data: &'a str)
+        -> impl std::future::Future<Output = Result<(), String>> + 'a {
+        let loc = std::panic::Location::caller();
+        async move {
+            let role = self.role.lock().await.clone();
+            let launch = self.launch_command.lock().await.clone();
+            self.pty.write_guarded_from(&role, &launch, data, loc).await
+        }
+    }
+    pub async fn agent_test_message(&self, text: &str) -> Result<(), String> {
+        let role = self.role.lock().await.clone();
+        let launch = self.launch_command.lock().await.clone();
+        self.pty.write_test_message(text, &role, &launch).await.map_err(|e| e.to_string())
     }
 }
 

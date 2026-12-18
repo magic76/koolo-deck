@@ -2,8 +2,9 @@
 
 *A raft of AI agents, right at your desk.*
 
-A desktop multi-agent terminal workspace. Run Claude Code, Codex CLI, and
-plain shells side by side; let a manager agent dispatch tasks to workers,
+A desktop multi-agent terminal workspace. Run Claude Code, Codex CLI,
+OpenCode, Google Antigravity CLI (agy), and plain shells side by side; let a
+manager agent dispatch tasks to workers,
 share memory across sessions, and optionally pair with a Chrome extension
 that captures page context for your AI.
 
@@ -11,14 +12,30 @@ that captures page context for your AI.
 
 ### 1. Get the app
 
-Build the app locally using the instructions below. Open the generated bundle ZIP, install **Koolo Deck** into Applications, and launch it. First launch will:
+```sh
+curl -fsSL https://raw.githubusercontent.com/magic76/koolo-deck/main/scripts/install.sh | sh
+```
+
+The installer downloads the latest Apple Silicon (arm64) macOS release and places **Koolo Deck.app** in `/Applications`; Rust and Node.js are not needed. If no GitHub Release has been published yet, it reports that clearly; use [Build from source](#build-from-source) until the first `v*` release is available. Intel Macs must build from source.
+
+To install manually when a release is available, download the versioned arm64 `.dmg` from [GitHub Releases](https://github.com/magic76/koolo-deck/releases), open it, and drag **Koolo Deck** to `/Applications`. Then clear the download quarantine attribute:
+
+```sh
+xattr -cr "/Applications/Koolo Deck.app"
+```
+
+The app is unsigned and not notarized. If macOS blocks its first launch, Control-click the app and choose **Open**.
+
+First launch will:
 
 1. Start the embedded WS hub (`ws_hub`) on `127.0.0.1:18316`.
 2. Register the bundled `mcp_proxy` sidecar as the `crew` MCP server in
-   `~/.claude.json` and, if present, `~/.codex/config.toml`.
+   `~/.claude.json`, `~/.codex/config.toml` (if Codex is installed),
+   `~/.config/opencode/opencode.jsonc` (if OpenCode is installed), and
+   `~/.gemini/config/mcp_config.json` (if `~/.gemini` exists; for agy).
 3. Open a window with your terminal sidebar.
 
-Restart any running `claude` / `codex` CLI so they pick up the new MCP entry.
+Restart any running Claude Code, Codex, OpenCode, or agy CLI so they pick up the new MCP entry.
 
 ### 2. (Optional) Install the browser companion
 
@@ -43,6 +60,8 @@ it doesn't provide them itself:
 
 - **Claude Code** — [docs](https://docs.anthropic.com/en/docs/claude-code)
 - **Codex CLI** — [docs](https://developers.openai.com/codex)
+- **OpenCode** — optional
+- **Google Antigravity CLI** (agy) — optional
 
 ## Build from source
 
@@ -90,11 +109,11 @@ In Settings → Notifications → Telegram, configure the existing bot token and
 - `/plans` — list active and recent plans with step status
 - `/retro [days]` — generate a local retrospective report (1–90 days, default 7)
 
-Only the configured private chat's matching sender ID is accepted (forwarded messages, group chats, and stale backlog updates are rejected). Plain-text replies without `/`, `@`, or `to ` are not routed. PTY-writing commands require an already-running foreground Claude, Codex, or OpenCode agent (no raw shell execution, broadcast, or group control). Turn off remote commands and save before changing bot configuration or using auto-detect. Verify with a dedicated bot before relying on remote control.
+Only the configured private chat's matching sender ID is accepted (forwarded messages, group chats, and stale backlog updates are rejected). Plain-text replies without `/`, `@`, or `to ` are not routed. PTY-writing commands require an already-running foreground Claude, Codex, OpenCode, or Google Antigravity CLI agent (no raw shell execution, broadcast, or group control). Turn off remote commands and save before changing bot configuration or using auto-detect. Verify with a dedicated bot before relying on remote control.
 
 ## Browser verification (local development only)
 
-Run `bash scripts/browser-test.sh` on Linux or macOS (Rust 1.88+, Node/npm; Ubuntu needs `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libxdo-dev`, `libssl-dev`, `build-essential` and `pkg-config`). The script installs both npm projects, builds the UI and the headless Rust binaries without desktop sidecar packaging. Open **http://127.0.0.1:5174/sidepanel.html** in a fresh browser context (e.g. Playwright). This uses the real Svelte renderer, Rust hub on 18318, PTY and coordination protocol; browser settings are backed by a temporary test state file. The native Tauri IPC is intentionally unavailable, so native dialogs, screen capture, filesystem tools and Telegram are not validated here. The shell starts in the temporary HOME, without inherited API tokens or login-shell startup. No desktop hook listener is started. Press Ctrl+C to stop both services and discard test state. This is data isolation, not an OS security sandbox; run trusted tests only, on loopback or a disposable development machine. Do not expose either port publicly. Real CLI authentication and macOS-native acceptance still require separate testing.
+Run `bash scripts/browser-test.sh` on Linux or macOS (Rust 1.88+, Node/npm; Ubuntu needs `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libxdo-dev`, `libssl-dev`, `build-essential` and `pkg-config`). The script installs both npm projects, builds the UI and the headless Rust binaries without desktop sidecar packaging. Open **http://127.0.0.1:5174/sidepanel.html** in a fresh browser context (e.g. Playwright). This uses the real Svelte renderer, Rust hub on 18318, PTY and coordination protocol; browser settings are backed by a temporary test state file. The native Tauri IPC is intentionally unavailable, so native dialogs, screen capture, filesystem tools and Telegram are not validated here. The shell starts in the temporary HOME, without inherited API tokens or login-shell startup. Deck has no hook listener. Press Ctrl+C to stop both services and discard test state. This is data isolation, not an OS security sandbox; run trusted tests only, on loopback or a disposable development machine. Do not expose either port publicly. Real CLI authentication and macOS-native acceptance still require separate testing.
 
 Browser regression: `node scripts/browser-smoke.mjs` runs ten fresh isolated rounds by default (set `DECK_SMOKE_ROUNDS=1` for a quick local run). CI requires `DECK_SMOKE_ROUNDS=10 DECK_SMOKE_BATCHES=2` (two consecutive complete sets). The first round builds dependencies and binaries, subsequent rounds reuse that build but recreate HOME, hub and browser context. Each round verifies a unique matching hub/Vite identity, empty role reservations, and fresh session IDs; it fails if the previous services have not shut down. It exercises a disconnected orphan and a displaced but still-connected recipient, independently delays sender and recipient bindings, checks real PTY delivery, Handoff filtering and history after reload, and repeats dispatch after WebSocket adoption. A replacement session reserves its role before binding; disconnected shells can be adopted during the grace period but cannot receive role dispatches. Any failed round fails the run; no retries.
 
@@ -138,7 +157,7 @@ terminal with no real `chrome.tabs`.
 
 ## Crew MCP tools
 
-Auto-registered with Claude Code and Codex as `crew`. Grouped by family:
+Auto-registered with Claude Code, Codex, OpenCode, and Google Antigravity CLI as `crew`. For agy, the entry is stored in `~/.gemini/config/mcp_config.json`. Grouped by family:
 
 ### Terminal lifecycle & I/O
 | Tool | Purpose |
@@ -191,7 +210,7 @@ Auto-registered with Claude Code and Codex as `crew`. Grouped by family:
 Single WebSocket hub on `:18316`; three client kinds.
 
 ```
-Claude Code / Codex CLI
+Claude Code / Codex CLI / OpenCode / Google Antigravity CLI (`agy`)
    │ stdio
 mcp_proxy (sidecar) ────ws:18316────┐
                                     │      Tauri app (src-tauri/)
@@ -238,8 +257,25 @@ koolo-deck/
 
 ## Retired desktop add-ons
 
-Office, Desktop Pet, Dynamic Island and Deck-specific permission approval are retired. Approve or deny tools directly in the Claude Code, Codex or OpenCode terminal; Deck does not override native permission settings. Stop/SessionStart hooks and statusline remain for agent coordination.
+Office, Desktop Pet, Dynamic Island and Deck-specific permission approval are retired. Approve or deny tools directly in the Claude Code, Codex or OpenCode terminal; Deck does not override native permission settings. Deck no longer installs or uses Claude, Codex or agy hooks; statusline remains unchanged. Agy reads the Persona from the role workspace AGENTS.md (or a role-specific custom agent for shared workspaces), and resumes the saved role conversation ID obtained from root MCP tool-call metadata. Without a confirmed ID Deck starts a new conversation rather than guessing the workspace's latest conversation.
 
 ## Local-only distribution
 
 No hosted updater, usage telemetry or remote configuration sharing is bundled. Build with `./pack.sh` on Apple Silicon macOS and manually install the resulting app. Workspace settings can still be exported and imported locally in Settings.
+
+
+### Agent screen detection (A3)
+
+Deck observes the PTY screen with its existing vt100 parser, not CLI hooks or
+probe prompts. The MCP tool `explain_agent_state(role, screen?)` reports the
+observed state, winning rule, source, matching region, snippet and evaluation.
+An optional sample screen is evaluated without modifying the live terminal.
+Local TOML overrides at `~/.koolo-deck/agent-detection/<agent>.toml` replace
+built-in rules when valid; Diagnostics reports invalid files and fallback.
+There is no remote rule update. Automated prompts are rejected with
+`agent_blocked` while a recognized approval/input modal is visible; nothing is
+queued or retried. If the screen becomes blocked after paste, the distinct
+`agent_blocked_after_paste` result warns that residual text may remain; inspect
+and clear or deliberately submit it before retrying. Explicit user terminal keys, Telegram /press and /cancel
+remain available. Unknown screens retain the existing time-based idle policy.
+Built-in CLI screen examples require verification on real Mac CLIs.

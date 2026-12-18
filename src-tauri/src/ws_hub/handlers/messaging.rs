@@ -107,6 +107,27 @@ pub async fn handle_send_message(
     send_from_role(params, from_role, store, None).await
 }
 
+enum RemoteAuth<'a> {
+    Telegram(&'a crate::ws_hub::telegram::Config),
+    Slack(&'a crate::ws_hub::slack::Config),
+}
+
+impl RemoteAuth<'_> {
+    fn channel_name(&self) -> &'static str {
+        match self {
+            Self::Telegram(_) => "Telegram",
+            Self::Slack(_) => "Slack",
+        }
+    }
+
+    fn is_current(&self) -> bool {
+        match self {
+            Self::Telegram(cfg) => cfg.is_current(),
+            Self::Slack(cfg) => cfg.is_current(),
+        }
+    }
+}
+
 // Only the in-process Telegram receiver can use the authenticated user sender.
 pub(in crate::ws_hub) async fn send_from_telegram(
     role: &str,
@@ -118,7 +139,23 @@ pub(in crate::ws_hub) async fn send_from_telegram(
         &json!({"to": role, "content": content}),
         "user".into(),
         store,
-        Some(authorization),
+        Some(RemoteAuth::Telegram(authorization)),
+    )
+    .await
+}
+
+// Only the in-process Slack Socket Mode receiver can use the authenticated user sender.
+pub(in crate::ws_hub) async fn send_from_slack(
+    role: &str,
+    content: &str,
+    store: &SessionStore,
+    authorization: &crate::ws_hub::slack::Config,
+) -> Result<Value, String> {
+    send_from_role(
+        &json!({"to": role, "content": content}),
+        "user".into(),
+        store,
+        Some(RemoteAuth::Slack(authorization)),
     )
     .await
 }
@@ -127,9 +164,9 @@ async fn send_from_role(
     params: &Value,
     from_role: String,
     store: &SessionStore,
-    remote: Option<&crate::ws_hub::telegram::Config>,
+    remote: Option<RemoteAuth<'_>>,
 ) -> Result<Value, String> {
-    let telegram = remote.is_some();
+    let is_remote = remote.is_some();
     let to = params.get("to").and_then(|v| v.as_str()).unwrap_or("");
     let content = params.get("content").and_then(|v| v.as_str()).unwrap_or("");
     let priority = if params.get("priority").and_then(|v| v.as_str()) == Some("urgent") {
@@ -163,8 +200,8 @@ async fn send_from_role(
         return Err("sender has no role assigned — set a role first".into());
     }
 
-    // Never route Telegram messages to broadcast, special destinations or raw shells.
-    let remote_target = if telegram {
+    // Never route remote messages to broadcast, special destinations or raw shells.
+    let remote_target = if is_remote {
         if to == "*" || to == "user" || to.starts_with("tag:") || is_external_mcp_dest(to) {
             return Err("Choose one running agent role".into());
         }
@@ -208,9 +245,10 @@ async fn send_from_role(
     }
 
     let re_part = reply_to.map(|r| format!(" | re:{r}")).unwrap_or_default();
-    let framed = if telegram {
+    let framed = if let Some(ref auth) = remote {
         format!(
-            "[from user via Telegram | id:{message_id}{re_part} | reply with crew MCP send_message(to:\"user\", content:\"...\")] {pasted_body}"
+            "[from user via {} | id:{message_id}{re_part} | reply with crew MCP send_message(to:\"user\", content:\"...\")] {pasted_body}",
+            auth.channel_name()
         )
     } else {
         format!("[from {from_role} | id:{message_id}{re_part}] {pasted_body}")
@@ -231,6 +269,7 @@ async fn send_from_role(
         });
         let history_warning = publish_message(store, &message).await?;
         store.msg_state.inbox.lock().await.push(message.clone());
+        crate::ws_hub::slack::notify_user_message(&from_role, &flat, priority);
         return Ok(with_history_warning(
             json!({ "ok": true, "id": message_id, "from": from_role, "to": to, "delivered": 0, "gateway": "app" }),
             history_warning,
@@ -284,7 +323,17 @@ async fn send_from_role(
         return Err("cannot send message to yourself".into());
     }
 
+    // Preflight all recipients before any write; recheck after idle wait and
+    // at each actual PTY write. A tag may still become blocked mid-delivery.
+    for rec in &targets {
+        if let Err(error) = rec.agent_guard().await {
+            store.msg_state.recent_sends.lock().await.remove(&dedup_key);
+            return Err(error);
+        }
+    }
     let mut delivered = 0;
+    let mut delivered_roles = Vec::<String>::new();
+    let mut blocked_error = None;
     for rec in &targets {
         let paste = format!("\x1b[200~{framed}\x1b[201~");
         let now = std::time::SystemTime::now()
@@ -292,34 +341,47 @@ async fn send_from_role(
             .unwrap_or_default()
             .as_millis() as u64;
         *rec.last_input_at.lock().await = now;
-        wait_for_idle(rec).await;
-        if let Some(authorization) = remote {
-            if rec.role.lock().await.as_str() != to || !rec.pty.has_foreground_agent().await {
-                return Err("Agent is no longer in the foreground".into());
-            }
-            if !authorization.is_current() {
-                return Err("Remote control was disabled or changed".into());
-            }
-        }
-        if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() && !telegram {
-            rec.pty
-                .write_test_message(&framed)
-                .await
-                .map_err(|e| e.to_string())?;
-            delivered += 1;
-        } else if rec.pty.write(&paste).await.is_ok() {
-            tokio::time::sleep(Duration::from_millis(150)).await;
-            if let Some(authorization) = remote {
-                if !authorization.is_current() || !rec.pty.has_foreground_agent().await {
-                    return Err("Agent left the foreground before submission".into());
+        let result: Result<bool, String> = async {
+            wait_for_idle(rec).await?;
+            if let Some(ref authorization) = remote {
+                if rec.role.lock().await.as_str() != to || !rec.pty.has_foreground_agent().await {
+                    return Err("Agent is no longer in the foreground".into());
                 }
-                rec.pty.write("\r").await.map_err(|_| "Agent input failed".to_string())?;
-            } else {
-                let _ = rec.pty.write("\r").await;
+                if !authorization.is_current() {
+                    return Err("Remote control was disabled or changed".into());
+                }
             }
-            delivered += 1;
+            if std::env::var_os("CREW_DECK_BROWSER_TEST").is_some() && !is_remote {
+                rec.agent_test_message(&framed).await?;
+            } else {
+                if let Err(error) = rec.agent_write(&paste).await {
+                    if is_agent_blocked(&error) { return Err(error); }
+                    return Ok(false);
+                }
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                if let Some(ref authorization) = remote {
+                    if !authorization.is_current() || !rec.pty.has_foreground_agent().await {
+                        return Err(super::super::agent_detection::after_paste("Agent left the foreground before submission".into(), false));
+                    }
+                }
+                // Never submit Enter to a modal which appeared during the paste delay.
+                rec.agent_write("\r").await.map_err(|e| super::super::agent_detection::after_paste(e, false))?;
+            }
+            Ok(true)
+        }.await;
+        match result {
+            Ok(true) => delivered += 1,
+            Ok(false) => continue,
+            Err(error) if is_agent_blocked(&error) || super::super::agent_detection::is_after_paste(&error) => {
+                finish_rejected_send(&store.msg_state, &dedup_key, delivered).await;
+                if delivered == 0 { return Err(error); }
+                blocked_error = Some(error);
+                break;
+            }
+            Err(error) => return Err(error),
         }
         let target_role = rec.role.lock().await.clone();
+        delivered_roles.push(target_role.clone());
         let preview: String = flat.chars().take(80).collect();
         crate::ws_hub::emit_to_renderers(
             store,
@@ -352,6 +414,13 @@ async fn send_from_role(
         "delivered": delivered,
     });
     let history_warning = publish_message(store, &message).await?;
+    if let Some(error) = blocked_error {
+        let mut detail: Value = serde_json::from_str(&error).unwrap_or_else(|_| json!({"code": "agent_blocked"}));
+        detail["delivered"] = json!(delivered);
+        detail["delivered_roles"] = json!(delivered_roles);
+        detail["retry_hint"] = json!("Partial tag delivery: the tag dedup key remains active for 30 seconds. Never resend the whole tag; inspect any pasted draft first and retry only undelivered roles individually.");
+        return Err(detail.to_string());
+    }
     store.check_pending_replies(to, &message).await;
 
     if !to.starts_with("tag:") {
@@ -540,19 +609,37 @@ fn role_tag(role: &str) -> Option<String> {
     role_config_value(role, "tag")
 }
 
-async fn wait_for_idle(rec: &crate::ws_hub::session::TerminalRecord) {
+pub(in crate::ws_hub) fn is_agent_blocked(error: &str) -> bool {
+    serde_json::from_str::<Value>(error).ok().is_some_and(|v|
+        matches!(v["code"].as_str(), Some("agent_blocked" | "agent_blocked_after_paste")))
+}
+
+// If any role already received the message, retaining the entire tag key
+// prevents a retry from duplicating those recipients. Refresh the TTL from
+// the failure, since the idle wait itself may have consumed the old window.
+async fn finish_rejected_send(state: &crate::ws_hub::session::MessageState, key: &str, delivered: usize) {
+    let mut sends = state.recent_sends.lock().await;
+    if delivered == 0 {
+        sends.remove(key);
+    } else {
+        sends.insert(key.to_string(), std::time::Instant::now());
+    }
+}
+
+async fn wait_for_idle(rec: &crate::ws_hub::session::TerminalRecord) -> Result<(), String> {
     let start = now_ms();
     loop {
+        rec.agent_guard().await?;
         let now = now_ms();
         let last_activity = *rec.last_activity_at.lock().await;
         let last_input = *rec.last_input_at.lock().await;
         let output_busy = now.saturating_sub(last_activity) < 2000;
         let input_busy = now.saturating_sub(last_input) < 2000;
         if !output_busy && !input_busy {
-            return;
+            return Ok(());
         }
         if now.saturating_sub(start) >= 30_000 {
-            return;
+            return Ok(());
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
@@ -1121,4 +1208,30 @@ pub async fn handle_wait_for_many_markers(
     };
 
     Ok(json!({ "mode": mode, "found": found, "results": results }))
+}
+
+
+#[cfg(test)]
+mod a3_delivery_tests {
+    use super::*;
+    use crate::ws_hub::session::MessageState;
+
+    #[tokio::test]
+    async fn partial_tag_delivery_retains_key_and_does_not_repeat_a() {
+        let state = MessageState::new();
+        let key = "sender|tag:pair|payload";
+        let mut a_writes = 0;
+        assert!(!state.check_dedup(key).await);
+        // A delivered, then B became blocked after the preflight.
+        a_writes += 1;
+        finish_rejected_send(&state, key, a_writes).await;
+        if !state.check_dedup(key).await { a_writes += 1; }
+        assert_eq!(a_writes, 1);
+        // Retrying only B is independent from the tag's dedup key.
+        assert!(!state.check_dedup("sender|B|payload").await);
+        let no_delivery = "sender|tag:other|payload";
+        assert!(!state.check_dedup(no_delivery).await);
+        finish_rejected_send(&state, no_delivery, 0).await;
+        assert!(!state.check_dedup(no_delivery).await);
+    }
 }
