@@ -1,3 +1,4 @@
+# Unsigned Apple Silicon artifacts; no Apple Developer signing or notarization secrets are required.
 name: macOS release
 
 on:
