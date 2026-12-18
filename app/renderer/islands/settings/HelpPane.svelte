@@ -37,7 +37,7 @@
     <p class="help-desc">Before using Koolo Deck, you need:</p>
     <ol class="help-list">
       <li><b>Koolo Deck app running</b> — the app hosts a local WebSocket server on <code>:18316</code>. This is how agents talk to each other.</li>
-      <li><b>A CLI tool installed</b> — Claude Code (<code>claude</code>), Codex (<code>codex</code>), or OpenCode (<code>opencode</code>). Koolo Deck spawns terminals and runs your CLI inside them.</li>
+      <li><b>A CLI tool installed</b> — Claude Code (<code>claude</code>), Codex (<code>codex</code>), OpenCode (<code>opencode</code>), or Google Antigravity CLI (<code>agy</code>). Koolo Deck spawns terminals and runs your CLI inside them.</li>
       <li><b>Crew MCP configured for your CLI</b> — so your agent can use <code>send_message</code>, <code>spawn_worker</code>, <code>get_peers</code>, and other crew tools.</li>
       <li><b>At least one role created</b> — in Settings → Agent Roles, click "+ New Role". Give it a name, pick a working directory, and leave the rest as defaults.</li>
     </ol>
@@ -50,7 +50,8 @@ If not, launch Koolo Deck.app first.
 Then add this to your MCP config file:
   ~/.claude.json (Claude Code)
   ~/.codex/config.toml (Codex)
-  ~/.config/opencode/config.json (OpenCode)
+  ~/.config/opencode/opencode.jsonc (OpenCode)
+  ~/.gemini/config/mcp_config.json (Google Antigravity CLI / agy)
 
 JSON config to add under "mcpServers":
 
@@ -71,7 +72,7 @@ JSON config to add under "mcpServers":
     <h3>MCP Configuration</h3>
 
     <h4>1. Add Crew MCP to another CLI inside Koolo Deck</h4>
-    <p class="help-desc">If you run a CLI (e.g. Codex, OpenCode) inside a Koolo Deck terminal, it won't have the crew MCP tools by default. Add a <code>crew</code> MCP entry to the CLI's config:</p>
+    <p class="help-desc">If you run a CLI (e.g. Codex, OpenCode, or Google Antigravity CLI) inside a Koolo Deck terminal, it won't have the crew MCP tools by default. Add a <code>crew</code> MCP entry to the CLI's config:</p>
     <pre class="code-block"><code>{@html JSON.stringify({
   "mcpServers": {
     "crew": {
@@ -83,7 +84,7 @@ JSON config to add under "mcpServers":
     }
   }
 }, null, 2)}</code></pre>
-    <p class="help-desc">Add this to the CLI's MCP config file (e.g. <code>~/.claude.json</code> for Claude Code, <code>~/.codex/config.toml</code> for Codex). The <code>CREW_DECK_WS_URL</code> env points the bridge at the local ws_hub. Koolo Deck injects this env automatically for terminals it spawns, but external CLIs need it explicitly.</p>
+    <p class="help-desc">Add this to the CLI's MCP config file (e.g. <code>~/.claude.json</code> for Claude Code, <code>~/.codex/config.toml</code> for Codex, <code>~/.config/opencode/opencode.jsonc</code> for OpenCode, or <code>~/.gemini/config/mcp_config.json</code> for agy). The <code>CREW_DECK_WS_URL</code> env points the bridge at the local ws_hub. Koolo Deck injects this env automatically for terminals it spawns, but external CLIs need it explicitly.</p>
 
     <h4>2. Add Crew MCP to a non-Koolo Deck app (ChatGPT Desktop)</h4>
     <p class="help-desc">For an app outside Koolo Deck (e.g. ChatGPT Desktop) that needs to access Koolo Deck agents:</p>

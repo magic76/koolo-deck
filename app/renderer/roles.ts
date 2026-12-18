@@ -1036,7 +1036,7 @@ function renderRoleDetail() {
   // === Launch Command ===
   const launchField = createField(
     'Launch Command',
-    'The command this role runs when its terminal starts. Leave blank to use claude. Append flags to skip prompts: claude --dangerously-skip-permissions or codex --yolo'
+    'The command this role runs when its terminal starts. Leave blank to use claude. Supported CLIs include claude, codex, opencode, and agy (Google Antigravity CLI). Append flags to skip prompts: claude --dangerously-skip-permissions or codex --yolo'
   );
 
   // Migrate: if role has legacy claudeFlags, merge them into the displayed
@@ -1049,7 +1049,7 @@ function renderRoleDetail() {
 
   const cmdPrefixRow = document.createElement('div');
   cmdPrefixRow.className = 'roles-cmd-prefix-row';
-  const PREFIXES = ['claude', 'opencode', 'codex'];
+  const PREFIXES = ['claude', 'opencode', 'codex', 'agy'];
   for (const prefix of PREFIXES) {
     const btn = document.createElement('button');
     btn.type = 'button';

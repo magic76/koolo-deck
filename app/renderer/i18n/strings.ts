@@ -638,8 +638,8 @@ const en: Strings = {
     general: {
       quickStartTitle: 'Quick start',
       terminalCmdLabel: 'Terminal Command',
-      terminalCmdPlaceholder: 'e.g. claude, codex, claude',
-      terminalCmdHint: 'The CLI Koolo Deck runs in each new terminal. <code>claude</code> launches Claude Code; use <code>codex</code> for Codex CLI.',
+      terminalCmdPlaceholder: 'e.g. claude, codex, opencode, agy',
+      terminalCmdHint: 'The CLI Koolo Deck runs in each new terminal. <code>claude</code> launches Claude Code; <code>codex</code> launches Codex CLI; <code>opencode</code> launches OpenCode; <code>agy</code> launches Google Antigravity CLI.',
       projectRootLabel: 'Default Working Directory',
       projectRootPlaceholder: '~ (home directory)',
       pickRootTitle: 'Choose folder…',
@@ -1083,8 +1083,8 @@ const zhTW: Strings = {
     general: {
       quickStartTitle: '快速開始',
       terminalCmdLabel: 'Terminal 指令',
-      terminalCmdPlaceholder: '例如 claude, codex, claude',
-      terminalCmdHint: 'Koolo Deck 在每個新 terminal 執行的 CLI。<code>claude</code> 啟動 Claude Code；用 <code>codex</code> 啟動 Codex CLI。',
+      terminalCmdPlaceholder: '例如 claude, codex, opencode, agy',
+      terminalCmdHint: 'Koolo Deck 在每個新 terminal 執行的 CLI。<code>claude</code> 啟動 Claude Code；<code>codex</code> 啟動 Codex CLI；<code>opencode</code> 啟動 OpenCode；<code>agy</code> 啟動 Google Antigravity CLI。',
       projectRootLabel: '預設工作目錄',
       projectRootPlaceholder: '~（家目錄）',
       pickRootTitle: '選擇資料夾…',
@@ -1528,8 +1528,8 @@ const vn: Strings = {
     general: {
       quickStartTitle: 'Bắt đầu nhanh',
       terminalCmdLabel: 'Lệnh Terminal',
-      terminalCmdPlaceholder: 'vd claude, codex, claude',
-      terminalCmdHint: 'CLI mà Koolo Deck chạy trong mỗi terminal mới. <code>claude</code> khởi chạy Claude Code; dùng <code>codex</code> cho Codex CLI.',
+      terminalCmdPlaceholder: 'vd claude, codex, opencode, agy',
+      terminalCmdHint: 'CLI mà Koolo Deck chạy trong mỗi terminal mới. <code>claude</code> khởi chạy Claude Code; <code>codex</code> khởi chạy Codex CLI; <code>opencode</code> khởi chạy OpenCode; <code>agy</code> khởi chạy Google Antigravity CLI.',
       projectRootLabel: 'Thư mục làm việc mặc định',
       projectRootPlaceholder: '~ (thư mục home)',
       pickRootTitle: 'Chọn thư mục…',
@@ -1973,8 +1973,8 @@ const zhCN: Strings = {
     general: {
       quickStartTitle: '快速开始',
       terminalCmdLabel: 'Terminal 命令',
-      terminalCmdPlaceholder: '例如 claude, codex, claude',
-      terminalCmdHint: 'Koolo Deck 在每个新 terminal 执行的 CLI。<code>claude</code> 启动 Claude Code；用 <code>codex</code> 启动 Codex CLI。',
+      terminalCmdPlaceholder: '例如 claude, codex, opencode, agy',
+      terminalCmdHint: 'Koolo Deck 在每个新 terminal 执行的 CLI。<code>claude</code> 启动 Claude Code；<code>codex</code> 启动 Codex CLI；<code>opencode</code> 启动 OpenCode；<code>agy</code> 启动 Google Antigravity CLI。',
       projectRootLabel: '默认工作目录',
       projectRootPlaceholder: '~（家目录）',
       pickRootTitle: '选择文件夹…',

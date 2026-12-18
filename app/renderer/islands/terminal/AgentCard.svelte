@@ -16,6 +16,7 @@
   import { onDestroy } from 'svelte';
   import type { TerminalInstance } from '../../terminal';
   import { activeTermId, availableRoles, terminals, termOrder, removeTerminal, switchTerminal, isCodexCommand, isOpenCodeCommand } from '../../terminal';
+  import { parsePersonaLaunch } from '../../persona-launch.js';
   import { computeAgentState } from '../../terminal-agent-state';
   import { titleOf } from '../../mood';
   import { setTermInGrid, applyTermGridLayout, termLayoutMode } from '../../terminal-grid';
@@ -158,6 +159,7 @@ const cliLabel = $derived.by(() => {
   if (!cmd) return '';
   if (isOpenCodeCommand(cmd)) return 'opencode';
   if (isCodexCommand(cmd)) return 'codex';
+  if (parsePersonaLaunch(cmd)?.cli === 'agy') return 'agy';
   if (/(?:^|[\s"'(=])(?:[\w./-]*\/)?claude(?:\s|$)/.test(cmd)) return 'claude';
   return '';
 });
