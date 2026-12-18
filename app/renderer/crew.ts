@@ -6,7 +6,7 @@
 // under #crew-content.
 
 import { markWorkbenchMessagesRead } from './terminal-badges';
-import { refreshWorkbenchGeometry, unparkNativeTerms } from './terminal';
+import { refreshWorkbenchGeometry, unparkNativeTerms, hasOtherInputFocus } from './terminal';
 
 export type CrewTab = 'consensus' | 'tasks' | 'convos' | 'live';
 
@@ -62,15 +62,15 @@ function applyWidth(): void {
   panelEl.style.setProperty('--crew-panel-width', `${state.width}px`);
 }
 
-function applyCollapsed(): void {
+function applyCollapsed(restoreFocus = false): void {
   document.body.classList.toggle('crew-collapsed', state.collapsed);
   document.body.classList.toggle('crew-forced-open', !state.collapsed);
   const btn = document.getElementById('btn-crew-collapse');
   if (btn) btn.textContent = '×';
   document.getElementById('btn-crew-restore')?.setAttribute('aria-expanded', String(!state.collapsed));
   if (!state.collapsed && state.activeTab === 'convos') markWorkbenchMessagesRead();
-  if (state.collapsed && !document.getElementById('terminal-view')?.classList.contains('hidden')) unparkNativeTerms();
-  refreshWorkbenchGeometry(state.collapsed);
+  if (state.collapsed && !document.getElementById('terminal-view')?.classList.contains('hidden')) unparkNativeTerms(false);
+  refreshWorkbenchGeometry(state.collapsed && restoreFocus);
 }
 
 function applyLayout(): void {
@@ -105,9 +105,9 @@ export function setCrewTab(tab: CrewTab): void {
   saveState();
 }
 
-export function toggleCrewCollapsed(): void {
+export function toggleCrewCollapsed(restoreFocus = false): void {
   state.collapsed = !state.collapsed;
-  applyCollapsed();
+  applyCollapsed(restoreFocus);
   saveState();
 }
 
@@ -169,24 +169,35 @@ export function initCrewPanel(): void {
     });
   });
 
-  const collapseBtn = document.getElementById('btn-crew-collapse');
-  collapseBtn?.addEventListener('click', toggleCrewCollapsed);
+  // A pointer click moves focus to the button before its click handler runs.
+  // Snapshot the previous input focus before that happens.
+  function bindDrawerButton(button: HTMLElement | null, toggle: (restoreFocus: boolean) => void) {
+    if (!button) return;
+    let otherInputBeforePointer = false;
+    button.addEventListener('pointerdown', () => { otherInputBeforePointer = hasOtherInputFocus(); });
+    button.addEventListener('click', (event) => {
+      const otherInput = event.detail > 0 ? otherInputBeforePointer : hasOtherInputFocus();
+      otherInputBeforePointer = false;
+      toggle(!otherInput);
+    });
+  }
+  bindDrawerButton(document.getElementById('btn-crew-collapse'), toggleCrewCollapsed);
 
   // Restore button lives in the top bar; only visible while collapsed.
   const restoreBtn = document.getElementById('btn-crew-restore');
-  const toggleMessages = () => {
-    if (!state.collapsed) { toggleCrewCollapsed(); return; }
+  const toggleMessages = (restoreFocus: boolean) => {
+    if (!state.collapsed) { toggleCrewCollapsed(restoreFocus); return; }
     state.activeTab = 'convos';
     toggleCrewCollapsed();
     applyActiveTab();
   };
-  restoreBtn?.addEventListener('click', toggleMessages);
+  bindDrawerButton(restoreBtn, toggleMessages);
   window.addEventListener('keydown', (event) => {
     if (document.getElementById('terminal-view')?.classList.contains('hidden')) return;
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.code === 'Backslash') {
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat) toggleMessages();
+      if (!event.repeat) toggleMessages(!hasOtherInputFocus());
     }
   }, true);
   const closeOnMobile = () => {
