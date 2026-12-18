@@ -1043,7 +1043,7 @@ function renderRoleDetail() {
     save();
     renderPreview();
   });
-  worktreeToggle.append(worktreeCheckbox, document.createTextNode(` ${t().settings.roles.worktreeCheckbox}`));
+  worktreeToggle.append(worktreeCheckbox, document.createTextNode(` ${t().pane.roles.worktreeCheckbox}`));
   cwdField.appendChild(worktreeToggle);
   formEl.appendChild(cwdField);
 
