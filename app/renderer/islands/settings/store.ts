@@ -23,6 +23,7 @@ export interface RoleConfig {
   tag?: string;
   sprite?: string;
   color?: string;
+  useWorktree?: boolean;
 }
 
 // Combine protocol + systemContext into the single blob pty-server seeds

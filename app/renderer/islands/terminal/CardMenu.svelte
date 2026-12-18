@@ -15,9 +15,11 @@
 <script lang="ts">
   import ContextMenu from '../../components/ContextMenu.svelte';
   import { menuState, closeMenu, openTitleEditor } from './stores/context-menu';
-  import { availableRoles, clearRoleClaudeSession, clearRoleOpencodeSession, clearRoleCodexSession, clearRoleAgySession, markRoleFreshStart } from '../../terminal';
+  import { availableRoles, clearRoleClaudeSession, clearRoleOpencodeSession, clearRoleCodexSession, clearRoleAgySession, markRoleFreshStart, renderTerminalTabs, prepareRoleLaunchCommand } from '../../terminal';
   import { titleOf } from '../../mood';
   import { domPrompt } from '../../dom-prompt';
+  import { nativeConfirm } from '../../lib/confirm';
+  import { t, strings } from '../../i18n/strings';
 
   // Named `menu` (not `state`) — a local `state` collides with Svelte's
   // `$state` rune and makes `$state(...)` resolve to a store subscription.
@@ -31,6 +33,70 @@
   const cfg = $derived(inst?.role ? availableRoles.find((r) => r.role === inst.role) : undefined);
 
   const currentTitle = $derived(inst?.role ? titleOf(inst.role) : '');
+
+  function worktreeApi() {
+    return (window as unknown as {
+      crewDeckAPI?: {
+        worktreeStatus?: (args: { worktreePath: string }) => Promise<{ ok?: boolean; error?: string; branch?: string; dirtyCount?: number; ahead?: number; behind?: number; diffStat?: string }>;
+        worktreeRemove?: (args: { cwd: string; worktreePath: string; force: boolean }) => Promise<{ ok?: boolean; error?: string; dirtyCount?: number }>;
+      };
+    }).crewDeckAPI;
+  }
+
+  async function onViewWorktreeChanges(): Promise<void> {
+    const i = inst;
+    closeMenu();
+    if (!i?.worktreePath) return;
+    try {
+      const status = await worktreeApi()?.worktreeStatus?.({ worktreePath: i.worktreePath });
+      if (!status?.ok) {
+        alert(t().roles.worktreeStatusError(status?.error || 'unknown error'));
+        return;
+      }
+      const lines = [
+        `${t().roles.worktreeBranchLabel}: ${status.branch || i.worktreeBranch || ''}`,
+        t().roles.worktreeDirtyLabel(status.dirtyCount || 0),
+      ];
+      if (typeof status.ahead === 'number' && typeof status.behind === 'number') {
+        lines.push(t().roles.worktreeAheadBehindLabel(status.ahead, status.behind));
+      }
+      lines.push('', `${t().roles.worktreeDiffStatLabel}:`, status.diffStat?.trim() || t().roles.worktreeNoDiff);
+      alert(`${t().roles.worktreeChangesTitle}\n\n${lines.join('\n')}`);
+    } catch (error) {
+      alert(t().roles.worktreeStatusError((error as Error).message || String(error)));
+    }
+  }
+
+  async function onRemoveWorktree(): Promise<void> {
+    const i = inst;
+    const path = i?.worktreePath;
+    closeMenu();
+    if (!i?.role || !path) return;
+    if (!await nativeConfirm(t().roles.confirmRemoveWorktree(path))) return;
+    const api = worktreeApi();
+    if (!api?.worktreeRemove) {
+      alert(t().roles.worktreeRemoveError('worktreeRemove is unavailable'));
+      return;
+    }
+    try {
+      let result = await api.worktreeRemove({ cwd: i.cwd || cfg?.cwd || '', worktreePath: path, force: false });
+      if (!result.ok && (result.dirtyCount || 0) > 0) {
+        if (!await nativeConfirm(t().roles.confirmForceRemoveWorktree(result.dirtyCount || 0))) return;
+        result = await api.worktreeRemove({ cwd: i.cwd || cfg?.cwd || '', worktreePath: path, force: true });
+      }
+      if (!result.ok) {
+        alert(t().roles.worktreeRemoveError(result.error || 'unknown error'));
+        return;
+      }
+      i.worktreePath = undefined;
+      i.worktreeBranch = undefined;
+      i.worktreeWarning = undefined;
+      renderTerminalTabs();
+      alert(t().roles.worktreeRemoveSuccess);
+    } catch (error) {
+      alert(t().roles.worktreeRemoveError((error as Error).message || String(error)));
+    }
+  }
 
   function onKillCli(): void {
     const i = inst;
@@ -138,21 +204,33 @@
       avatar: c.avatar || '🤖',
       tag: c.tag || '',
       sprite: c.sprite || '',
+      useWorktree: c.useWorktree === true,
     });
     await chrome.storage.local.set({ agentRoles: roles });
     window.dispatchEvent(new CustomEvent('agent-roles-changed', { detail: roles }));
     const { createTerminal, switchTerminal, setTerminalRole } = await import('../../terminal');
-    const newInst = createTerminal();
+    const newInst = createTerminal({ role: newName, suppressAutoLaunch: true });
     newInst.ephemeral = true;
     switchTerminal(newInst.id);
-    await new Promise((r) => setTimeout(r, 200));
+    const startedAt = Date.now();
+    while (!newInst.terminalInitialized && Date.now() - startedAt < 10000) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    if (!newInst.terminalInitialized) {
+      alert(t().roles.worktreeInitTimeout);
+      return;
+    }
     setTerminalRole(newInst, newName);
     await new Promise((r) => setTimeout(r, 200));
-    const baseCmd = c.startCommand || 'claude';
+    const newConfig = { ...c, role: newName };
+    const baseCmd = [c.startCommand?.trim() || 'claude', c.claudeFlags?.trim()].filter(Boolean).join(' ');
+    const cwd = newInst.worktreePath || newInst.cwd || c.cwd || '~';
+    const command = await prepareRoleLaunchCommand(newName, baseCmd, newConfig, { cwd });
     if (newInst.ws?.readyState === WebSocket.OPEN) {
       newInst.ws.send('\x03');
       await new Promise((r) => setTimeout(r, 300));
-      const cmd = `cd ${c.cwd || '~'} && ${baseCmd}\r`;
+      const quotedCwd = `'${cwd.replace(/'/g, "'\\''")}'`;
+      const cmd = `cd ${quotedCwd} && ${command}\r`;
       newInst.ws.send(cmd);
     }
   }
@@ -169,6 +247,16 @@
     <button type="button" class="item" onclick={onNewSession}>
       <div class="label">New Session</div>
       <div class="hint">Discard current session and start fresh (no --resume)</div>
+    </button>
+  {/if}
+
+  {#if inst?.worktreePath}
+    <button type="button" class="item" onclick={onViewWorktreeChanges}>
+      <div class="label">{$strings.roles.viewWorktreeChanges}</div>
+    </button>
+    <button type="button" class="item" onclick={onRemoveWorktree}>
+      <div class="label">{$strings.roles.removeWorktree}</div>
+      <div class="hint">{inst.worktreePath}</div>
     </button>
   {/if}
 

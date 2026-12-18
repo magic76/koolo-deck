@@ -558,6 +558,39 @@ mod tests {
 
         let _ = fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn role_worktree_gets_its_own_agents_md_when_roles_share_the_main_cwd() {
+        let tmp = std::env::temp_dir().join(format!(
+            "koolo-worktree-persona-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let repo = tmp.join("project");
+        let worktree = tmp.join(".koolo-worktrees/project/reviewer");
+        fs::create_dir_all(&repo).unwrap();
+        fs::create_dir_all(&worktree).unwrap();
+        let state = json!({
+            "agentRoles": [
+                { "role": "reviewer", "cwd": repo.to_string_lossy() },
+                { "role": "writer", "cwd": repo.to_string_lossy() }
+            ]
+        });
+
+        let result = sync_role_persona_files_at(
+            &tmp,
+            "reviewer",
+            worktree.to_str().unwrap(),
+            "Review changes independently.",
+            &state,
+        )
+        .unwrap();
+
+        assert_eq!(result["sharedCwd"], json!(false));
+        let agents = fs::read_to_string(worktree.join("AGENTS.md")).unwrap();
+        assert!(agents.contains("Review changes independently."));
+        assert!(!repo.join("AGENTS.md").exists());
+        fs::remove_dir_all(tmp).unwrap();
+    }
 }
 
 #[cfg(test)]

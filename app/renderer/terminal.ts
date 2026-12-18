@@ -123,6 +123,15 @@ export interface TerminalInstance {
    *  or the server told us Claude/Codex registered MCP. Used to decide
    *  whether switchTerminal should show the launch overlay. */
   hasLaunchedCli?: boolean;
+  /** Worktree selected for this role before terminal_init. Cached on the
+   *  instance so persona sync, MCP launches, cards, and menus share one path. */
+  worktreePath?: string;
+  worktreeBranch?: string;
+  worktreeWarning?: string;
+  /** Set once terminal_init has been sent after asynchronous cwd resolution. */
+  terminalInitialized?: boolean;
+  /** MCP and duplicate-role flows send their own prepared launch command. */
+  suppressAutoLaunch?: boolean;
   // Agent status (pushed from pty-server via agent_update messages)
   lastActivityAt: number; // epoch ms — derive idle/working from age
   lastTask: string; // last dispatched task preview (up to 80 chars)
@@ -377,6 +386,7 @@ interface RoleConfig {
   sprite?: string;
   title?: string;
   color?: string;
+  useWorktree?: boolean;
 }
 
 // Combine protocol + systemContext into the single blob pty-server
@@ -391,6 +401,40 @@ function mergeRoleContext(r: RoleConfig | null): RoleConfig | null {
   return { ...r, systemContext: combined };
 }
 export let availableRoles: RoleConfig[] = [];
+
+export interface RoleWorktreeResult {
+  ok: boolean;
+  worktreePath?: string;
+  branch?: string;
+  created?: boolean;
+  error?: string;
+}
+
+/** Resolve the same cwd precedence used by terminal_init. */
+export async function resolveRoleCwd(roleConfig?: Pick<RoleConfig, 'cwd'> | null): Promise<string> {
+  let cwd = (roleConfig?.cwd && roleConfig.cwd.trim()) || getProjectRootSetting() || '';
+  if (!cwd) {
+    const stored = await new Promise<{ projectRoot?: string }>((resolve) => {
+      chrome.storage.local.get('projectRoot', (r) => resolve(r as any));
+    });
+    cwd = (stored.projectRoot || '').trim();
+  }
+  return cwd;
+}
+
+/** Ensure and return a role's worktree. Failures are returned so callers can
+ *  keep the configured cwd and surface a visible warning instead. */
+export async function ensureRoleWorktree(cwd: string, role: string): Promise<RoleWorktreeResult> {
+  const api = (window as unknown as {
+    crewDeckAPI?: { worktreeEnsure?: (args: { cwd: string; role: string }) => Promise<RoleWorktreeResult> };
+  }).crewDeckAPI;
+  if (!api?.worktreeEnsure) return { ok: false, error: 'worktreeEnsure is unavailable' };
+  try {
+    return await api.worktreeEnsure({ cwd, role });
+  } catch (error) {
+    return { ok: false, error: (error as Error).message || String(error) };
+  }
+}
 
 // Load roles on module init and listen for changes
 chrome.storage.local.get("agentRoles", (result) => {
@@ -833,6 +877,7 @@ export async function applyAgyResume(
 export async function syncRolePersonaForLaunch(
   cfg: Pick<RoleConfig, 'role' | 'cwd' | 'protocol' | 'systemContext'> | null | undefined,
   agy = false,
+  cwdOverride?: string,
 ): Promise<{ personaPath?: string; sharedCwd?: boolean; agyAgent?: string }> {
   if (!cfg?.role) return {};
   const api = (window as unknown as {
@@ -850,7 +895,7 @@ export async function syncRolePersonaForLaunch(
   try {
     const res = await api.prepareRolePersona({
       role: cfg.role,
-      cwd: cfg.cwd || '',
+      cwd: cwdOverride || cfg.cwd || '',
       agy,
       content: effectiveSystemContext({
         protocol: cfg.protocol || '',
@@ -869,10 +914,10 @@ export async function prepareRoleLaunchCommand(
   role: string | undefined,
   rawCmd: string,
   cfg: RoleConfig | null | undefined,
-  opts: { freshStart?: boolean; instClaudeSessionId?: string; roles?: RoleConfig[] } = {},
+  opts: { freshStart?: boolean; instClaudeSessionId?: string; roles?: RoleConfig[]; cwd?: string } = {},
 ): Promise<string> {
   let cmd = rawCmd.trim();
-  const synced = await syncRolePersonaForLaunch(cfg, parsePersonaLaunch(cmd)?.cli === 'agy');
+  const synced = await syncRolePersonaForLaunch(cfg, parsePersonaLaunch(cmd)?.cli === 'agy', opts.cwd);
 
   if (opts.freshStart) {
     if (role) await clearRoleAgySession(role);
@@ -927,6 +972,7 @@ async function autoLaunchTerminal(inst: TerminalInstance): Promise<void> {
   cmd = await prepareRoleLaunchCommand(inst.role, cmd, cfg, {
     freshStart,
     instClaudeSessionId: inst.claudeSessionId,
+    cwd: inst.worktreePath || inst.cwd || cfg?.cwd,
   });
   setTimeout(() => {
     if (!inst.ws || inst.ws.readyState !== WebSocket.OPEN) return;
@@ -1040,6 +1086,7 @@ export function createTerminal(opts?: {
   sessionId?: string;
   role?: string;
   label?: string;
+  suppressAutoLaunch?: boolean;
 }): TerminalInstance {
   const id = ++termCounter;
   const inst: TerminalInstance = {
@@ -1047,6 +1094,8 @@ export function createTerminal(opts?: {
     label: opts?.label || `Terminal ${id}`,
     sessionId: opts?.sessionId || crypto.randomUUID(),
     role: opts?.role || "",
+    suppressAutoLaunch: !!opts?.suppressAutoLaunch,
+    terminalInitialized: false,
     ws: null,
     wsConnected: false,
     term: null,
@@ -1232,6 +1281,7 @@ function connectTerminalWs(inst: TerminalInstance) {
 
   ws.onopen = async () => {
     inst.wsConnected = true;
+    inst.terminalInitialized = false;
     bumpTerminals();
     inst._wsReconnectAttempts = 0;  // reset backoff counter on success
     // Send session ID first so pty-server can reclaim the correct orphaned shell
@@ -1241,18 +1291,31 @@ function connectTerminalWs(inst: TerminalInstance) {
     // Precedence: role-specific cwd > in-memory Project Root > fresh read
     // from chrome.storage (covers the app-restart case where the Settings
     // module hasn't finished hydrating by the time terminals reconnect).
-    const roleConfig = inst.role
+    let roleConfig = inst.role
       ? availableRoles.find((r) => r.role === inst.role)
       : null;
-    let cwd =
-      (roleConfig?.cwd && roleConfig.cwd.trim()) ||
-      getProjectRootSetting() ||
-      "";
-    if (!cwd) {
-      const stored = await new Promise<{ projectRoot?: string }>((resolve) => {
-        chrome.storage.local.get("projectRoot", (r) => resolve(r as any));
+    if (inst.role && !roleConfig) {
+      const stored = await new Promise<{ agentRoles?: RoleConfig[] }>((resolve) => {
+        chrome.storage.local.get('agentRoles', (r) => resolve(r as any));
       });
-      cwd = (stored.projectRoot || "").trim();
+      if (stored.agentRoles) {
+        availableRoles = stored.agentRoles;
+        roleConfig = stored.agentRoles.find((r) => r.role === inst.role) || null;
+      }
+    }
+    let cwd = await resolveRoleCwd(roleConfig);
+    inst.worktreePath = undefined;
+    inst.worktreeBranch = undefined;
+    inst.worktreeWarning = undefined;
+    if (inst.role && roleConfig?.useWorktree) {
+      const worktree = await ensureRoleWorktree(cwd, inst.role);
+      if (worktree.ok && worktree.worktreePath) {
+        inst.worktreePath = worktree.worktreePath;
+        inst.worktreeBranch = worktree.branch;
+        cwd = worktree.worktreePath;
+      } else {
+        inst.worktreeWarning = worktree.error || 'Could not create a Git worktree';
+      }
     }
     inst.cwd = cwd;
     bumpPaneFacts(inst);
@@ -1279,6 +1342,8 @@ function connectTerminalWs(inst: TerminalInstance) {
         }),
       );
     }
+    inst.terminalInitialized = true;
+    bumpTerminals();
     renderTerminalTabs();
     _onConnectionChange?.();
   };
@@ -1360,8 +1425,15 @@ function connectTerminalWs(inst: TerminalInstance) {
         // sends shell_spawned (not shell_adopted), so the "don't double-
         // launch" guard that flag was protecting no longer applies.
         if (!adopted && inst.role) {
-          inst.hasLaunchedCli = false;
-          autoLaunchTerminal(inst);
+          if (inst.suppressAutoLaunch) {
+            // MCP and duplicate-role flows send their own command after this
+            // first shell is ready. Consume suppression once so a later
+            // New Session reconnect can use the normal role auto-launch.
+            inst.suppressAutoLaunch = false;
+          } else {
+            inst.hasLaunchedCli = false;
+            autoLaunchTerminal(inst);
+          }
         }
         // Adoption skips auto-launch because the CLI is still running in that
         // PTY — but the flag that says so was left false, so every other
@@ -1644,6 +1716,7 @@ function connectTerminalWs(inst: TerminalInstance) {
 
   ws.onclose = () => {
     inst.wsConnected = false;
+    inst.terminalInitialized = false;
     bumpTerminals();
     renderTerminalTabs();
     _onConnectionChange?.();
