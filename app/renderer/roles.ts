@@ -1043,7 +1043,13 @@ function renderRoleDetail() {
     save();
     renderPreview();
   });
-  worktreeToggle.append(worktreeCheckbox, document.createTextNode(` ${t().roles.worktreeCheckbox}`));
+  // Keep the worktree control available if a stale or partial locale table
+  // is loaded; the checkbox state and save path remain independent of its label.
+  const roleStrings = (t() as { roles?: { worktreeCheckbox?: string } }).roles;
+  const worktreeLabel = roleStrings && typeof roleStrings.worktreeCheckbox === 'string'
+    ? roleStrings.worktreeCheckbox
+    : 'Independent Git worktree';
+  worktreeToggle.append(worktreeCheckbox, document.createTextNode(` ${worktreeLabel}`));
   cwdField.appendChild(worktreeToggle);
   formEl.appendChild(cwdField);
 
