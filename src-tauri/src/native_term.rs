@@ -29,6 +29,7 @@ pub type NTPaneZoomCb = extern "C" fn(*mut c_void);
 /// about the session. Kind 0 = window title (OSC 0/2), 1 = shell cwd (OSC 7).
 pub type NTMetaCb = extern "C" fn(*mut c_void, i32, *const std::ffi::c_char);
 
+#[cfg(target_os = "macos")]
 extern "C" {
     fn nt_create(
         x: f64,
@@ -63,6 +64,98 @@ extern "C" {
     fn nt_free_string(ptr: *mut std::ffi::c_char);
     fn nt_destroy(handle: *mut c_void);
 }
+
+/// The native AppKit bridge is only built on macOS. Keep the Rust API available
+/// to Linux smoke binaries while making native-view operations inert there.
+#[cfg(not(target_os = "macos"))]
+#[allow(dead_code)]
+unsafe extern "C" fn nt_create(
+    _x: f64,
+    _y: f64,
+    _w: f64,
+    _h: f64,
+    _window: *mut c_void,
+    _input_cb: NTInputCb,
+    _resize_cb: NTResizeCb,
+    _paste_cb: NTPasteCb,
+    _drop_cb: NTDropCb,
+    _link_cb: NTLinkCb,
+    _zoom_cb: NTZoomCb,
+    _pane_zoom_cb: NTPaneZoomCb,
+    _meta_cb: NTMetaCb,
+    _ctx: *mut c_void,
+) -> *mut c_void {
+    std::ptr::null_mut()
+}
+
+#[cfg(not(target_os = "macos"))]
+unsafe extern "C" fn nt_feed(_handle: *mut c_void, _bytes: *const u8, _len: usize) {}
+
+#[cfg(not(target_os = "macos"))]
+unsafe extern "C" fn nt_refresh(_handle: *mut c_void) {}
+
+#[cfg(not(target_os = "macos"))]
+unsafe extern "C" fn nt_set_font(
+    _handle: *mut c_void,
+    _size: f64,
+    _family: *const std::ffi::c_char,
+) {
+}
+
+#[cfg(not(target_os = "macos"))]
+unsafe extern "C" fn nt_set_opacity(_handle: *mut c_void, _alpha: f64) {}
+
+#[cfg(not(target_os = "macos"))]
+unsafe extern "C" fn nt_set_corner(_handle: *mut c_void, _radius: f64, _mask: i32) {}
+
+#[cfg(not(target_os = "macos"))]
+unsafe extern "C" fn nt_set_hud(_handle: *mut c_void, _json: *const std::ffi::c_char) {}
+
+#[cfg(not(target_os = "macos"))]
+unsafe extern "C" fn nt_set_frame(
+    _handle: *mut c_void,
+    _x: f64,
+    _y: f64,
+    _w: f64,
+    _h: f64,
+) {
+}
+
+#[cfg(not(target_os = "macos"))]
+unsafe extern "C" fn nt_set_hidden(_handle: *mut c_void, _hidden: bool) {}
+
+#[cfg(not(target_os = "macos"))]
+unsafe extern "C" fn nt_toggle_detach(_handle: *mut c_void) {}
+
+#[cfg(not(target_os = "macos"))]
+unsafe extern "C" fn nt_focus(_handle: *mut c_void) {}
+
+#[cfg(not(target_os = "macos"))]
+unsafe extern "C" fn nt_capture(_handle: *mut c_void) -> *mut std::ffi::c_char {
+    std::ptr::null_mut()
+}
+
+#[cfg(not(target_os = "macos"))]
+unsafe extern "C" fn nt_view_state(_handle: *mut c_void) -> i64 {
+    -1
+}
+
+#[cfg(not(target_os = "macos"))]
+unsafe extern "C" fn nt_render_html_jpeg(
+    _html: *const std::ffi::c_char,
+    _width: f64,
+) -> *mut std::ffi::c_char {
+    std::ptr::null_mut()
+}
+
+#[cfg(not(target_os = "macos"))]
+unsafe extern "C" fn nt_activate_app() {}
+
+#[cfg(not(target_os = "macos"))]
+unsafe extern "C" fn nt_free_string(_ptr: *mut std::ffi::c_char) {}
+
+#[cfg(not(target_os = "macos"))]
+unsafe extern "C" fn nt_destroy(_handle: *mut c_void) {}
 
 /// One embedded terminal view.
 ///
