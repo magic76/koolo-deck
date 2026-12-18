@@ -10,6 +10,7 @@ mod commands_mem;
 mod commands_misc;
 mod commands_net;
 mod commands_spawn;
+mod commands_worktree;
 mod crew_cli;
 mod commands_stub;
 mod native_term;
@@ -214,6 +215,9 @@ pub fn run() {
             commands_misc::open_file,
             commands_misc::open_directory,
             commands_misc::open_external,
+            commands_worktree::worktree_ensure,
+            commands_worktree::worktree_status,
+            commands_worktree::worktree_remove,
             commands_mem::memory_create,
             commands_mem::memory_move_to_crew,
             commands_mem::memory_analyze,

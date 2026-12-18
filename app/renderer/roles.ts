@@ -6,8 +6,9 @@ import { loadAgentRoles, saveAgentRoles, initTeamsSection, type RoleConfig } fro
 import { getTemplates, getTemplate, applyTemplate } from './role-templates.js';
 import { createMcpPickerSection } from './roles-mcp-picker.js';
 import { teamGroups, teamForRole, saveTeams, tagLeaders, saveTagLeaders, type TeamGroup } from './teams.js';
-import { terminals } from './terminal.js';
+import { terminals, ensureRoleWorktree, resolveRoleCwd } from './terminal.js';
 import { nativeConfirm } from './lib/confirm.js';
+import { t } from './i18n/strings.js';
 
 // ---------- Templates ----------
 
@@ -340,7 +341,8 @@ async function getTerminalCmd(): Promise<string> {
 }
 
 function buildCommandPreview(role: RoleConfig, _globalCmd: string): string {
-  const cwdPart = role.cwd ? `cd ${role.cwd} && ` : '';
+  const quotedCwd = role.cwd ? `'${role.cwd.replace(/'/g, "'\\''")}'` : '';
+  const cwdPart = quotedCwd ? `cd ${quotedCwd} && ` : '';
   const base = role.startCommand?.trim() || 'claude';
   const flags = role.claudeFlags?.trim() ? ` ${role.claudeFlags.trim()}` : '';
   return `${cwdPart}${base}${flags}`;
@@ -1031,6 +1033,18 @@ function renderRoleDetail() {
   cwdRow.append(cwdInput, cwdPickBtn);
   cwdField.appendChild(cwdRow);
   cwdField.appendChild(cwdErr);
+  const worktreeToggle = document.createElement('label');
+  worktreeToggle.className = 'roles-worktree-toggle';
+  const worktreeCheckbox = document.createElement('input');
+  worktreeCheckbox.type = 'checkbox';
+  worktreeCheckbox.checked = r.useWorktree === true;
+  worktreeCheckbox.addEventListener('change', () => {
+    r.useWorktree = worktreeCheckbox.checked;
+    save();
+    renderPreview();
+  });
+  worktreeToggle.append(worktreeCheckbox, document.createTextNode(` ${t().roles.worktreeCheckbox}`));
+  cwdField.appendChild(worktreeToggle);
   formEl.appendChild(cwdField);
 
   // === Launch Command ===
@@ -1126,9 +1140,19 @@ function renderRoleDetail() {
   previewBox.className = 'roles-cmd-preview';
   previewField.appendChild(previewBox);
 
+  let previewRequest = 0;
   async function renderPreview() {
+    const request = ++previewRequest;
     const g = await getTerminalCmd();
-    previewBox.textContent = buildCommandPreview(r, g);
+    let effectiveCwd = await resolveRoleCwd(r);
+    if (r.useWorktree && effectiveCwd) {
+      try {
+        const worktree = await ensureRoleWorktree(effectiveCwd, r.role);
+        if (worktree?.ok && worktree.worktreePath) effectiveCwd = worktree.worktreePath;
+      } catch { /* Preview falls back to the configured cwd; launch shows a warning. */ }
+    }
+    if (request !== previewRequest) return;
+    previewBox.textContent = buildCommandPreview({ ...r, cwd: effectiveCwd }, g);
   }
   renderPreview();
 
@@ -1875,6 +1899,7 @@ export function initRoles() {
           startCommand: String(rc.startCommand || ''),
           avatar: String(rc.avatar || '🤖'),
           tag: rc.tag ? String(rc.tag) : 'worker',
+          useWorktree: rc.useWorktree === true,
         };
         currentRoles.push(clean);
       }

@@ -339,6 +339,24 @@ interface PaneStrings {
     manageBtn: string;
     hint: string;
     rolesConfiguredLabel: string;
+    worktreeCheckbox: string;
+    worktreeBadge: (branch: string) => string;
+    worktreeWarning: string;
+    worktreeWarningHint: (error: string) => string;
+    worktreeInitTimeout: string;
+    viewWorktreeChanges: string;
+    removeWorktree: string;
+    worktreeChangesTitle: string;
+    worktreeBranchLabel: string;
+    worktreeDirtyLabel: (count: number) => string;
+    worktreeAheadBehindLabel: (ahead: number, behind: number) => string;
+    worktreeDiffStatLabel: string;
+    worktreeNoDiff: string;
+    confirmRemoveWorktree: (path: string) => string;
+    confirmForceRemoveWorktree: (count: number) => string;
+    worktreeRemoveSuccess: string;
+    worktreeStatusError: (error: string) => string;
+    worktreeRemoveError: (error: string) => string;
   };
   statusline: {
     title: string;
@@ -683,6 +701,24 @@ const en: Strings = {
       manageBtn: 'Manage →',
       hint: 'Pre-configured role cards in the sidebar (manager, worker, …). Each role can have its own working directory, system prompt, and launch command.',
       rolesConfiguredLabel: 'role(s) configured:',
+      worktreeCheckbox: 'Independent Git worktree',
+      worktreeBadge: (branch) => `⎇ ${branch}`,
+      worktreeWarning: '⚠ Worktree unavailable',
+      worktreeWarningHint: (error) => `Using the configured working directory. ${error}`,
+      worktreeInitTimeout: 'Timed out waiting for terminal initialization.',
+      viewWorktreeChanges: 'View worktree changes',
+      removeWorktree: 'Remove worktree…',
+      worktreeChangesTitle: 'Worktree changes',
+      worktreeBranchLabel: 'Branch',
+      worktreeDirtyLabel: (count) => `${count} uncommitted file${count === 1 ? '' : 's'}`,
+      worktreeAheadBehindLabel: (ahead, behind) => `Ahead ${ahead} · Behind ${behind}`,
+      worktreeDiffStatLabel: 'git diff --stat',
+      worktreeNoDiff: 'No tracked changes.',
+      confirmRemoveWorktree: (path) => `Remove this worktree?\n${path}\nThe branch will be kept.`,
+      confirmForceRemoveWorktree: (count) => `This worktree has ${count} uncommitted file${count === 1 ? '' : 's'}. Force remove it and discard those changes?`,
+      worktreeRemoveSuccess: 'Worktree removed. Branch kept.',
+      worktreeStatusError: (error) => `Could not read worktree status: ${error}`,
+      worktreeRemoveError: (error) => `Could not remove worktree: ${error}`,
     },
     statusline: {
       title: 'Claude Code Statusline',
@@ -1128,6 +1164,24 @@ const zhTW: Strings = {
       manageBtn: '管理 →',
       hint: '側欄中預設的 role 卡片（manager、worker…）。每個 role 可以有自己的工作目錄、system prompt 和啟動指令。',
       rolesConfiguredLabel: '個 role 已設定：',
+      worktreeCheckbox: '獨立 Git worktree',
+      worktreeBadge: (branch) => `⎇ ${branch}`,
+      worktreeWarning: '⚠ Worktree 無法使用',
+      worktreeWarningHint: (error) => `改用設定的工作目錄。${error}`,
+      worktreeInitTimeout: '等待終端初始化逾時。',
+      viewWorktreeChanges: '查看 worktree 變更',
+      removeWorktree: '移除 worktree…',
+      worktreeChangesTitle: 'Worktree 變更',
+      worktreeBranchLabel: '分支',
+      worktreeDirtyLabel: (count) => `${count} 個未提交檔案`,
+      worktreeAheadBehindLabel: (ahead, behind) => `領先 ${ahead} · 落後 ${behind}`,
+      worktreeDiffStatLabel: 'git diff --stat',
+      worktreeNoDiff: '沒有已追蹤檔案的變更。',
+      confirmRemoveWorktree: (path) => `確定移除此 worktree？\n${path}\n分支會保留。`,
+      confirmForceRemoveWorktree: (count) => `此 worktree 有 ${count} 個未提交檔案。要強制移除並丟棄這些變更嗎？`,
+      worktreeRemoveSuccess: 'Worktree 已移除，分支已保留。',
+      worktreeStatusError: (error) => `無法讀取 worktree 狀態：${error}`,
+      worktreeRemoveError: (error) => `無法移除 worktree：${error}`,
     },
     statusline: {
       title: 'Claude Code Statusline',
@@ -1573,6 +1627,24 @@ const vn: Strings = {
       manageBtn: 'Quản lý →',
       hint: 'Thẻ role预设 trong sidebar (manager, worker…). Mỗi role có thể có thư mục làm việc, system prompt, và lệnh khởi động riêng.',
       rolesConfiguredLabel: 'role đã cấu hình:',
+      worktreeCheckbox: 'Worktree Git riêng',
+      worktreeBadge: (branch) => `⎇ ${branch}`,
+      worktreeWarning: '⚠ Không tạo được worktree',
+      worktreeWarningHint: (error) => `Đang dùng thư mục làm việc đã cấu hình. ${error}`,
+      worktreeInitTimeout: 'Đã hết thời gian chờ khởi tạo terminal.',
+      viewWorktreeChanges: 'Xem thay đổi worktree',
+      removeWorktree: 'Xóa worktree…',
+      worktreeChangesTitle: 'Thay đổi worktree',
+      worktreeBranchLabel: 'Nhánh',
+      worktreeDirtyLabel: (count) => `${count} tệp chưa commit`,
+      worktreeAheadBehindLabel: (ahead, behind) => `Đi trước ${ahead} · đi sau ${behind}`,
+      worktreeDiffStatLabel: 'git diff --stat',
+      worktreeNoDiff: 'Không có thay đổi ở tệp đã theo dõi.',
+      confirmRemoveWorktree: (path) => `Xóa worktree này?\n${path}\nNhánh sẽ được giữ lại.`,
+      confirmForceRemoveWorktree: (count) => `Worktree này có ${count} tệp chưa commit. Buộc xóa và bỏ các thay đổi đó?`,
+      worktreeRemoveSuccess: 'Đã xóa worktree. Nhánh vẫn được giữ lại.',
+      worktreeStatusError: (error) => `Không đọc được trạng thái worktree: ${error}`,
+      worktreeRemoveError: (error) => `Không xóa được worktree: ${error}`,
     },
     statusline: {
       title: 'Claude Code Statusline',
@@ -2018,6 +2090,24 @@ const zhCN: Strings = {
       manageBtn: '管理 →',
       hint: '侧栏中预设的 role 卡片（manager、worker…）。每个 role 可以有自己的工作目录、system prompt 和启动命令。',
       rolesConfiguredLabel: '个 role 已设定：',
+      worktreeCheckbox: '独立 Git worktree',
+      worktreeBadge: (branch) => `⎇ ${branch}`,
+      worktreeWarning: '⚠ Worktree 不可用',
+      worktreeWarningHint: (error) => `改用设定的工作目录。${error}`,
+      worktreeInitTimeout: '等待终端初始化超时。',
+      viewWorktreeChanges: '查看 worktree 变更',
+      removeWorktree: '移除 worktree…',
+      worktreeChangesTitle: 'Worktree 变更',
+      worktreeBranchLabel: '分支',
+      worktreeDirtyLabel: (count) => `${count} 个未提交文件`,
+      worktreeAheadBehindLabel: (ahead, behind) => `领先 ${ahead} · 落后 ${behind}`,
+      worktreeDiffStatLabel: 'git diff --stat',
+      worktreeNoDiff: '没有已跟踪文件的变更。',
+      confirmRemoveWorktree: (path) => `确定移除此 worktree？\n${path}\n分支会保留。`,
+      confirmForceRemoveWorktree: (count) => `此 worktree 有 ${count} 个未提交文件。要强制移除并丢弃这些变更吗？`,
+      worktreeRemoveSuccess: 'Worktree 已移除，分支已保留。',
+      worktreeStatusError: (error) => `无法读取 worktree 状态：${error}`,
+      worktreeRemoveError: (error) => `无法移除 worktree：${error}`,
     },
     statusline: {
       title: 'Claude Code Statusline',
