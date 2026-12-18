@@ -2,7 +2,7 @@
 # Offline smoke test for the installer's no-release path.
 set -eu
 
-script_directory=$(CDPATH= cd "$(dirname "$0")" && pwd)
+script_directory=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 temporary_directory=$(mktemp -d "${TMPDIR:-/tmp}/koolo-deck-install-smoke.XXXXXX")
 trap 'rm -rf "$temporary_directory"' 0
 trap 'exit 1' HUP INT TERM
