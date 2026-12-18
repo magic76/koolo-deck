@@ -316,6 +316,15 @@ try {
     await drawer.click();
     const panel = page.locator('#crew-panel');
     await panel.waitFor({state:'visible'});
+    const heightAfterVisible = await terminalHeight();
+    await page.waitForTimeout(800);
+    const heightAfterSettle = await terminalHeight();
+    console.log('[drawer-height-measurement] ' + JSON.stringify({
+      width, before, afterVisible: heightAfterVisible,
+      afterSettle: heightAfterSettle,
+      deltaVisible: heightAfterVisible - before,
+      deltaSettle: heightAfterSettle - before,
+    }));
     const list = await page.locator('#msglog-list').evaluate(el => {
       const box = el.getBoundingClientRect();
       return { y:box.top, bottom:box.bottom, height:box.height, overflow:getComputedStyle(el).overflowY };
