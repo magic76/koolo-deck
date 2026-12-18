@@ -11,7 +11,21 @@ that captures page context for your AI.
 
 ### 1. Get the app
 
-Build the app locally using the instructions below. Open the generated bundle ZIP, install **Koolo Deck** into Applications, and launch it. First launch will:
+```sh
+curl -fsSL https://raw.githubusercontent.com/magic76/koolo-deck/main/scripts/install.sh | sh
+```
+
+The installer downloads the latest Apple Silicon (arm64) macOS release and places **Koolo Deck.app** in `/Applications`; Rust and Node.js are not needed. If no GitHub Release has been published yet, it reports that clearly; use [Build from source](#build-from-source) until the first `v*` release is available. Intel Macs must build from source.
+
+To install manually when a release is available, download the versioned arm64 `.dmg` from [GitHub Releases](https://github.com/magic76/koolo-deck/releases), open it, and drag **Koolo Deck** to `/Applications`. Then clear the download quarantine attribute:
+
+```sh
+xattr -cr "/Applications/Koolo Deck.app"
+```
+
+The app is unsigned and not notarized. If macOS blocks its first launch, Control-click the app and choose **Open**.
+
+First launch will:
 
 1. Start the embedded WS hub (`ws_hub`) on `127.0.0.1:18316`.
 2. Register the bundled `mcp_proxy` sidecar as the `crew` MCP server in

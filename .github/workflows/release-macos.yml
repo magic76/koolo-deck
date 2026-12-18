@@ -1,0 +1,119 @@
+name: macOS release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Optional tag to create or update a GitHub Release; leave blank for a workflow artifact only.
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  macos-arm64:
+    name: Build unsigned macOS arm64 assets
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate installer script
+        run: |
+          sh -n scripts/install.sh
+          sh -n scripts/test-install-smoke.sh
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            brew install shellcheck
+          fi
+          shellcheck scripts/install.sh scripts/test-install-smoke.sh
+          sh scripts/test-install-smoke.sh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            app/package-lock.json
+            app/renderer/package-lock.json
+            extension/package-lock.json
+
+      - name: Install Rust stable and Tauri CLI
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo install tauri-cli --locked --version '^2'
+
+      - name: Install npm dependencies and build the extension
+        run: |
+          npm ci --prefix app --no-audit --no-fund
+          npm ci --prefix app/renderer --no-audit --no-fund
+          npm ci --prefix extension --no-audit --no-fund
+          npm --prefix extension run build
+
+      - name: Build and verify unsigned Apple Silicon app
+        run: |
+          test "$(uname -m)" = 'arm64'
+          swiftc --version
+          bash ./pack.sh
+
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          APP_PATH="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Koolo Deck.app"
+          if [ ! -d "$APP_PATH" ]; then
+            APP_PATH="src-tauri/target/release/bundle/macos/Koolo Deck.app"
+          fi
+          test -d "$APP_PATH"
+          test -x "$APP_PATH/Contents/MacOS/mcp_proxy"
+          test -x "$APP_PATH/Contents/MacOS/crew"
+          test -f "$APP_PATH/Contents/Frameworks/libNativeTerm.dylib"
+          lipo -verify_arch arm64 "$APP_PATH/Contents/MacOS/mcp_proxy"
+          lipo -verify_arch arm64 "$APP_PATH/Contents/MacOS/crew"
+          lipo -verify_arch arm64 "$APP_PATH/Contents/Frameworks/libNativeTerm.dylib"
+
+          DMG_STAGING="$RUNNER_TEMP/koolo-deck-dmg"
+          mkdir -p "$DMG_STAGING"
+          ditto "$APP_PATH" "$DMG_STAGING/Koolo Deck.app"
+          ln -s /Applications "$DMG_STAGING/Applications"
+
+          mkdir -p app/release
+          DMG_PATH="app/release/koolo-deck-$VERSION-arm64.dmg"
+          BUNDLE_PATH="app/release/koolo-deck-$VERSION-arm64-bundle.zip"
+          hdiutil create -volname 'Koolo Deck' -srcfolder "$DMG_STAGING" -ov -format UDZO "$DMG_PATH"
+          test -f "$BUNDLE_PATH"
+          test -f "$DMG_PATH"
+          printf 'Created %s\n' "$BUNDLE_PATH"
+          printf 'Created %s\n' "$DMG_PATH"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: koolo-deck-macos-arm64-${{ github.run_id }}
+          path: |
+            app/release/koolo-deck-*-arm64-bundle.zip
+            app/release/koolo-deck-*-arm64.dmg
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish or update the tagged GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
+        run: |
+          if [ -z "$RELEASE_TAG" ]; then
+            echo 'No release_tag input; assets are available as a workflow artifact only.'
+            exit 0
+          fi
+
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          DMG_PATH="app/release/koolo-deck-$VERSION-arm64.dmg"
+          BUNDLE_PATH="app/release/koolo-deck-$VERSION-arm64-bundle.zip"
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$DMG_PATH" "$BUNDLE_PATH" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$RELEASE_TAG" "$DMG_PATH" "$BUNDLE_PATH" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$RELEASE_TAG" \
+              --generate-notes
+          fi
