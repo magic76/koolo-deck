@@ -163,11 +163,6 @@ body.crew-layout-vertical #crew-panel { max-width:none; max-height:48%; width:10
   .grid-config-row { flex-wrap:wrap; }
   #grid-slot-config select { min-width:0; }
   #terminal-top-bar > #btn-workbench-new span:last-child { display:none; }
-  /* The restore control disappears while the sheet is open. Keep its mobile
-     toolbar slot so that this overlay cannot reflow the terminal pane. */
-  body.crew-forced-open #terminal-top-bar > #btn-crew-restore {
-    display:flex; visibility:hidden; pointer-events:none;
-  }
   #workbench-terminal-column { padding:7px; border-radius:14px; }
   .workbench-active-head { --workbench-avatar-size:38px; gap:8px; padding:0 1px 6px; }
   .workbench-identity strong { font-size:15px; }
