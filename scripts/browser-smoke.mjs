@@ -256,6 +256,18 @@ try {
 
   // Validate rendered geometry and actual click targets, not just DOM existence.
   const terminalHeight = () => page.locator('#terminal-container').evaluate(el => el.getBoundingClientRect().height);
+  const terminalLayout = () => page.evaluate(() => {
+    const selectors = ['#terminal-view','#terminal-body','#agent-sidebar','#workspace-main','#workspace-content',
+      '#workbench-terminal-column','#workbench-mount','#terminal-container','.term-instance'];
+    return selectors.map(selector => {
+      const el = document.querySelector(selector);
+      if (!el) return {selector, missing:true};
+      const r = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {selector, x:r.x, y:r.y, width:r.width, height:r.height,
+        display:style.display, position:style.position, flex:style.flex, minHeight:style.minHeight, heightCss:style.height};
+    });
+  });
   async function checkWorkbenchControls(width) {
     for (const id of ['btn-workbench-overview', 'btn-workbench-new', 'grid-config-toggle']) {
       const result = await page.locator('#' + id).evaluate(el => {
@@ -313,13 +325,24 @@ try {
   }
   async function checkDrawer(width) {
     const before = await terminalHeight();
+    const layoutBefore = width === 400 ? await terminalLayout() : undefined;
     await drawer.click();
     const panel = page.locator('#crew-panel');
     await panel.waitFor({state:'visible'});
     const afterOpen = await terminalHeight();
-    console.log('[drawer-height-measurement] ' + JSON.stringify({
-      width, before, afterOpen, delta: afterOpen - before,
-    }));
+    if (width === 400) {
+      const layoutAfterOpen = await terminalLayout();
+      await page.waitForTimeout(800);
+      const layoutAfterSettle = await terminalLayout();
+      console.log('[drawer-height-measurement] ' + JSON.stringify({
+        width, before, afterOpen, afterSettle: await terminalHeight(),
+        delta: afterOpen - before, layoutBefore, layoutAfterOpen, layoutAfterSettle,
+      }));
+    } else {
+      console.log('[drawer-height-measurement] ' + JSON.stringify({
+        width, before, afterOpen, delta: afterOpen - before,
+      }));
+    }
     const list = await page.locator('#msglog-list').evaluate(el => {
       const box = el.getBoundingClientRect();
       return { y:box.top, bottom:box.bottom, height:box.height, overflow:getComputedStyle(el).overflowY };
