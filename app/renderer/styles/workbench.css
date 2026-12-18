@@ -163,6 +163,9 @@ body.crew-layout-vertical #crew-panel { max-width:none; max-height:48%; width:10
   .grid-config-row { flex-wrap:wrap; }
   #grid-slot-config select { min-width:0; }
   #terminal-top-bar > #btn-workbench-new span:last-child { display:none; }
+  /* Prevent the restore control's changing unread/state content from
+     reflowing the toolbar and changing the PTY height under the fixed sheet. */
+  #terminal-top-bar > button#btn-crew-restore { min-width:130px; min-height:32px; }
   #workbench-terminal-column { padding:7px; border-radius:14px; }
   .workbench-active-head { --workbench-avatar-size:38px; gap:8px; padding:0 1px 6px; }
   .workbench-identity strong { font-size:15px; }
