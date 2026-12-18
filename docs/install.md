@@ -15,13 +15,23 @@
 
 ## 1. Install the Desktop App
 
-1. Download the latest `.dmg` from the Releases page.
-2. Open the `.dmg`, drag **Koolo Deck** into `/Applications`.
-3. Launch **Koolo Deck** — macOS may prompt to allow it on first run.
+```sh
+curl -fsSL https://raw.githubusercontent.com/magic76/koolo-deck/main/scripts/install.sh | sh
+```
 
-> The app starts a local WebSocket server at `ws://localhost:18316` which all agents and (optionally) the browser extension connect to.
+On Apple Silicon (arm64), this downloads the latest GitHub Release bundle and installs **Koolo Deck.app** into `/Applications`. You do not need Rust or Node.js. If the repository has no published Release yet, the installer stops with a clear message; use [Build from source](https://github.com/magic76/koolo-deck#build-from-source) until the first `v*` release is available. Intel Macs must build from source.
 
----
+To install manually once a release is published:
+
+1. Download the versioned `koolo-deck-<version>-arm64.dmg` from [GitHub Releases](https://github.com/magic76/koolo-deck/releases).
+2. Open the `.dmg` and drag **Koolo Deck** into `/Applications`.
+3. Clear the quarantine attribute:
+
+   ```sh
+   xattr -cr "/Applications/Koolo Deck.app"
+   ```
+
+The app is unsigned and not notarized. If macOS blocks its first launch, Control-click the app and choose **Open**. The app starts a local WebSocket server at `ws://localhost:18316` which all agents and (optionally) the browser extension connect to.
 
 ## 2. MCP Server Registration (automatic)
 
