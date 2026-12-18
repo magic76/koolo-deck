@@ -257,8 +257,9 @@ try {
   // Validate rendered geometry and actual click targets, not just DOM existence.
   const terminalHeight = () => page.locator('#terminal-container').evaluate(el => el.getBoundingClientRect().height);
   const terminalLayout = () => page.evaluate(() => {
-    const selectors = ['#terminal-view','#terminal-body','#agent-sidebar','#workspace-main','#workspace-content',
-      '#workbench-terminal-column','#workbench-mount','#terminal-container','.term-instance'];
+    const selectors = ['#terminal-view','#terminal-body','#agent-sidebar','#workspace-main','#terminal-top-bar',
+      '.workbench-title','#btn-crew-restore','#workspace-content','#workbench-terminal-column',
+      '#workbench-mount','#terminal-container','.term-instance'];
     return selectors.map(selector => {
       const el = document.querySelector(selector);
       if (!el) return {selector, missing:true};
@@ -354,7 +355,10 @@ try {
       ['auto','scroll'].includes(list.overflow), 'drawer has visible scroll region at ' + width + ' ' + JSON.stringify(list));
     if (width === 400) {
       assert.ok(bounds.height >= view.height * 0.55 && bounds.height <= view.height * 0.70, 'mobile bottom sheet height');
-      assert.ok(Math.abs(await terminalHeight() - before) <= 1, 'mobile sheet does not shrink PTY');
+      assert.ok(Math.abs(afterOpen - before) <= 1,
+        'mobile sheet does not shrink PTY when opened: ' + (afterOpen - before) + 'px');
+      assert.ok(Math.abs((await terminalHeight()) - before) <= 1,
+        'mobile sheet does not shrink PTY after layout settles');
     }
     await page.locator('#btn-crew-collapse').click();
     await panel.waitFor({state:'hidden'});

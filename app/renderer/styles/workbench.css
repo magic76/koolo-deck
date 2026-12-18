@@ -130,10 +130,7 @@ body.crew-layout-vertical #crew-panel { max-width:none; max-height:48%; width:10
   .workbench-brand { font-size:16px; gap:6px; }
   .workbench-brand > span { width:28px; height:28px; border-radius:8px; }
   .workbench-brand svg { width:18px; height:18px; }
-  #terminal-body,body.crew-layout-vertical #terminal-body {
-    flex:1 1 0; min-height:0;
-    flex-direction:column; padding:9px; gap:9px;
-  }
+  #terminal-body,body.crew-layout-vertical #terminal-body { flex-direction:column; padding:9px; gap:9px; }
   #agent-sidebar { width:100%!important; min-width:0!important; max-width:100%; --workbench-avatar-size:36px; flex:none; gap:4px; }
   #agent-sidebar #agent-list { display:flex; flex:0 0 auto; align-items:flex-start; overflow-x:auto; overflow-y:hidden; gap:6px; max-width:100%; }
   #agent-sidebar #agent-list .team-dropzone { display:flex; gap:6px; align-items:flex-start; flex:none; }
@@ -166,6 +163,11 @@ body.crew-layout-vertical #crew-panel { max-width:none; max-height:48%; width:10
   .grid-config-row { flex-wrap:wrap; }
   #grid-slot-config select { min-width:0; }
   #terminal-top-bar > #btn-workbench-new span:last-child { display:none; }
+  /* The restore control disappears while the sheet is open. Keep its mobile
+     toolbar slot so that this overlay cannot reflow the terminal pane. */
+  body.crew-forced-open #terminal-top-bar > #btn-crew-restore {
+    display:flex; visibility:hidden; pointer-events:none;
+  }
   #workbench-terminal-column { padding:7px; border-radius:14px; }
   .workbench-active-head { --workbench-avatar-size:38px; gap:8px; padding:0 1px 6px; }
   .workbench-identity strong { font-size:15px; }
