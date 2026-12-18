@@ -6,6 +6,7 @@ import { writable } from 'svelte/store';
 import { handleMcpRequest } from '../../mcp.js';
 import { dispatchWsInbound } from '../../stores/ws.js';
 import { terminals, availableRoles, getScreenText, focusRoleTerminal } from '../../terminal.js';
+import { parsePersonaLaunch } from '../../persona-launch.js';
 import { setGridSlotRoles, applyGridSpec, getGridSlotRoles } from '../../terminal-grid.js';
 import { bumpTerminals } from '../../stores/terminals.js';
 import { get as getStore } from 'svelte/store';
@@ -434,16 +435,18 @@ function handleCancelSend(): string {
   return '沒有待送的訊息';
 }
 
-type RoleCli = 'claude' | 'codex' | 'opencode';
+type RoleCli = 'claude' | 'codex' | 'opencode' | 'agy';
 
-// Which CLI backs a role, from its startCommand. Defaults to claude (agy etc.
-// all write Claude-shaped transcripts).
+// Which CLI backs a role, from its startCommand. The existing OpenCode and
+// Codex checks stay intact; Agy is recognized by its parsed executable because
+// its transcript format is not verified.
 function cliForRole(role: string): RoleCli {
   const want = roleKey(role);
   const cfg = availableRoles.find((r: any) => roleKey(r.role) === want);
   const cmd = String(cfg?.startCommand || '').toLowerCase();
   if (cmd.includes('opencode')) return 'opencode';
   if (cmd.includes('codex')) return 'codex';
+  if (parsePersonaLaunch(cmd)?.cli === 'agy') return 'agy';
   return 'claude';
 }
 
@@ -454,18 +457,23 @@ function cliForRole(role: string): RoleCli {
 async function sessionFor(role: string): Promise<{ cli: RoleCli; id: string } | null> {
   const want = roleKey(role);
   const guess = cliForRole(role);
-  const liveField = (c: RoleCli) =>
-    c === 'opencode' ? 'openCodeSessionId' : c === 'codex' ? 'codexSessionId' : 'claudeSessionId';
+  const liveField = (c: RoleCli) => {
+    if (c === 'opencode') return 'openCodeSessionId';
+    if (c === 'codex') return 'codexSessionId';
+    if (c === 'claude') return 'claudeSessionId';
+    return undefined;
+  };
   for (const t of terminals.values()) {
     const inst = t as any;
-    if (roleKey(inst.role) === want && inst[liveField(guess)]) {
-      return { cli: guess, id: inst[liveField(guess)] };
+    const field = liveField(guess);
+    if (field && roleKey(inst.role) === want && inst[field]) {
+      return { cli: guess, id: inst[field] };
     }
   }
   const maps = await new Promise<Record<string, any>>((resolve) => {
     try {
       chrome.storage.local.get(
-        ['roleClaudeSessions', 'roleCodexSessions', 'roleOpencodeSessions'],
+        ['roleClaudeSessions', 'roleCodexSessions', 'roleOpencodeSessions', 'roleAgySessions'],
         (r: any) => resolve(r || {}),
       );
     } catch { resolve({}); }
@@ -474,8 +482,13 @@ async function sessionFor(role: string): Promise<{ cli: RoleCli; id: string } | 
     claude: 'roleClaudeSessions',
     codex: 'roleCodexSessions',
     opencode: 'roleOpencodeSessions',
+    agy: 'roleAgySessions',
   };
-  const order: RoleCli[] = [guess, ...(['claude', 'codex', 'opencode'] as RoleCli[]).filter((c) => c !== guess)];
+  // Agy has no verified on-disk reader. Only use its confirmed ID and never
+  // fall through to another CLI's map, which could point at a Claude transcript.
+  const order: RoleCli[] = guess === 'agy'
+    ? ['agy']
+    : [guess, ...(['claude', 'codex', 'opencode'] as RoleCli[]).filter((c) => c !== guess)];
   for (const cli of order) {
     const map = maps[mapFor[cli]] || {};
     const hit = Object.keys(map).find((k) => roleKey(k) === want);
@@ -508,8 +521,8 @@ function keepNewest(text: string, budget: number): string {
 async function handleReadAgentOutput(role: string, lines: number): Promise<string> {
   if (!role) return '錯誤：未指定角色';
   const api = (window as any).crewDeckAPI;
-  // Unified reader: resolves the right CLI (Claude / Codex / OpenCode) and
-  // reads its on-disk conversation directly, so every role kind works.
+  // Unified reader: resolves the right CLI (Claude / Codex / OpenCode / Agy).
+  // Agy has no verified transcript reader, so an empty result falls back below.
   const sess = await sessionFor(role);
   if (sess && api?.readRoleConversation) {
     try {

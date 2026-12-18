@@ -704,7 +704,7 @@
  * Per-CLI background colors mirror notch SessionRowView.agentBadgeColor:
  * claude → .orange (var(--warning))
  * codex  → .green  (var(--success))
- * opencode → .purple (var(--accent)) */
+ * opencode / agy → .purple (var(--accent)) */
 .agent-card-cli-label {
     position: absolute;
     top: 20px;
@@ -723,6 +723,7 @@
 .agent-card-cli-label.cli-claude   { background: color-mix(in srgb, var(--warning) 18%, transparent); }
 .agent-card-cli-label.cli-codex    { background: color-mix(in srgb, var(--success) 18%, transparent); }
 .agent-card-cli-label.cli-opencode { background: var(--accent-soft); }
+.agent-card-cli-label.cli-agy      { background: var(--accent-soft); }
 
 /* Group header is clickable (toggles collapse) → pointer cursor.
    Draggable team headers get grab/grabbing. */

@@ -777,19 +777,31 @@ struct ConvEntry {
 ///   * claude   → ~/.claude/projects/**/<session>.jsonl
 ///   * codex    → ~/.codex/sessions/**/rollout-*-<session>.jsonl
 ///   * opencode → ~/.local/share/opencode/opencode.db (SQLite: part ⋈ message)
+///   * agy      → no reader until its transcript format is verified
 /// Returns entries oldest→newest; an empty list means "not found" (the caller
 /// then falls back to the screen buffer).
+fn role_conversation_entries(
+    cli: &str,
+    session_id: &str,
+    count: usize,
+) -> Result<Vec<ConvEntry>, String> {
+    match cli {
+        "claude" => Ok(claude_conv_entries(session_id, count)),
+        "codex" => Ok(codex_conv_entries(session_id, count)),
+        "opencode" => Ok(opencode_conv_entries(session_id, count)),
+        "agy" => Ok(Vec::new()),
+        other => Err(format!("unknown cli: {other}")),
+    }
+}
+
 #[tauri::command]
 pub async fn read_role_conversation(args: ReadRoleConversationArgs) -> Result<Value, String> {
     let cli = args.cli.clone();
     let session_id = args.session_id.clone();
     let count = args.count.unwrap_or(30).clamp(1, 80);
     // File reads + a SQLite query — keep them off the UI thread.
-    let entries = tokio::task::spawn_blocking(move || match cli.as_str() {
-        "claude" => Ok(claude_conv_entries(&session_id, count)),
-        "codex" => Ok(codex_conv_entries(&session_id, count)),
-        "opencode" => Ok(opencode_conv_entries(&session_id, count)),
-        other => Err(format!("unknown cli: {other}")),
+    let entries = tokio::task::spawn_blocking(move || {
+        role_conversation_entries(&cli, &session_id, count)
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -2617,6 +2629,12 @@ pub fn save_avatar(args: Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agy_conversation_returns_empty_to_fall_back_to_terminal_screen() {
+        let entries = role_conversation_entries("agy", "confirmed-agy-session", 30).unwrap();
+        assert!(entries.is_empty());
+    }
 
     #[test]
     fn register_gemini_mcp_strips_hardcoded_session_id_and_preserves_other_servers() {
