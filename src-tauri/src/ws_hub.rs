@@ -39,6 +39,81 @@ pub fn start_command_from_config(config: Option<&Value>) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
+fn clean_command_token(word: &str) -> &str {
+    word.trim_matches(|ch: char| {
+        ch.is_ascii_punctuation() && !matches!(ch, '/' | '_' | '-' | '.')
+    })
+}
+
+fn command_segment_uses_cli(segment: &str, cli: &str) -> bool {
+    let mut words = segment.split_whitespace();
+    let mut executable = words.next().map(clean_command_token);
+    if executable == Some("env") {
+        executable = words.next().map(clean_command_token);
+    }
+    while executable.is_some_and(|word| {
+        word.split_once('=')
+            .map(|(name, _)| {
+                !name.is_empty()
+                    && name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            })
+            .unwrap_or(false)
+    }) {
+        executable = words.next().map(clean_command_token);
+    }
+    executable
+        .and_then(|word| word.rsplit('/').next())
+        == Some(cli)
+}
+
+fn command_uses_cli(start_command: &str, cli: &str) -> bool {
+    // Treat quoted separators in arguments as text, not new command segments.
+    let single_quote = 39 as char;
+    let backslash = 92 as char;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut segment_start = 0;
+    for (index, ch) in start_command.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if ch == backslash && quote != Some(single_quote) {
+            escaped = true;
+            continue;
+        }
+        if let Some(active_quote) = quote {
+            if ch == active_quote {
+                quote = None;
+            }
+            continue;
+        }
+        if ch == single_quote || ch == '"' {
+            quote = Some(ch);
+            continue;
+        }
+        if matches!(ch, ';' | '&' | '|') {
+            if command_segment_uses_cli(&start_command[segment_start..index], cli) {
+                return true;
+            }
+            segment_start = index + ch.len_utf8();
+        }
+    }
+    command_segment_uses_cli(&start_command[segment_start..], cli)
+}
+
+fn agent_type_from_start_command(start_command: &str) -> &'static str {
+    if command_uses_cli(start_command, "opencode") {
+        "opencode"
+    } else if command_uses_cli(start_command, "codex") {
+        "codex"
+    } else if command_uses_cli(start_command, "agy") {
+        "agy"
+    } else {
+        "claude"
+    }
+}
+
 pub(super) fn role_config(role: &str) -> Option<Value> {
     let path = dirs::home_dir()?.join(".koolo-deck/state.json");
     let state = std::fs::read_to_string(path).ok()?;
@@ -226,13 +301,7 @@ pub async fn build_crew_state_snapshot(store: &SessionStore) -> Value {
         let user_prompt = rec.last_user_prompt.lock().await.clone();
         let assistant_msg = rec.last_assistant_message.lock().await.clone();
         let start_cmd = rec.start_command.lock().await.clone();
-        let agent_type = if start_cmd.contains("opencode") {
-            "opencode"
-        } else if start_cmd.contains("codex") {
-            "codex"
-        } else {
-            "claude"
-        };
+        let agent_type = agent_type_from_start_command(&start_cmd);
         roles.push(json!({
             "name": role,
             "status": status,
@@ -807,6 +876,33 @@ fn with_model_flag(start_cmd: &str, model: &str) -> String {
         flag
     } else {
         format!("{} {}", start_cmd.trim_end(), flag)
+    }
+}
+
+#[cfg(test)]
+mod agent_type_tests {
+    use super::agent_type_from_start_command;
+
+    #[test]
+    fn identifies_cli_executables_by_token_and_path_basename() {
+        assert_eq!(agent_type_from_start_command("agy --continue"), "agy");
+        assert_eq!(
+            agent_type_from_start_command("source ~/.zshrc && /opt/homebrew/bin/agy"),
+            "agy"
+        );
+        assert_eq!(agent_type_from_start_command("env CREW=1 opencode"), "opencode");
+        assert_eq!(agent_type_from_start_command("codex --yolo"), "codex");
+    }
+
+    #[test]
+    fn does_not_classify_cli_names_in_arguments_or_substrings() {
+        assert_eq!(agent_type_from_start_command("claude --model agy"), "claude");
+        assert_eq!(agent_type_from_start_command("notagy"), "claude");
+        assert_eq!(agent_type_from_start_command("echo opencode"), "claude");
+        assert_eq!(
+            agent_type_from_start_command("claude --prompt 'run & agy'"),
+            "claude"
+        );
     }
 }
 

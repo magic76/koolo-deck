@@ -2,8 +2,9 @@
 
 *A raft of AI agents, right at your desk.*
 
-A desktop multi-agent terminal workspace. Run Claude Code, Codex CLI, and
-plain shells side by side; let a manager agent dispatch tasks to workers,
+A desktop multi-agent terminal workspace. Run Claude Code, Codex CLI,
+OpenCode, Google Antigravity CLI (agy), and plain shells side by side; let a
+manager agent dispatch tasks to workers,
 share memory across sessions, and optionally pair with a Chrome extension
 that captures page context for your AI.
 
@@ -15,10 +16,12 @@ Build the app locally using the instructions below. Open the generated bundle ZI
 
 1. Start the embedded WS hub (`ws_hub`) on `127.0.0.1:18316`.
 2. Register the bundled `mcp_proxy` sidecar as the `crew` MCP server in
-   `~/.claude.json` and, if present, `~/.codex/config.toml`.
+   `~/.claude.json`, `~/.codex/config.toml` (if Codex is installed),
+   `~/.config/opencode/opencode.jsonc` (if OpenCode is installed), and
+   `~/.gemini/config/mcp_config.json` (if `~/.gemini` exists; for agy).
 3. Open a window with your terminal sidebar.
 
-Restart any running `claude` / `codex` CLI so they pick up the new MCP entry.
+Restart any running Claude Code, Codex, OpenCode, or agy CLI so they pick up the new MCP entry.
 
 ### 2. (Optional) Install the browser companion
 
@@ -43,6 +46,8 @@ it doesn't provide them itself:
 
 - **Claude Code** — [docs](https://docs.anthropic.com/en/docs/claude-code)
 - **Codex CLI** — [docs](https://developers.openai.com/codex)
+- **OpenCode** — optional
+- **Google Antigravity CLI** (agy) — optional
 
 ## Build from source
 
@@ -90,7 +95,7 @@ In Settings → Notifications → Telegram, configure the existing bot token and
 - `/plans` — list active and recent plans with step status
 - `/retro [days]` — generate a local retrospective report (1–90 days, default 7)
 
-Only the configured private chat's matching sender ID is accepted (forwarded messages, group chats, and stale backlog updates are rejected). Plain-text replies without `/`, `@`, or `to ` are not routed. PTY-writing commands require an already-running foreground Claude, Codex, or OpenCode agent (no raw shell execution, broadcast, or group control). Turn off remote commands and save before changing bot configuration or using auto-detect. Verify with a dedicated bot before relying on remote control.
+Only the configured private chat's matching sender ID is accepted (forwarded messages, group chats, and stale backlog updates are rejected). Plain-text replies without `/`, `@`, or `to ` are not routed. PTY-writing commands require an already-running foreground Claude, Codex, OpenCode, or Google Antigravity CLI agent (no raw shell execution, broadcast, or group control). Turn off remote commands and save before changing bot configuration or using auto-detect. Verify with a dedicated bot before relying on remote control.
 
 ## Browser verification (local development only)
 
@@ -138,7 +143,7 @@ terminal with no real `chrome.tabs`.
 
 ## Crew MCP tools
 
-Auto-registered with Claude Code and Codex as `crew`. Grouped by family:
+Auto-registered with Claude Code, Codex, OpenCode, and Google Antigravity CLI as `crew`. For agy, the entry is stored in `~/.gemini/config/mcp_config.json`. Grouped by family:
 
 ### Terminal lifecycle & I/O
 | Tool | Purpose |
@@ -191,7 +196,7 @@ Auto-registered with Claude Code and Codex as `crew`. Grouped by family:
 Single WebSocket hub on `:18316`; three client kinds.
 
 ```
-Claude Code / Codex CLI
+Claude Code / Codex CLI / OpenCode / Google Antigravity CLI (`agy`)
    │ stdio
 mcp_proxy (sidecar) ────ws:18316────┐
                                     │      Tauri app (src-tauri/)

@@ -53,7 +53,7 @@
     const i = inst;
     closeMenu();
     if (!i?.role) return;
-    // Clear the in-memory + persisted session ids for all three CLIs, and
+    // Clear the in-memory + persisted session ids for all supported CLIs, and
     // mark this ROLE for a fresh start. All writes must land before kill_pty
     // fires, because the reconnect that follows re-reads storage. The fresh
     // marker is keyed by role (not the inst) so it survives the inst getting
@@ -162,7 +162,7 @@
 <ContextMenu x={menu.x} y={menu.y} {open} onClose={closeMenu}>
   <button type="button" class="item" onclick={onKillCli}>
     <div class="label">Kill CLI (restart shell)</div>
-    <div class="hint">Server-side: kills the stuck Claude/Codex process; shell auto-respawns</div>
+    <div class="hint">Server-side: kills the stuck Claude/Codex/OpenCode/agy process; shell auto-respawns</div>
   </button>
 
   {#if inst?.role}
