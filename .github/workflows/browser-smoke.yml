@@ -43,6 +43,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libasound2-dev build-essential pkg-config curl wget file
+      - name: Build app UI required by Tauri tests
+        run: |
+          npm --prefix app ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
+          npm --prefix app/renderer ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
+          npm --prefix app run build:app-ui
       - name: Test Agy CLI classification and conversation fallback
         run: |
           TAURI_CONFIG='{"bundle":{"active":false,"externalBin":[],"resources":[]}}' cargo test --manifest-path src-tauri/Cargo.toml --lib agent_type_tests
