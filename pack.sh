@@ -17,7 +17,12 @@ case "$ARCH" in
 esac
 cd "$PROJECT_DIR/src-tauri"
 VERSION="$(node -p "require('./tauri.conf.json').version")"
-cargo build --release --bin mcp_proxy --bin crew
+# Bootstrap: the Tauri build script requires the externalBin sidecars to
+# already exist, so build them first with externalBin disabled, then copy
+# them into binaries/ for the real `cargo tauri build` below. Without this
+# a clean checkout (CI) fails with "resource path binaries/mcp_proxy-...
+# doesn't exist" while a dev machine with stale binaries/ passes.
+TAURI_CONFIG='{"bundle":{"externalBin":[]}}' cargo build --release --bin mcp_proxy --bin crew
 mkdir -p binaries
 cp target/release/mcp_proxy "binaries/mcp_proxy-${TARGET_TRIPLE}"
 cp target/release/crew "binaries/crew-${TARGET_TRIPLE}"
