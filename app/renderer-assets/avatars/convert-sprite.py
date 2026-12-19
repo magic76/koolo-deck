@@ -13,10 +13,10 @@ frame counts, row orderings. This script lets you describe the source layout
 and it does the crop+pad+tile math.
 
 Usage:
-  # Sprout Lands (Cup Nooble) basic character — chibi 16×16 with 4-direction walk
+  # Example: a chibi 16×16 character sheet with 4-direction walk
   python3 convert-sprite.py \\
-      --src "../pack/Characters/Basic Charakter Spritesheet.png" \\
-      --out sprout.png \\
+      --src "../pack/Characters/spritesheet.png" \\
+      --out yourname.png \\
       --frame-size 16 16 \\
       --walk-cells "(1,1) (4,1) (7,1) (10,1)" \\
       --sit-cell  "(1,1)"
@@ -48,7 +48,7 @@ def main():
                     help='Sit frame cell as "(col,row)". Used for all 6 sit frames.')
     ap.add_argument('--v-align', choices=['top', 'center', 'bottom'], default='bottom',
                     help='How to place the source frame inside the 16x32 output cell. '
-                         'Sprout Lands is 16x16 — align bottom so feet land on desk. Default: bottom.')
+                         'For a 16x16 source, align bottom so feet land on the baseline. Default: bottom.')
     args = ap.parse_args()
 
     fw, fh = args.frame_size
