@@ -1,7 +1,10 @@
 # Agent Avatar Sprites
 
 Pixel-character sprite sheets used for the animated avatars on agent sidebar cards.
-Source: **[Modern Interiors by LimeZu](https://limezu.itch.io/moderninteriors)** (free pack).
+All bundled characters are original AI-generated artwork made for Koolo Deck
+(the first 21 entries in `manifest.json` replaced earlier third-party
+open-source sprites on 2026-12-19, keeping the same file names so existing
+role assignments keep working).
 
 ## Adding a new character — 2 steps
 
@@ -12,22 +15,26 @@ Source: **[Modern Interiors by LimeZu](https://limezu.itch.io/moderninteriors)**
 { "name": "yourname", "label": "Your Name (short description)" }
 ```
 
-Rebuild (`cd extension && npm run build`) and reload the extension — the sprite appears in the roles editor picker. **No TypeScript changes needed.**
+Rebuild and reload — the sprite appears in the roles editor picker.
+**No TypeScript changes needed.**
 
 ## Sprite sheet format
 
-- Size: **96 × 64 px**
-- Layout: **6 × 2 grid of 16 × 32 px frames**
+- Layout: **6 × 2 grid**
   - Row 0 (top): `walk` — 6-frame down-facing walk cycle
   - Row 1 (bottom): `sit` — 6-frame sitting-idle cycle
+- Sheet size: **384 × 256 px** (64 × 128 frames) for the chibi set;
+  some earlier characters are 192 × 128 (32 × 64 frames). CSS scales the
+  whole sheet, so either size drops in.
 - Transparent background
 - `image-rendering: pixelated` in CSS preserves crisp pixels
+- Keep files palette-quantized (256 colors) — bundled sheets are ~10–30 KB.
 
 ```
-+---+---+---+---+---+---+    y=0  walk cycle (animated when state=working/idle)
++---+---+---+---+---+---+    walk cycle (animated when state=working/idle)
 | 0 | 1 | 2 | 3 | 4 | 5 |
 +---+---+---+---+---+---+
-+---+---+---+---+---+---+    y=32 sit cycle (animated when state=sitting)
++---+---+---+---+---+---+    sit cycle (animated when state=sitting)
 | 0 | 1 | 2 | 3 | 4 | 5 |
 +---+---+---+---+---+---+
 ```
@@ -41,27 +48,15 @@ Rebuild (`cd extension && npm run build`) and reload the extension — the sprit
 | `idle`     | `.avatar-sprite.idle`     | Slow standing walk (2.8s) — no sit |
 | `done`     | `.avatar-sprite.done`     | Stand + green glow |
 
-## Getting more characters from LimeZu
+## Converting external sprite packs
 
-1. Go to https://limezu.itch.io/moderninteriors — the free pack includes ~15 character variants.
-2. In the download, look for the `Characters/` folder (or similar — names vary).
-3. Each character is typically a multi-directional spritesheet. You need the **down-facing walk cycle** and a **sitting pose**:
-   - Use Aseprite / Piskel / any pixel editor
-   - Export or crop to 96×64 using the layout above
-4. Save as `charname.png` in this folder
-5. Add to `manifest.json`
-
-**Tip**: The 4 bundled characters (adam, bob, alex, amelia) are ready-made 96×64 crops. You can open them in a pixel editor to use as a template.
-
-## Converting external sprite packs (Sprout Lands, etc.)
-
-If you have a sprite pack that isn't pre-formatted to 96×64 (e.g. Cup Nooble's
-Sprout Lands, where chars are 16×16 chibi), use `convert-sprite.py`:
+If you have a sprite pack that isn't pre-formatted to the 6 × 2 layout,
+use `convert-sprite.py`:
 
 ```bash
 python3 convert-sprite.py \
   --src "../pack/Characters/Basic Charakter Spritesheet.png" \
-  --out sprout.png \
+  --out yourname.png \
   --frame-size 16 16 \
   --walk-cells "(1,1) (4,1) (7,1) (10,1)" \
   --sit-cell  "(1,7)" \
@@ -69,22 +64,10 @@ python3 convert-sprite.py \
 ```
 
 - `--src` — source spritesheet path
-- `--frame-size` — native frame size in the source (Sprout Lands is 16 16; LimeZu chars are typically 16 32)
+- `--frame-size` — native frame size in the source
 - `--walk-cells` — list of `(col, row)` cells in the source for the down-facing walk cycle (1–8 cells, auto-ping-pong to fill 6 frames)
 - `--sit-cell` — single `(col, row)` for the idle/sit pose
-- `--v-align` — `top`, `center`, or `bottom`. Use `bottom` when source is shorter than 32px so feet land on desk baseline.
+- `--v-align` — `top`, `center`, or `bottom`. Use `bottom` when the source is shorter than the frame so feet land on the baseline.
 
-The script pads/tiles to produce a proper 96×64 output, then you add the name
-to `manifest.json` and rebuild.
-
-**Sprout source packs are kept in `extension/assets/pack/`** — that folder is
-excluded from the built extension and the distribution zip; it only exists so
-you can re-run `convert-sprite.py` later.
-
-## Companion packs (same author, same format)
-
-- **Modern Office** by LimeZu — business-themed characters (suits, ties); perfect for the office view
-- **Modern Exteriors** — outdoor characters
-- **Mega 8-Direction Character Base** — provides all 8 directions if you want to extend to multi-directional walking
-
-All use the same pixel grid and drop-in with zero changes.
+Then add the name to `manifest.json` and rebuild. Only add artwork you
+have the rights to ship.
