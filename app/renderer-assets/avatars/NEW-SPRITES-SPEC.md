@@ -10,28 +10,28 @@
 Each sprite is ONE PNG file, exact dimensions:
 
 ```
-96 × 64 px
+384 × 256 px
 6 columns × 2 rows grid
-each frame = 16 × 32 px
+each frame = 64 × 128 px
 transparent background (alpha channel)
 ```
 
 Layout:
 ```
-row 0 (y=0..31):  walk cycle — 6 frames left→right, character facing forward/side, slight gait progression
-row 1 (y=32..63): sit cycle — 6 frames, character seated at desk (can be near-identical frames with minor arm movement)
+row 0 (y=0..127):   walk cycle — 6 frames, character walking toward the viewer, feet close together under the body stepping forward, left/right feet alternating
+row 1 (y=128..255): sit cycle — 6 frames, character seated facing forward (can be near-identical frames with minor arm movement)
 ```
 
 Filename: `<sprite-name>.png` (lowercase, hyphenated, no extension in manifest entry).
 
-Style: **pixel art, LimeZu "Modern Interiors" free pack aesthetic.** 16×32 character body, ~10–12 px tall head, 2 px outline, limited palette (~16 colors max), no anti-aliasing, no gradients. `image-rendering: pixelated` will be applied in CSS — art must be crisp at 1× zoom.
+Style: **original chibi pixel art** (all bundled sprites are original AI-generated artwork; see README.md in this folder). Big round head about half the total height, tiny short body, dark outline, limited palette, saturated hair colors (no white/pale hair). `image-rendering: pixelated` will be applied in CSS — art must be crisp at 1× zoom.
 
 ## 2. Style guide
 
 - **Palette family:** pick ONE of `warm` / `cool` / `vivid` per character (see §3). Stay within that family for clothing; skin tones can vary.
 - **Outline:** 2 px darker shade of the darkest body color, OR a near-black `#222` if the body is already dark.
-- **Props:** keep readable at 16×32. A shield = 8×10 px shape max. Avoid fine detail (text, logos) — they will not survive 1× zoom.
-- **Facing:** walk cycle faces right (matches existing sprites). Sit cycle faces forward.
+- **Props:** keep readable at 64×128. A shield = 8×10 px shape max. Avoid fine detail (text, logos) — they will not survive 1× zoom.
+- **Facing:** walk cycle faces the viewer, stepping forward (feet never spread sideways or diagonal). Sit cycle faces forward.
 - **Background:** fully transparent. No floor shadow baked in (CSS adds one).
 - **Frame alignment:** character feet must stay on the same y baseline across all 6 walk frames (no vertical bob > 1 px). The sit cycle's chair should be at the same x position across all 6 frames.
 
@@ -57,7 +57,7 @@ Each row: `filename` | role it fills | prop / visual identity | palette | notes.
 
 For each generated PNG, user checks:
 
-- [ ] File is exactly 96×64 px (run `file <name>.png` or `sips -g pixelWidth -g pixelHeight <name>.png`).
+- [ ] File is exactly 384×256 px (run `file <name>.png` or `sips -g pixelWidth -g pixelHeight <name>.png`).
 - [ ] Has alpha channel (run `sips -g hasAlpha <name>.png` → should print `hasAlpha: yes`).
 - [ ] Opens cleanly on a dark background — no white/colored box around the character.
 - [ ] 6 distinct frames visible in row 0 (walk) — not 6 identical copies.
