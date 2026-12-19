@@ -15,6 +15,11 @@ case "$ARCH" in
     exit 1
     ;;
 esac
+# Build the frontend first: plain `cargo build` (sidecars below) does not
+# run tauri.conf.json beforeBuildCommand, and the Tauri proc macro fails
+# on a clean checkout because frontendDist (app/renderer/dist) is missing.
+# Requires npm deps installed (./install.sh locally; CI installs them).
+npm --prefix "$PROJECT_DIR/app" run build
 cd "$PROJECT_DIR/src-tauri"
 VERSION="$(node -p "require('./tauri.conf.json').version")"
 # Bootstrap: the Tauri build script requires the externalBin sidecars to
