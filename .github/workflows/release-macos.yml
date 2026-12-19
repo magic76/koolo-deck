@@ -69,9 +69,9 @@ jobs:
           test -x "$APP_PATH/Contents/MacOS/mcp_proxy"
           test -x "$APP_PATH/Contents/MacOS/crew"
           test -f "$APP_PATH/Contents/Frameworks/libNativeTerm.dylib"
-          lipo -verify_arch arm64 "$APP_PATH/Contents/MacOS/mcp_proxy"
-          lipo -verify_arch arm64 "$APP_PATH/Contents/MacOS/crew"
-          lipo -verify_arch arm64 "$APP_PATH/Contents/Frameworks/libNativeTerm.dylib"
+          lipo "$APP_PATH/Contents/MacOS/mcp_proxy" -verify_arch arm64
+          lipo "$APP_PATH/Contents/MacOS/crew" -verify_arch arm64
+          lipo "$APP_PATH/Contents/Frameworks/libNativeTerm.dylib" -verify_arch arm64
 
           DMG_STAGING="$RUNNER_TEMP/koolo-deck-dmg"
           mkdir -p "$DMG_STAGING"
