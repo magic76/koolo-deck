@@ -6,7 +6,7 @@ if [[ "$(uname -s)" != Darwin ]]; then
   echo 'Local bundle helper supports macOS only.' >&2
   exit 1
 fi
-ARCH="$(uname -m)"
+ARCH="${PACK_ARCH:-$(uname -m)}"
 case "$ARCH" in
   arm64)  TARGET_TRIPLE="aarch64-apple-darwin" ;;
   x86_64) TARGET_TRIPLE="x86_64-apple-darwin" ;;
@@ -24,13 +24,13 @@ cd "$PROJECT_DIR/src-tauri"
 VERSION="$(node -p "require('./tauri.conf.json').version")"
 # Bootstrap: the Tauri build script requires the externalBin sidecars to
 # already exist, so build them first with externalBin disabled, then copy
-# them into binaries/ for the real `cargo tauri build` below. Without this
+# them into binaries/ for the real `cargo tauri build --target "$TARGET_TRIPLE"` below. Without this
 # a clean checkout (CI) fails with "resource path binaries/mcp_proxy-...
 # doesn't exist" while a dev machine with stale binaries/ passes.
-TAURI_CONFIG='{"bundle":{"externalBin":[]}}' cargo build --release --bin mcp_proxy --bin crew
+TAURI_CONFIG='{"bundle":{"externalBin":[]}}' cargo build --release --target "$TARGET_TRIPLE" --bin mcp_proxy --bin crew
 mkdir -p binaries
-cp target/release/mcp_proxy "binaries/mcp_proxy-${TARGET_TRIPLE}"
-cp target/release/crew "binaries/crew-${TARGET_TRIPLE}"
-cargo tauri build
+cp "target/${TARGET_TRIPLE}/release/mcp_proxy" "binaries/mcp_proxy-${TARGET_TRIPLE}"
+cp "target/${TARGET_TRIPLE}/release/crew" "binaries/crew-${TARGET_TRIPLE}"
+cargo tauri build --target "$TARGET_TRIPLE"
 cd "$PROJECT_DIR"
 bash scripts/make-release-bundle.sh "$VERSION" "$ARCH"
