@@ -16,9 +16,9 @@ that captures page context for your AI.
 curl -fsSL https://raw.githubusercontent.com/magic76/koolo-deck/main/scripts/install.sh | sh
 ```
 
-The installer downloads the latest Apple Silicon (arm64) macOS release and places **Koolo Deck.app** in `/Applications`; Rust and Node.js are not needed. If no GitHub Release has been published yet, it reports that clearly; use [Build from source](#build-from-source) until the first `v*` release is available. Intel Macs must build from source.
+The installer detects your Mac's architecture (Apple Silicon arm64 or Intel x86_64), downloads the matching release, and places **Koolo Deck.app** in `/Applications`; Rust and Node.js are not needed.
 
-To install manually when a release is available, download the versioned arm64 `.dmg` from [GitHub Releases](https://github.com/magic76/koolo-deck/releases), open it, and drag **Koolo Deck** to `/Applications`. Then clear the download quarantine attribute:
+To install manually when a release is available, download the versioned `.dmg` for your architecture (arm64 or x86_64) from [GitHub Releases](https://github.com/magic76/koolo-deck/releases), open it, and drag **Koolo Deck** to `/Applications`. Then clear the download quarantine attribute:
 
 ```sh
 xattr -cr "/Applications/Koolo Deck.app"

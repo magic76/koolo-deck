@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the latest unsigned Apple Silicon Koolo Deck release.
+# Install the latest unsigned Koolo Deck release (Apple Silicon or Intel).
 set -eu
 
 APP_NAME='Koolo Deck.app'
@@ -84,10 +84,7 @@ fi
 
 architecture=$(uname -m)
 case "$architecture" in
-  arm64) ;;
-  x86_64|i386)
-    fail "Intel macOS ($architecture) is not supported by the prebuilt release. Build from source: https://github.com/magic76/koolo-deck#build-from-source"
-    ;;
+  arm64|x86_64) ;;
   *)
     fail "Unsupported macOS architecture: $architecture. Build from source: https://github.com/magic76/koolo-deck#build-from-source"
     ;;
@@ -120,11 +117,11 @@ case "$http_status" in
     ;;
 esac
 
-bundle_url=$(sed -n 's/^[[:space:]]*"browser_download_url":[[:space:]]*"\([^"]*arm64-bundle\.zip\)".*$/\1/p' "$release_json" | head -n 1)
+bundle_url=$(sed -n "s/^[[:space:]]*\"browser_download_url\":[[:space:]]*\"\([^\"]*${architecture}-bundle\.zip\)\".*$/\1/p" "$release_json" | head -n 1)
 case "$bundle_url" in
-  https://github.com/magic76/koolo-deck/releases/download/*-arm64-bundle.zip) ;;
+  https://github.com/magic76/koolo-deck/releases/download/*-"$architecture"-bundle.zip) ;;
   *)
-    fail 'The latest GitHub Release has no arm64 bundle ZIP. Download a matching arm64 asset from https://github.com/magic76/koolo-deck/releases or build from source.'
+    fail "The latest GitHub Release has no $architecture bundle ZIP. Download a matching $architecture asset from https://github.com/magic76/koolo-deck/releases or build from source."
     ;;
 esac
 
@@ -136,9 +133,9 @@ if path_exists "$DESTINATION"; then
   confirm_replacement
 fi
 
-archive="$temporary_directory/koolo-deck-arm64-bundle.zip"
+archive="$temporary_directory/koolo-deck-$architecture-bundle.zip"
 if ! curl -fsSL "$bundle_url" -o "$archive"; then
-  fail 'Could not download the arm64 release bundle.'
+  fail "Could not download the $architecture release bundle."
 fi
 
 extraction_directory="$temporary_directory/extracted"

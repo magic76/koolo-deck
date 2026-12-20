@@ -55,16 +55,28 @@ curl_log="$temporary_directory/curl.log"
 
 if PATH="$mock_bin:$PATH" MOCK_MAC_ARCH=x86_64 MOCK_CURL_LOG="$curl_log" sh "$script_directory/install.sh" >"$temporary_directory/intel-output" 2>&1; then
   cat "$temporary_directory/intel-output" >&2
-  printf 'Expected the installer to reject Intel macOS.\n' >&2
+  printf 'Expected the installer to stop when the mocked Releases API returns HTTP 404.\n' >&2
   exit 1
 fi
-if ! grep -Fq 'Intel macOS (x86_64) is not supported' "$temporary_directory/intel-output"; then
+if ! grep -Fq 'No GitHub Release has been published yet.' "$temporary_directory/intel-output"; then
   cat "$temporary_directory/intel-output" >&2
-  printf 'The installer did not report the expected Intel message.\n' >&2
+  printf 'Intel macOS did not reach the Releases API check.\n' >&2
+  exit 1
+fi
+rm -f "$curl_log"
+
+if PATH="$mock_bin:$PATH" MOCK_MAC_ARCH=ppc64 MOCK_CURL_LOG="$curl_log" sh "$script_directory/install.sh" >"$temporary_directory/unsupported-output" 2>&1; then
+  cat "$temporary_directory/unsupported-output" >&2
+  printf 'Expected the installer to reject an unsupported architecture.\n' >&2
+  exit 1
+fi
+if ! grep -Fq 'Unsupported macOS architecture: ppc64' "$temporary_directory/unsupported-output"; then
+  cat "$temporary_directory/unsupported-output" >&2
+  printf 'The installer did not report the expected unsupported-architecture message.\n' >&2
   exit 1
 fi
 if [ -e "$curl_log" ]; then
-  printf 'The installer contacted curl before rejecting Intel macOS.\n' >&2
+  printf 'The installer contacted curl before rejecting an unsupported architecture.\n' >&2
   exit 1
 fi
 
@@ -84,4 +96,4 @@ if ! [ -e "$curl_log" ]; then
   exit 1
 fi
 
-printf 'Offline installer smoke test passed (mocked Intel and GitHub 404; no network access).\n'
+printf 'Offline installer smoke test passed (mocked Intel/unsupported arch and GitHub 404; no network access).\n'
