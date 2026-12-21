@@ -165,7 +165,10 @@ body.crew-layout-vertical #crew-panel { max-width:none; max-height:48%; width:10
   #terminal-top-bar > #btn-workbench-new span:last-child { display:none; }
   /* Prevent the restore control's changing unread/state content from
      reflowing the toolbar and changing the PTY height under the fixed sheet. */
-  #terminal-top-bar > button#btn-crew-restore { min-width:130px; min-height:32px; }
+  #terminal-top-bar > button#btn-crew-restore { flex:0 0 130px; width:130px; min-width:130px; min-height:32px; }
+  /* Pin the wrapped two-row toolbar height: content/font settling otherwise
+     shifts it ~1.6px when the sheet opens, reflowing the PTY. */
+  #terminal-top-bar { height:65px; flex:0 0 65px; }
   #workbench-terminal-column { padding:7px; border-radius:14px; }
   .workbench-active-head { --workbench-avatar-size:38px; gap:8px; padding:0 1px 6px; }
   .workbench-identity strong { font-size:15px; }
