@@ -12,6 +12,12 @@
  *   3. Vue 3 — `__vueParentComponent.type.__file`
  *   4. Build-time injection — `data-source-loc="file:line:col"` attr on
  *      the node or an ancestor (future build-plugin fallback)
+ *   5. Generic fallback — no framework debug info (production build, or a
+ *      framework we don't know: Angular, vanilla, jQuery, ...). Returns
+ *      grep-ready fingerprints (unique selector path, id/classes, visible
+ *      text, key attributes, outerHTML snippet, ancestor chain) so the
+ *      agent can locate the source in the codebase by searching, instead
+ *      of getting a dead-end error.
  *
  * The function is intentionally self-contained (all helpers nested) so it
  * can be passed verbatim to chrome.scripting.executeScript. Do NOT import
@@ -34,7 +40,28 @@ export interface SourceLocatorError {
   hint?: string;
 }
 
-export type SourceLocatorResult = SourceLocation | SourceLocatorError;
+export interface GenericSourceFallback {
+  framework: 'generic';
+  /** Best-effort unique CSS selector path for the element. */
+  selector: string;
+  tag: string;
+  id: string | null;
+  classes: string[];
+  /** Visible text, whitespace-collapsed, truncated. Grep this first. */
+  text: string;
+  /** Identifying attributes: data-*, role, aria-label, name, type, href, src. */
+  attributes: Record<string, string>;
+  /** outerHTML snippet, truncated. */
+  outerHTML: string;
+  /** Ancestor chain, nearest first: "tag#id.class.class". */
+  ancestors: string[];
+  hint: string;
+}
+
+export type SourceLocatorResult =
+  | SourceLocation
+  | GenericSourceFallback
+  | SourceLocatorError;
 
 /**
  * Resolve a DOM element identified by `selector` to its source file/line.
@@ -138,12 +165,75 @@ export function inspectSourceInPage(selector: string): SourceLocatorResult {
     dataEl = dataEl.parentElement;
   }
 
-  return {
-    error: 'no-debug-info',
-    hint:
-      'No fiber._debugSource (React), __svelte_meta (Svelte), __vueParentComponent.type.__file (Vue), or data-source-loc (build plugin) found. ' +
-      'Likely a production build with debug info stripped. Use grep / inspect_react / read source manually.',
-  };
+  // ───── 5. Generic fallback (any framework / production build) ─────
+  return genericFallback(el);
+
+  function genericFallback(node: Element): GenericSourceFallback {
+    const attrs: Record<string, string> = {};
+    for (const a of Array.from(node.attributes)) {
+      if (
+        a.name.startsWith('data-') ||
+        ['role', 'aria-label', 'name', 'type', 'href', 'src', 'placeholder', 'title'].includes(a.name)
+      ) {
+        attrs[a.name] = a.value.slice(0, 200);
+      }
+    }
+    const ancestors: string[] = [];
+    let anc = node.parentElement;
+    while (anc && ancestors.length < 5) {
+      ancestors.push(describe(anc));
+      anc = anc.parentElement;
+    }
+    return {
+      framework: 'generic',
+      selector: uniqueSelector(node),
+      tag: node.tagName.toLowerCase(),
+      id: node.id || null,
+      classes: Array.from(node.classList).slice(0, 20),
+      text: (node.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 160),
+      attributes: attrs,
+      outerHTML: node.outerHTML.slice(0, 600),
+      ancestors,
+      hint:
+        'No framework debug info (production build or unsupported framework). ' +
+        'Grep the codebase for the text, id, a distinctive class, or a data-* attribute above to find the source.',
+    };
+  }
+
+  function describe(node: Element): string {
+    let out = node.tagName.toLowerCase();
+    if (node.id) out += `#${node.id}`;
+    const cls = Array.from(node.classList).slice(0, 3);
+    if (cls.length) out += `.${cls.join('.')}`;
+    return out;
+  }
+
+  function uniqueSelector(node: Element): string {
+    if (node.id) return `#${CSS.escape(node.id)}`;
+    const parts: string[] = [];
+    let cur: Element | null = node;
+    while (cur && cur !== document.body && parts.length < 6) {
+      let part = cur.tagName.toLowerCase();
+      const cls = Array.from(cur.classList).slice(0, 2);
+      if (cls.length) part += `.${cls.map((c) => CSS.escape(c)).join('.')}`;
+      const parent: Element | null = cur.parentElement;
+      if (parent) {
+        const sameTag = Array.from(parent.children).filter(
+          (c) => c.tagName === cur!.tagName,
+        );
+        if (sameTag.length > 1) {
+          part += `:nth-of-type(${sameTag.indexOf(cur) + 1})`;
+        }
+      }
+      parts.unshift(part);
+      if (cur.id) {
+        parts[0] = `#${CSS.escape(cur.id)}`;
+        break;
+      }
+      cur = parent;
+    }
+    return parts.join(' > ');
+  }
 
   // ───── nested helpers ─────
 
