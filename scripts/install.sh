@@ -117,7 +117,7 @@ case "$http_status" in
     ;;
 esac
 
-bundle_url=$(sed -n "s/^[[:space:]]*\"browser_download_url\":[[:space:]]*\"\([^\"]*${architecture}-bundle\.zip\)\".*$/\1/p" "$release_json" | head -n 1)
+bundle_url=$(grep -o "https://github\.com/${REPOSITORY}/releases/download/[^\"]*-${architecture}-bundle\.zip" "$release_json" | head -n 1 || true)
 case "$bundle_url" in
   https://github.com/magic76/koolo-deck/releases/download/*-"$architecture"-bundle.zip) ;;
   *)
