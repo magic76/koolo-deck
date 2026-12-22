@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the latest unsigned Koolo Deck release (Apple Silicon or Intel).
+# Install the latest Koolo Deck release (Apple Silicon or Intel) and ad-hoc sign it locally.
 set -eu
 
 APP_NAME='Koolo Deck.app'
@@ -161,10 +161,28 @@ if ! xattr -cr "$DESTINATION"; then
   fail 'Could not clear quarantine attributes from the installed app.'
 fi
 
+# The release is not signed with an Apple Developer certificate, so ad-hoc
+# sign it on the user's Mac. This gives the app a stable local signature;
+# it is still not notarized.
+adhoc_signed=0
+if command -v codesign >/dev/null 2>&1; then
+  if codesign --force --deep --sign - "$DESTINATION" >/dev/null 2>&1; then
+    adhoc_signed=1
+  else
+    printf 'Warning: ad-hoc signing failed; the app is installed but unsigned.\n' >&2
+  fi
+else
+  printf 'Warning: codesign not found; the app is installed but unsigned.\n' >&2
+fi
+
 if [ "$replacing_existing" -eq 1 ]; then
   printf 'Updated Koolo Deck to %s in %s\n' "$release_tag" "$DESTINATION"
   printf 'If Koolo Deck is currently running, restart it to use the updated version.\n'
 else
   printf 'Installed Koolo Deck %s to %s\n' "$release_tag" "$DESTINATION"
 fi
-printf 'The app is unsigned and is not notarized. If macOS blocks its first launch, Control-click it and choose Open.\n'
+if [ "$adhoc_signed" -eq 1 ]; then
+  printf 'The app was ad-hoc signed on this Mac. It is not notarized; if macOS still blocks its first launch, Control-click it and choose Open.\n'
+else
+  printf 'The app is unsigned and is not notarized. If macOS blocks its first launch, Control-click it and choose Open.\n'
+fi
