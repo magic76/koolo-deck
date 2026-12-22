@@ -22,9 +22,10 @@ To install manually when a release is available, download the versioned `.dmg` f
 
 ```sh
 xattr -cr "/Applications/Koolo Deck.app"
+codesign --force --deep --sign - "/Applications/Koolo Deck.app"
 ```
 
-The app is unsigned and not notarized. If macOS blocks its first launch, Control-click the app and choose **Open**.
+The one-line installer clears quarantine and ad-hoc signs the app on your Mac. The app is not notarized; if macOS still blocks its first launch, Control-click the app and choose **Open**.
 
 First launch will:
 

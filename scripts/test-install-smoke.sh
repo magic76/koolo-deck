@@ -71,10 +71,16 @@ cat > "$mock_bin/xattr" <<'MOCK'
 exit 0
 MOCK
 
-chmod +x "$mock_bin/uname" "$mock_bin/curl" "$mock_bin/ditto" "$mock_bin/xattr"
+cat > "$mock_bin/codesign" <<'MOCK'
+#!/bin/sh
+printf 'codesign %s\n' "$*" >> "$MOCK_CODESIGN_LOG"
+exit 0
+MOCK
+
+chmod +x "$mock_bin/uname" "$mock_bin/curl" "$mock_bin/ditto" "$mock_bin/xattr" "$mock_bin/codesign"
 curl_log="$temporary_directory/curl.log"
 
-if PATH="$mock_bin:$PATH" MOCK_MAC_ARCH=x86_64 MOCK_CURL_LOG="$curl_log" sh "$script_directory/install.sh" >"$temporary_directory/intel-output" 2>&1; then
+if PATH="$mock_bin:$PATH" MOCK_MAC_ARCH=x86_64 MOCK_CURL_LOG="$curl_log" MOCK_CODESIGN_LOG="$temporary_directory/codesign.log" sh "$script_directory/install.sh" >"$temporary_directory/intel-output" 2>&1; then
   cat "$temporary_directory/intel-output" >&2
   printf 'Expected the installer to stop when the mocked Releases API returns HTTP 404.\n' >&2
   exit 1
@@ -86,7 +92,7 @@ if ! grep -Fq 'No GitHub Release has been published yet.' "$temporary_directory/
 fi
 rm -f "$curl_log"
 
-if PATH="$mock_bin:$PATH" MOCK_MAC_ARCH=ppc64 MOCK_CURL_LOG="$curl_log" sh "$script_directory/install.sh" >"$temporary_directory/unsupported-output" 2>&1; then
+if PATH="$mock_bin:$PATH" MOCK_MAC_ARCH=ppc64 MOCK_CURL_LOG="$curl_log" MOCK_CODESIGN_LOG="$temporary_directory/codesign.log" sh "$script_directory/install.sh" >"$temporary_directory/unsupported-output" 2>&1; then
   cat "$temporary_directory/unsupported-output" >&2
   printf 'Expected the installer to reject an unsupported architecture.\n' >&2
   exit 1
@@ -101,7 +107,7 @@ if [ -e "$curl_log" ]; then
   exit 1
 fi
 
-if PATH="$mock_bin:$PATH" MOCK_MAC_ARCH=arm64 MOCK_CURL_LOG="$curl_log" sh "$script_directory/install.sh" >"$temporary_directory/output" 2>&1; then
+if PATH="$mock_bin:$PATH" MOCK_MAC_ARCH=arm64 MOCK_CURL_LOG="$curl_log" MOCK_CODESIGN_LOG="$temporary_directory/codesign.log" sh "$script_directory/install.sh" >"$temporary_directory/output" 2>&1; then
   cat "$temporary_directory/output" >&2
   printf 'Expected the installer to stop when the mocked Releases API returns HTTP 404.\n' >&2
   exit 1
@@ -121,7 +127,7 @@ install_dir="$temporary_directory/Applications"
 mkdir -p "$install_dir/Koolo Deck.app/Contents"
 printf 'v1.3.18\n' > "$install_dir/Koolo Deck.app/Contents/version.txt"
 
-if ! printf '' | PATH="$mock_bin:$PATH" MOCK_MAC_ARCH=x86_64 MOCK_HTTP_STATUS=200 MOCK_CURL_LOG="$curl_log" KOOLO_DECK_INSTALL_DIR="$install_dir" sh "$script_directory/install.sh" >"$temporary_directory/upgrade-output" 2>&1; then
+if ! printf '' | PATH="$mock_bin:$PATH" MOCK_MAC_ARCH=x86_64 MOCK_HTTP_STATUS=200 MOCK_CURL_LOG="$curl_log" MOCK_CODESIGN_LOG="$temporary_directory/codesign.log" KOOLO_DECK_INSTALL_DIR="$install_dir" sh "$script_directory/install.sh" >"$temporary_directory/upgrade-output" 2>&1; then
   cat "$temporary_directory/upgrade-output" >&2
   printf 'Expected piped install to replace an existing Koolo Deck.app without prompting.\n' >&2
   exit 1
@@ -137,3 +143,8 @@ if [ "$(cat "$install_dir/Koolo Deck.app/Contents/version.txt")" != 'v1.3.19' ];
 fi
 
 printf 'Offline installer smoke test passed (mocked Intel/unsupported arch, GitHub 404, and piped overwrite upgrade; no network access).\n'
+
+if ! grep -Fq 'codesign --force --deep --sign -' "$temporary_directory/codesign.log"; then
+  printf 'The installer did not ad-hoc sign the installed app.\n' >&2
+  exit 1
+fi
