@@ -3,7 +3,7 @@
 set -eu
 
 APP_NAME='Koolo Deck.app'
-INSTALL_DIR='/Applications'
+INSTALL_DIR="${KOOLO_DECK_INSTALL_DIR:-/Applications}"
 DESTINATION="${INSTALL_DIR}/${APP_NAME}"
 REPOSITORY='magic76/koolo-deck'
 RELEASE_API_URL="https://api.github.com/repos/${REPOSITORY}/releases/latest"
@@ -60,23 +60,6 @@ cleanup() {
 trap cleanup 0
 trap 'exit 1' HUP INT TERM
 
-confirm_replacement() {
-  if [ "${KOOLO_DECK_FORCE-}" = '1' ]; then
-    return 0
-  fi
-
-  if [ ! -t 0 ]; then
-    fail "Koolo Deck.app already exists. This installer cannot read a confirmation from piped input. To replace it, rerun with KOOLO_DECK_FORCE=1."
-  fi
-
-  printf 'Koolo Deck.app already exists in /Applications. Replace it? [y/N] ' >&2
-  IFS= read -r answer || answer=''
-  case "$answer" in
-    y|Y|yes|YES) return 0 ;;
-    *) fail 'Installation cancelled; the existing app was left unchanged.' ;;
-  esac
-}
-
 operating_system=$(uname -s)
 if [ "$operating_system" != 'Darwin' ]; then
   fail 'This installer only supports macOS.'
@@ -125,12 +108,17 @@ case "$bundle_url" in
     ;;
 esac
 
+release_path=${bundle_url#https://github.com/magic76/koolo-deck/releases/download/}
+release_tag=${release_path%%/*}
+
 if [ ! -d "$INSTALL_DIR" ] || [ ! -w "$INSTALL_DIR" ]; then
-  fail "Cannot write to $INSTALL_DIR. No sudo is used; make /Applications writable for your account, then rerun the installer."
+  fail "Cannot write to $INSTALL_DIR. No sudo is used; make $INSTALL_DIR writable for your account, then rerun the installer."
 fi
 
+replacing_existing=0
 if path_exists "$DESTINATION"; then
-  confirm_replacement
+  replacing_existing=1
+  printf 'Updating existing Koolo Deck in %s to %s...\n' "$INSTALL_DIR" "$release_tag"
 fi
 
 archive="$temporary_directory/koolo-deck-$architecture-bundle.zip"
@@ -153,7 +141,7 @@ source_app="$extraction_directory/$APP_NAME"
 transaction_directory=$(mktemp -d "$INSTALL_DIR/.koolo-deck-install.XXXXXX") || fail "Cannot create an install staging directory in $INSTALL_DIR."
 staged_app="$transaction_directory/$APP_NAME"
 if ! ditto "$source_app" "$staged_app"; then
-  fail 'Could not stage Koolo Deck.app in /Applications.'
+  fail "Could not stage Koolo Deck.app in $INSTALL_DIR."
 fi
 
 if path_exists "$DESTINATION"; then
@@ -165,7 +153,7 @@ if path_exists "$DESTINATION"; then
 fi
 
 if ! mv "$staged_app" "$DESTINATION"; then
-  fail 'Could not move the new app into /Applications.'
+  fail "Could not move the new app into $INSTALL_DIR."
 fi
 new_app_installed=1
 
@@ -173,5 +161,10 @@ if ! xattr -cr "$DESTINATION"; then
   fail 'Could not clear quarantine attributes from the installed app.'
 fi
 
-printf 'Installed Koolo Deck to %s\n' "$DESTINATION"
+if [ "$replacing_existing" -eq 1 ]; then
+  printf 'Updated Koolo Deck to %s in %s\n' "$release_tag" "$DESTINATION"
+  printf 'If Koolo Deck is currently running, restart it to use the updated version.\n'
+else
+  printf 'Installed Koolo Deck %s to %s\n' "$release_tag" "$DESTINATION"
+fi
 printf 'The app is unsigned and is not notarized. If macOS blocks its first launch, Control-click it and choose Open.\n'
