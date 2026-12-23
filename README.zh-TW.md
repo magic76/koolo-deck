@@ -260,6 +260,18 @@ Webview (renderer) ─ws:18316────────┘      └────�
 
 資料流圖、模組地圖、設計決策見 [ARCHITECTURE.md](./ARCHITECTURE.md)。
 
+## 常見問題
+
+**Windows 能跑嗎？**
+目前不行。Koolo Deck 是 macOS App（Apple Silicon 和 Intel 都有）。
+repo 裡的瀏覽器介面是本機開發與驗證用的，不是支援中的 Windows／Web 版。
+
+**CLI 卡在權限核准時怎麼辦？**
+沒有 Deck 專屬的核准機制。切到那個 agent 的終端機，直接在裡面核准或拒絕，
+跟平常在 CLI 裡一樣——Deck 不取代各 CLI 自己的權限設定。
+有設定 Telegram 的話，也可以用 `/check 角色` 看卡在哪、
+`/press 角色 yes` 從手機放行。
+
 ## 疑難排解
 
 | 問題 | 解法 |

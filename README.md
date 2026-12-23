@@ -231,6 +231,20 @@ Webview (renderer) ─ws:18316────────┘      └────�
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for data-flow diagrams, module
 map, and design-decision notes.
 
+## FAQ
+
+**Does it run on Windows?**
+Not currently. Koolo Deck is a macOS app (Apple Silicon and Intel).
+The browser UI in this repo is for local development and verification,
+not a supported Windows/web version.
+
+**What happens when a CLI stops at a permission prompt?**
+There is no Deck-specific approval mechanism. Switch to that agent's
+terminal and approve or deny there, exactly as you would in the CLI
+itself — Deck does not override each CLI's native permission settings.
+If you set up Telegram, you can also check with `/check <role>` and
+release it from your phone with `/press <role> yes`.
+
 ## Troubleshooting
 
 | Problem | Fix |
