@@ -5,9 +5,12 @@
 *一群 AI agent，就在你的桌邊。*
 
 桌面多 agent 終端機工作台。讓 Claude Code、Codex CLI、OpenCode、
-Google Antigravity CLI（agy）和一般 shell 並排跑；agent 之間可以直接
-傳訊息、派任務給彼此，跨 session 共用記憶，還能選配 Chrome extension，
-讓 agent 操作你的瀏覽器。
+Google Antigravity CLI（agy）和一般 shell 並排跑。Agent 之間可以直接
+傳訊息、交接任務，不用你在視窗之間複製貼上傳話；誰在跑、誰卡住等核准、
+誰做完了，側邊欄一眼看得到。配 Chrome extension，agent 能操作你的
+瀏覽器；配 Telegram，手機上就能看狀態、放行核准。
+
+![Koolo Deck 角色與 Q 版小人](./docs/assets/readme-hero.png)
 
 ## 安裝
 
@@ -84,13 +87,14 @@ bash scripts/dev.sh          # 建 renderer + Rust、啟動 App
 cd src-tauri && cargo tauri dev
 ```
 
-在 Apple Silicon macOS 上打包本機 Tauri App 和 bundle ZIP
-（需要 Rust、Tauri CLI 和已安裝的依賴；不會發布 release）：
+在 macOS 上打包本機 Tauri App 和 bundle ZIP
+（需要 Rust、Tauri CLI 和已安裝的依賴；`PACK_ARCH=x86_64 ./pack.sh`
+可交叉打包 Intel 版；不會發布 release）：
 
 ```bash
 ./pack.sh
 # → src-tauri/target/release/bundle/macos/Koolo Deck.app
-# → app/release/koolo-deck-<version>-arm64-bundle.zip
+# → app/release/koolo-deck-<version>-<arch>-bundle.zip
 ```
 
 ## Telegram 遠端指令
@@ -113,7 +117,6 @@ cd src-tauri && cargo tauri dev
 - `/model <角色> <模型>`（`/m`）— 要求某角色切換模型
 - `/restart [角色]` — 重啟某角色的終端機
 - `/sticky [角色|off]` — 設定／查看／清除省略 `[角色]` 時用的預設角色
-- `/plans` — 列出進行中與最近的計劃及步驟狀態
 - `/retro [天數]` — 產生本機回顧報告（1–90 天，預設 7）
 
 只接受設定好的私人 chat 且 sender ID 相符的訊息（轉發訊息、群組、
@@ -125,30 +128,11 @@ Google Antigravity CLI agent 在跑（不支援 raw shell 執行、廣播、群�
 
 ## 瀏覽器驗證（僅本機開發）
 
-在 Linux 或 macOS 跑 `bash scripts/browser-test.sh`（Rust 1.88+、Node/npm；
-Ubuntu 需要 `libwebkit2gtk-4.1-dev`、`libayatana-appindicator3-dev`、
-`librsvg2-dev`、`libxdo-dev`、`libssl-dev`、`build-essential` 和
-`pkg-config`）。腳本會裝兩個 npm 專案、建 UI 和 headless Rust 執行檔，
-不做桌面 sidecar 打包。用全新瀏覽器 context（例如 Playwright）開
-**http://127.0.0.1:5174/sidepanel.html**。這是真的 Svelte renderer、
-18318 上的 Rust hub、PTY 和協調協定；瀏覽器設定由暫時測試狀態檔支撐。
-原生 Tauri IPC 刻意不可用，所以原生對話框、截圖、檔案工具和 Telegram
-不在這裡驗證。Shell 在暫時 HOME 啟動，不繼承 API token 或 login shell 設定。
-Deck 沒有 hook listener。Ctrl+C 停止兩個服務並丟棄測試狀態。
-這是資料隔離，不是 OS 安全沙盒；只跑可信測試、在 loopback 或
-可丟棄的開發機上。不要把任一 port 公開。
-真 CLI 認證和 macOS 原生驗收仍需另外測試。
-
-瀏覽器回歸：`node scripts/browser-smoke.mjs` 預設跑十輪全新隔離測試
-（快速本機跑用 `DECK_SMOKE_ROUNDS=1`）。CI 要求
-`DECK_SMOKE_ROUNDS=10 DECK_SMOKE_BATCHES=2`（連續兩組完整測試）。
-第一輪建依賴和執行檔，後續重用建置但重建 HOME、hub 和瀏覽器 context。
-每輪驗證唯一的 hub/Vite 身分、空的角色保留、全新 session ID；
-前一輪服務沒關乾淨就失敗。它涵蓋斷線孤兒、被取代但仍連線的接收者、
-分別延遲 sender/recipient 綁定、真 PTY 傳遞、Handoff 過濾與重載後歷史、
-WebSocket 接管後重送 dispatch。替代 session 先保留角色再綁定；
-斷線 shell 可在寬限期被接管，但不能接收角色 dispatch。
-任一輪失敗整體失敗；不重試。
+`bash scripts/browser-test.sh` 在隔離瀏覽器 context 跑真的 renderer +
+Rust hub + PTY（暫時 HOME、僅 loopback、沒有 hook）；
+`node scripts/browser-smoke.mjs` 跑 CI 要求的隔離回歸測試。
+原生 Tauri IPC、真 CLI 認證、macOS 原生驗收仍需另外測試。
+不要把任一 port 公開。
 
 ## 使用重點
 
@@ -157,15 +141,17 @@ WebSocket 接管後重送 dispatch。替代 session 先保留角色再綁定；
 點角色名換角色；拖曳排序。Cmd+1..9 切換、Cmd+W 關閉、
 Cmd+Shift+R 強制重載空白終端機。
 
-**Teams** — 把角色組成明確的 `TeamGroup`（例如 *Alpha Squad =
-manager + dev + reviewer*）並指定 leader，或用預設 tag 分組驅動側邊欄標題。
+**Teams** — 把角色組成明確的 `TeamGroup` 並指定 leader，或用預設 tag
+分組。常見玩法之一是主管角色派工給 dev／reviewer（*Alpha Squad =
+manager + dev + reviewer*），但平輩互相交接也一樣行——階層怎麼排你決定。
 
 **Agent 角色** — 在 Settings → Agent Roles 設定。每個角色有 cwd、
 system context、啟動指令、選配 tags/leader 旗標。
-把 manager 放上一個終端機，讓它指揮 workers。
+角色之間怎麼互相指揮，照你的設定來。
 
-**動態 workers** — manager 呼叫 `spawn_adhoc_worker({ roleName, cwd })`
-建立一次性 worker，不用事先設定角色。
+**動態 workers** — 任何 agent 都能呼叫
+`spawn_adhoc_worker({ roleName, cwd })` 建立一次性 worker，
+不用事先設定角色。
 
 **共用記憶** — `remember()` / `recall()` 讀寫 `AGENTS.md`
 （共用、依 cwd）和 `.claude/memory/<role>.md`（私人）。
@@ -284,7 +270,7 @@ koolo-deck/
   scripts/           dev.sh, browser-test.sh, browser-smoke.mjs, local helpers
   docs/              Design notes and integration reports
   install.sh         Dev setup — install deps + build everything
-  pack.sh            Local Tauri app + bundle ZIP (Apple Silicon)
+  pack.sh            Local Tauri app + bundle ZIP (arm64 / x86_64)
 ```
 
 ## 已退役的桌面附加功能
@@ -297,11 +283,11 @@ statusline 不變。Agy 從角色工作區 AGENTS.md 讀 Persona
 metadata 取得的已儲存角色對話 ID 續聊。沒有確認 ID 時 Deck 開新對話，
 不猜工作區最新對話。
 
-## 僅本機散布
+## 散布
 
-不內附 hosted updater、使用遙測或遠端設定分享。
-在 Apple Silicon macOS 用 `./pack.sh` 建置、手動安裝。
-工作區設定仍可在 Settings 本機匯出匯入。
+Release 發布在 GitHub，Apple Silicon 和 Intel 都有；一行指令安裝
+會自動選對應版本。沒有 hosted updater、使用遙測或遠端設定分享。
+工作區設定可在 Settings 本機匯出匯入。
 
 ### Agent 畫面偵測（A3）
 

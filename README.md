@@ -5,10 +5,14 @@ English | [繁體中文](./README.zh-TW.md)
 *A raft of AI agents, right at your desk.*
 
 A desktop multi-agent terminal workspace. Run Claude Code, Codex CLI,
-OpenCode, Google Antigravity CLI (agy), and plain shells side by side; let a
-manager agent dispatch tasks to workers,
-share memory across sessions, and optionally pair with a Chrome extension
-that captures page context for your AI.
+OpenCode, Google Antigravity CLI (agy), and plain shells side by side.
+Agents message each other and hand off tasks directly — no copy-pasting
+between windows — and you can see at a glance who is running, who is stuck
+waiting for approval, and who is done. Pair it with the Chrome extension
+and agents can operate your browser; pair it with Telegram and you can
+check status and approve from your phone.
+
+![Koolo Deck agent roles with pixel characters](./docs/assets/readme-hero.png)
 
 ## Install
 
@@ -84,12 +88,12 @@ Or run the Tauri dev loop directly (hot-reload renderer via
 cd src-tauri && cargo tauri dev
 ```
 
-Build a local Tauri app and bundle ZIP on Apple Silicon macOS (requires Rust, the Tauri CLI, and installed dependencies). This does not publish a release:
+Build a local Tauri app and bundle ZIP on macOS (requires Rust, the Tauri CLI, and installed dependencies). `PACK_ARCH=x86_64 ./pack.sh` cross-builds the Intel variant. This does not publish a release:
 
 ```bash
 ./pack.sh
 # → src-tauri/target/release/bundle/macos/Koolo Deck.app
-# → app/release/koolo-deck-<version>-arm64-bundle.zip
+# → app/release/koolo-deck-<version>-<arch>-bundle.zip
 ```
 
 ## Telegram remote commands
@@ -109,16 +113,17 @@ In Settings → Notifications → Telegram, configure the existing bot token and
 - `/model <role> <model>` (`/m`) — request a model switch for a role
 - `/restart [role]` — restart a role's terminal
 - `/sticky [role|off]` — set, view, or clear the default role used by commands when `[role]` is omitted
-- `/plans` — list active and recent plans with step status
 - `/retro [days]` — generate a local retrospective report (1–90 days, default 7)
 
 Only the configured private chat's matching sender ID is accepted (forwarded messages, group chats, and stale backlog updates are rejected). Plain-text replies without `/`, `@`, or `to ` are not routed. PTY-writing commands require an already-running foreground Claude, Codex, OpenCode, or Google Antigravity CLI agent (no raw shell execution, broadcast, or group control). Turn off remote commands and save before changing bot configuration or using auto-detect. Verify with a dedicated bot before relying on remote control.
 
 ## Browser verification (local development only)
 
-Run `bash scripts/browser-test.sh` on Linux or macOS (Rust 1.88+, Node/npm; Ubuntu needs `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libxdo-dev`, `libssl-dev`, `build-essential` and `pkg-config`). The script installs both npm projects, builds the UI and the headless Rust binaries without desktop sidecar packaging. Open **http://127.0.0.1:5174/sidepanel.html** in a fresh browser context (e.g. Playwright). This uses the real Svelte renderer, Rust hub on 18318, PTY and coordination protocol; browser settings are backed by a temporary test state file. The native Tauri IPC is intentionally unavailable, so native dialogs, screen capture, filesystem tools and Telegram are not validated here. The shell starts in the temporary HOME, without inherited API tokens or login-shell startup. Deck has no hook listener. Press Ctrl+C to stop both services and discard test state. This is data isolation, not an OS security sandbox; run trusted tests only, on loopback or a disposable development machine. Do not expose either port publicly. Real CLI authentication and macOS-native acceptance still require separate testing.
-
-Browser regression: `node scripts/browser-smoke.mjs` runs ten fresh isolated rounds by default (set `DECK_SMOKE_ROUNDS=1` for a quick local run). CI requires `DECK_SMOKE_ROUNDS=10 DECK_SMOKE_BATCHES=2` (two consecutive complete sets). The first round builds dependencies and binaries, subsequent rounds reuse that build but recreate HOME, hub and browser context. Each round verifies a unique matching hub/Vite identity, empty role reservations, and fresh session IDs; it fails if the previous services have not shut down. It exercises a disconnected orphan and a displaced but still-connected recipient, independently delays sender and recipient bindings, checks real PTY delivery, Handoff filtering and history after reload, and repeats dispatch after WebSocket adoption. A replacement session reserves its role before binding; disconnected shells can be adopted during the grace period but cannot receive role dispatches. Any failed round fails the run; no retries.
+`bash scripts/browser-test.sh` runs the real renderer + Rust hub + PTY in
+an isolated browser context (temporary HOME, loopback only, no hooks);
+`node scripts/browser-smoke.mjs` runs the isolated regression rounds CI
+requires. Native Tauri IPC, real CLI authentication, and macOS-native
+acceptance still need separate testing. Do not expose either port publicly.
 
 ## Usage highlights
 
@@ -128,16 +133,19 @@ and context %. Click the role name to pick a new role; drag to reorder.
 Cmd+1..9 switches, Cmd+W closes, Cmd+Shift+R force-reloads a blank
 terminal.
 
-**Teams** — group roles into explicit `TeamGroup`s (e.g. *Alpha Squad =
-manager + dev + reviewer*) with a named leader, or rely on the default
-tag-based grouping to drive sidebar headers.
+**Teams** — group roles into explicit `TeamGroup`s with a named leader, or
+rely on the default tag-based grouping. One common setup is a manager role
+dispatching to dev/reviewer roles (*Alpha Squad = manager + dev +
+reviewer*), but peer-to-peer handoffs work just as well — the hierarchy is
+yours to choose.
 
 **Agent roles** — configured in Settings → Agent Roles. Each role has a
 cwd, system context, startup command, and optional tags/leader flag.
-Drop a manager onto one terminal and have it orchestrate workers.
+Roles can orchestrate each other however you set them up.
 
-**Dynamic workers** — `spawn_adhoc_worker({ roleName, cwd })` from a
-manager creates a one-off worker without pre-configuring the role.
+**Dynamic workers** — any agent can call
+`spawn_adhoc_worker({ roleName, cwd })` to create a one-off worker without
+pre-configuring the role.
 
 **Shared memory** — `remember()` / `recall()` read and write
 `AGENTS.md` (shared, per cwd) and `.claude/memory/<role>.md` (private).
@@ -206,6 +214,7 @@ Auto-registered with Claude Code, Codex, OpenCode, and Google Antigravity CLI as
 | `query_selector(selector)` | DOM queries |
 | `get_open_tabs` | List all tabs |
 | `get_api_requests` | Captured fetch/XHR |
+| `inspect_source(selector)` | Element → source file:line (dev builds); grep fingerprints on production / any framework |
 | `fill_input` / `click_element` / `navigate`, `scroll`, `hover`, `press_key`, `select_option`, `watch_tab`, `evaluate` | Page automation |
 
 ## Architecture at a glance
@@ -255,16 +264,19 @@ koolo-deck/
   scripts/           dev.sh, browser-test.sh, browser-smoke.mjs, local helpers
   docs/              Design notes and integration reports
   install.sh         Dev setup — install deps + build everything
-  pack.sh            Local Tauri app + bundle ZIP (Apple Silicon)
+  pack.sh            Local Tauri app + bundle ZIP (arm64 / x86_64)
 ```
 
 ## Retired desktop add-ons
 
 Office, Desktop Pet, Dynamic Island and Deck-specific permission approval are retired. Approve or deny tools directly in the Claude Code, Codex or OpenCode terminal; Deck does not override native permission settings. Deck no longer installs or uses Claude, Codex or agy hooks; statusline remains unchanged. Agy reads the Persona from the role workspace AGENTS.md (or a role-specific custom agent for shared workspaces), and resumes the saved role conversation ID obtained from root MCP tool-call metadata. Without a confirmed ID Deck starts a new conversation rather than guessing the workspace's latest conversation.
 
-## Local-only distribution
+## Distribution
 
-No hosted updater, usage telemetry or remote configuration sharing is bundled. Build with `./pack.sh` on Apple Silicon macOS and manually install the resulting app. Workspace settings can still be exported and imported locally in Settings.
+Releases are published on GitHub for Apple Silicon and Intel; the one-line
+installer picks the matching build. There is no hosted updater, usage
+telemetry, or remote configuration sharing. Workspace settings can be
+exported and imported locally in Settings.
 
 
 ### Agent screen detection (A3)
