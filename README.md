@@ -1,5 +1,7 @@
 # Koolo Deck
 
+English | [繁體中文](./README.zh-TW.md)
+
 *A raft of AI agents, right at your desk.*
 
 A desktop multi-agent terminal workspace. Run Claude Code, Codex CLI,
