@@ -434,6 +434,8 @@ async fn handle_report_done(
             timestamp: now_ms(),
             status: Some(status.clone()),
             error: if error.is_empty() { None } else { Some(error.clone()) },
+            summary: if summary.is_empty() { None } else { Some(summary.clone()) },
+            artifacts: artifacts.clone(),
         });
     }
 
