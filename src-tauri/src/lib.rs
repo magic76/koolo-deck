@@ -3,6 +3,7 @@ use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 mod annotate;
 mod app_shell;
 pub mod cards;
+mod bulletin;
 mod commands_audio;
 mod commands_facts;
 mod commands_fs;
@@ -250,6 +251,8 @@ pub fn run() {
             native_term::native_term_set_font,
             native_term::native_term_set_opacity,
             native_term::native_term_set_hud,
+            bulletin::open_bulletin_window,
+            bulletin::bulletin_snapshot,
             cards::cards_list,
             cards::card_get,
             cards::card_delete,

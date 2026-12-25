@@ -61,7 +61,7 @@ export default defineConfig(({ mode }) => ({
     outDir: 'dist',
     emptyOutDir: !process.argv.includes('--watch'),
     rollupOptions: {
-      input: { sidepanel: resolve(__dirname, 'sidepanel.html'), card: resolve(__dirname, 'card.html') },
+      input: { sidepanel: resolve(__dirname, 'sidepanel.html'), card: resolve(__dirname, 'card.html'), bulletin: resolve(__dirname, 'bulletin.html') },
       output: { entryFileNames: '[name].js', chunkFileNames: 'chunks/[name].js', assetFileNames: 'assets/[name].[ext]' },
     },
     target: 'esnext',

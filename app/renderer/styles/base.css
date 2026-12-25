@@ -570,11 +570,20 @@ body.term-transparent .xterm .xterm-viewport {
 }
 .pane-card-task {
   color: #5b6472;
-  margin: 2px 0 6px;
+  margin: 2px 0 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.pane-card-task.task-running { color: #0969da; }
+.pane-card-task.task-dispatched { color: #5b6472; }
+.pane-card-path {
+  color: #808793;
+  font-size: 10px;
+  margin: 0 0 6px;
+}
+.pane-card-path-text { min-width: 0; }
+.pane-card-row[hidden] { display: none; }
 /* Only draw the divider when there is a task line above it to divide from. */
 .pane-card.has-task .pane-card-rows {
   border-top: 1px solid rgba(0, 0, 0, 0.12);

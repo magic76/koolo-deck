@@ -172,6 +172,16 @@ function repaintAllTerminals(): void {
 const workbenchTarget = document.getElementById('workbench-mount');
 if (workbenchTarget) mount(Workbench, { target: workbenchTarget });
 document.getElementById('btn-workbench-new')?.addEventListener('click', () => document.getElementById('btn-new-agent')?.click());
+document.getElementById('btn-bulletin')?.addEventListener('click', () => {
+  const invoke = (window as any).__TAURI__?.core?.invoke;
+  if (typeof invoke !== 'function') {
+    console.warn('[bulletin] Tauri invoke is unavailable');
+    return;
+  }
+  void invoke('open_bulletin_window').catch((error: unknown) => {
+    console.error('[bulletin] failed to open task bulletin', error);
+  });
+});
 
 // Live Voice — Svelte island (Gemini Live voice chat with task assign)
 {

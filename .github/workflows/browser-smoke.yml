@@ -56,10 +56,11 @@ jobs:
         run: |
           npm --prefix extension ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
           npm --prefix extension run build
-      - name: Rust worktree and persona unit tests
+      - name: Rust worktree, persona and bulletin unit tests
         run: |
           TAURI_CONFIG='{"bundle":{"active":false,"externalBin":[],"resources":[]}}' cargo test --manifest-path src-tauri/Cargo.toml --lib commands_worktree
           TAURI_CONFIG='{"bundle":{"active":false,"externalBin":[],"resources":[]}}' cargo test --manifest-path src-tauri/Cargo.toml --lib commands_misc::tests
+          TAURI_CONFIG='{"bundle":{"active":false,"externalBin":[],"resources":[]}}' cargo test --manifest-path src-tauri/Cargo.toml --lib bulletin::tests
       - name: Install isolated Playwright
         run: |
           npm install --prefix "$RUNNER_TEMP/deck-playwright" --no-save --no-package-lock --registry=https://registry.npmjs.org/ playwright@1.61.0

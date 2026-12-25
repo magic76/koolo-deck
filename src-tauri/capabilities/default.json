@@ -3,7 +3,8 @@
   "identifier": "default",
   "description": "All core permissions open for MVP (matches Electron permissiveness)",
   "windows": [
-    "main"
+    "main",
+    "bulletin"
   ],
   "permissions": [
     "core:default",
