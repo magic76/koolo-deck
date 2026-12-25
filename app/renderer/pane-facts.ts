@@ -28,6 +28,19 @@ export interface PaneFacts {
   ports: number[];
 }
 
+interface BulletinTask {
+  taskId: string;
+  worker: string;
+  taskSummary: string;
+  status: string;
+  updatedAt: number;
+}
+
+interface PaneTaskSummary {
+  task: BulletinTask;
+  activeTasks: BulletinTask[];
+}
+
 /** How often a visible pane's facts are re-derived.
  *
  *  Every miss here costs three `git` processes for that pane's repo, one of them
@@ -40,13 +53,19 @@ export interface PaneFacts {
  *  actually changes (new cwd, new role, reconnect), so the poll is a backstop,
  *  not the primary path. */
 const POLL_MS = 10000;
+const TASK_POLL_MS = 5000;
 
 const factsByTerm = new Map<number, PaneFacts>();
+const taskSummariesByRole = new Map<string, PaneTaskSummary>();
+let taskSnapshotSignature = '';
+let tasksInFlight = false;
+let visibilityListenerInstalled = false;
 /** Panes with a request in the air. Per-pane rather than one global flag: a slow
  *  `gh pr view` on one repo must not stop every other pane from refreshing,
  *  which is the stale-card bug ghostty-hud has. */
 const inFlight = new Set<number>();
 let pollTimer: ReturnType<typeof setInterval> | null = null;
+let taskPollTimer: ReturnType<typeof setInterval> | null = null;
 
 function tauriInvoke(cmd: string, args?: unknown): Promise<any> {
   const invoke = (window as any).__TAURI__?.core?.invoke;
@@ -103,6 +122,9 @@ export function createPaneCard(inst: TerminalInstance): HTMLElement {
   card.appendChild(el('div', 'pane-card-head'));
   card.appendChild(el('div', 'pane-card-title'));
   card.appendChild(el('div', 'pane-card-task'));
+  const pathRow = el('div', 'pane-card-row pane-card-path');
+  pathRow.appendChild(el('span', 'pane-card-path-text'));
+  card.appendChild(pathRow);
   card.appendChild(el('div', 'pane-card-rows'));
   return card;
 }
@@ -142,16 +164,35 @@ export function renderPaneCard(inst: TerminalInstance): void {
   titleEl.hidden = !roleTitle;
   titleEl.title = roleTitle;
 
-  const pwdEl = card.querySelector<HTMLElement>('.pane-card-task')!;
-  pwdEl.textContent = pwd;
-  pwdEl.hidden = !pwd;
-  // Full path on hover — the card only has room for the tail.
-  pwdEl.title = inst.shellCwd || inst.cwd || '';
-  card.classList.toggle('has-task', !!pwd);
+  const assignment = inst.role ? taskSummariesByRole.get(inst.role) : undefined;
+  const currentTask = assignment?.task;
+  const taskStatusLabel = currentTask?.status === 'running' ? '進行中' : '已派工';
+  const taskCount = assignment?.activeTasks.length || 0;
+  const taskText = currentTask
+    ? taskStatusLabel + '：' + (currentTask.taskSummary || '未命名任務') +
+      (taskCount > 1 ? ' +' + (taskCount - 1) : '')
+    : '';
+  const taskEl = card.querySelector<HTMLElement>('.pane-card-task')!;
+  taskEl.textContent = taskText;
+  taskEl.hidden = !taskText;
+  taskEl.title = assignment?.activeTasks
+    .map((task) => (task.status === 'running' ? '進行中：' : '已派工：') + (task.taskSummary || '未命名任務') + ' (' + task.taskId + ')')
+    .join('\n') || '';
+  taskEl.classList.toggle('task-running', currentTask?.status === 'running');
+  taskEl.classList.toggle('task-dispatched', currentTask?.status === 'dispatched');
+
+  const pathText = card.querySelector<HTMLElement>('.pane-card-path-text')!;
+  pathText.textContent = pwd;
+  pathText.title = inst.shellCwd || inst.cwd || '';
+  pathText.parentElement!.hidden = !pwd;
+  card.classList.toggle('has-task', !!taskText || !!pwd);
 
   const rows = card.querySelector<HTMLElement>('.pane-card-rows')!;
   rows.replaceChildren();
-  if (!facts) return;
+  if (!facts) {
+    publishCardHeight(inst, card);
+    return;
+  }
 
   if (facts.issue) {
     const row = el('div', 'pane-card-row');
@@ -226,6 +267,39 @@ async function refresh(inst: TerminalInstance): Promise<void> {
   }
 }
 
+/** One Hub snapshot feeds all pane cards. Tasks are matched by worker role and
+ *  taskId, so a report message cannot replace an unrelated assignment. */
+async function refreshTaskSummaries(): Promise<void> {
+  if (tasksInFlight || document.hidden) return;
+  tasksInFlight = true;
+  try {
+    const snapshot = (await tauriInvoke('bulletin_snapshot')) as BulletinTask[];
+    const activeTasks = (Array.isArray(snapshot) ? snapshot : [])
+      .filter((task) => task.worker && (task.status === 'dispatched' || task.status === 'running'))
+      .sort((a, b) => b.updatedAt - a.updatedAt || b.taskId.localeCompare(a.taskId));
+    const signature = JSON.stringify(activeTasks.map((task) => [task.taskId, task.worker, task.status, task.taskSummary, task.updatedAt]));
+    if (signature === taskSnapshotSignature) return;
+    taskSnapshotSignature = signature;
+
+    const grouped = new Map<string, BulletinTask[]>();
+    for (const task of activeTasks) {
+      const group = grouped.get(task.worker) || [];
+      group.push(task);
+      grouped.set(task.worker, group);
+    }
+    taskSummariesByRole.clear();
+    for (const [worker, tasks] of grouped) {
+      const task = tasks[0];
+      if (task) taskSummariesByRole.set(worker, { task, activeTasks: tasks });
+    }
+    for (const inst of terminals.values()) renderPaneCard(inst);
+  } catch {
+    // Browser preview or an unavailable Hub snapshot: keep the last known state.
+  } finally {
+    tasksInFlight = false;
+  }
+}
+
 /** Refresh the panes the user can actually see. Hidden panes in tab mode would
  *  otherwise each cost a `git status` every few seconds for a card nobody is
  *  looking at. */
@@ -291,26 +365,36 @@ function updatePointerNear(): void {
 export function startPaneFacts(): void {
   if (pollTimer) return;
   document.addEventListener('mousemove', trackPointer, { passive: true });
-  // Stop entirely while the window is hidden. A minimised deck, another Space,
-  // a closed lid — the poll kept shelling out to git the whole time for cards
-  // nobody could see. Coming back re-derives immediately, so the first thing
-  // the user looks at is current rather than however stale the pause left it.
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      stopPolling();
-    } else if (!pollTimer) {
-      refreshVisible();
-      pollTimer = setInterval(refreshVisible, POLL_MS);
-    }
-  });
+  // Keep one lightweight Hub snapshot poll alongside the existing, slower git
+  // facts poll. Both pause while the window is hidden.
+  if (!visibilityListenerInstalled) {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        stopPolling();
+      } else if (!pollTimer) {
+        refreshVisible();
+        void refreshTaskSummaries();
+        pollTimer = setInterval(refreshVisible, POLL_MS);
+        taskPollTimer = setInterval(() => void refreshTaskSummaries(), TASK_POLL_MS);
+      }
+    });
+    visibilityListenerInstalled = true;
+  }
   refreshVisible();
+  void refreshTaskSummaries();
   pollTimer = setInterval(refreshVisible, POLL_MS);
+  taskPollTimer = setInterval(() => void refreshTaskSummaries(), TASK_POLL_MS);
 }
 
 function stopPolling(): void {
-  if (!pollTimer) return;
-  clearInterval(pollTimer);
-  pollTimer = null;
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  if (taskPollTimer) {
+    clearInterval(taskPollTimer);
+    taskPollTimer = null;
+  }
 }
 
 /** Force one pane to re-derive now — used when it switches branch-visible state
