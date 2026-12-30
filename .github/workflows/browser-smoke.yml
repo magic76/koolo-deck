@@ -62,7 +62,7 @@ jobs:
           TAURI_CONFIG='{"bundle":{"active":false,"externalBin":[],"resources":[]}}' cargo test --manifest-path src-tauri/Cargo.toml --lib commands_misc::tests
           TAURI_CONFIG='{"bundle":{"active":false,"externalBin":[],"resources":[]}}' cargo test --manifest-path src-tauri/Cargo.toml --lib bulletin::tests
       - name: MCP companion tool filtering
-        run: cargo test --manifest-path src-tauri/Cargo.toml --bin mcp_proxy browser_tool_filter_tests
+        run: TAURI_CONFIG='{"bundle":{"active":false,"externalBin":[],"resources":[]}}' cargo test --manifest-path src-tauri/Cargo.toml --bin mcp_proxy browser_tool_filter_tests
       - name: Install isolated Playwright
         run: |
           npm install --prefix "$RUNNER_TEMP/deck-playwright" --no-save --no-package-lock --registry=https://registry.npmjs.org/ playwright@1.61.0
