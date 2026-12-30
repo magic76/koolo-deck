@@ -83,7 +83,7 @@ const HIDDEN_TOOLS: &[&str] = &[
     "list_terminals",
 ];
 
-const BROWSER_TOOLS: &[&str] = &[
+pub const BROWSER_TOOLS: &[&str] = &[
     "get_current_page",
     "get_page_content",
     "get_console_errors",
@@ -109,6 +109,8 @@ const BROWSER_TOOLS: &[&str] = &[
     "triage",
     "debug_origin",
     "qa_use_headers",
+    "browser_help",
+    "browser_action",
 ];
 
 pub fn all_tools() -> Vec<ToolDef> {
@@ -126,8 +128,36 @@ pub fn all_tools() -> Vec<ToolDef> {
 
 pub fn all_tools_filtered(has_companion: bool) -> Vec<ToolDef> {
     let mut v = all_tools();
-    if !has_companion {
+    if has_companion {
+        // Keep one compact gateway in the initial MCP tool list. Detailed
+        // browser operation guidance is returned only when browser_help is called.
+        v.retain(|t| !BROWSER_TOOLS.contains(&t.name) || t.name == "browser_action");
+    } else {
+        // browser_help used to remain visible without a companion because it
+        // was omitted from BROWSER_TOOLS. Hide all browser-only entries offline.
         v.retain(|t| !BROWSER_TOOLS.contains(&t.name));
     }
     v
+}
+
+#[cfg(test)]
+mod browser_tool_filter_tests {
+    use super::{all_tools_filtered, BROWSER_TOOLS};
+
+    #[test]
+    fn no_companion_exposes_no_browser_tools() {
+        assert!(all_tools_filtered(false)
+            .iter()
+            .all(|tool| !BROWSER_TOOLS.contains(&tool.name)));
+    }
+
+    #[test]
+    fn companion_exposes_only_the_compact_browser_gateway() {
+        let browser = all_tools_filtered(true)
+            .into_iter()
+            .filter(|tool| BROWSER_TOOLS.contains(&tool.name))
+            .map(|tool| tool.name)
+            .collect::<Vec<_>>();
+        assert_eq!(browser, vec!["browser_action"]);
+    }
 }
