@@ -49,8 +49,9 @@ A single WebSocket hub (`127.0.0.1:18316`) fans out to three client kinds:
 - **1 port, 1 hub.** `ws_hub` is the single source of truth. Every client
   (renderer, mcp_proxy, companion) speaks the same JSON protocol.
 - **Tauri-first.** The app is useful with zero browser involvement. The
-  Chrome companion only adds browser-scoped MCP tools (`get_current_page`,
-  `take_screenshot`, `click_element`, …).
+  Chrome companion enables one compact `browser_action` MCP gateway; the
+  agent can request detailed operation hints on demand via
+  `browser_action(operation: "browser_help")`.
 - **Same codebase, two shells.** The renderer bundle
   (`app/renderer/dist/`) is loaded by the Tauri webview. The companion
   bundle (`extension/dist/`) is a Manifest V3 Chrome extension. They share
@@ -209,7 +210,7 @@ All registered as the `crew` MCP server; the full list lives in
 | Terminal I/O | `write_to_terminal`, `handoff`, `read_terminal_output`, `read_session_archive`, `wait_for_marker`, `wait_for_many_markers` |
 | Agent coordination | `send_message`, `send_message_and_wait`, `get_peers`, `get_dispatches`, `emit_progress`, `get_progress`, `read_thread`, `search_messages`, `check_inbox`, `report_done` |
 | Memory | `remember`, `recall` |
-| Browser (companion-only) | `get_current_page`, `get_page_content`, `get_console_errors`, `take_screenshot`, `query_selector`, `get_open_tabs`, `get_api_requests`, `fill_input`, `click_element`, `navigate_to`, `evaluate_script`, `inspect_react`, `mock_api`, … |
+| Browser (companion-only) | `browser_action(operation, params?)`; `browser_help` details are fetched through the gateway only when needed |
 
 ## Key design decisions
 

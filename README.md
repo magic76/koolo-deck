@@ -159,12 +159,13 @@ The Message Log panel replays the whole stream, with markdown, code
 fences, spill-file expansion, team filter, and search. Panel can be
 floated or docked.
 
-**Browser companion (optional)** — when loaded, the same MCP server
-exposes `get_current_page`, `take_screenshot`, `query_selector`,
-`click_element`, `fill_input`, `get_api_requests`, etc.
-The `BROWSER_TOOLS` route in `ws_hub` sends browser-scoped tools to the
-companion WebSocket so they keep working even when the caller is a app
-terminal with no real `chrome.tabs`.
+**Browser companion (optional)** — when connected, the MCP server exposes
+one compact `browser_action` gateway instead of listing every browser
+operation in the model's initial tool context. Call
+`browser_action({ operation: "browser_help" })` when you need the operation
+list and parameter hints; then pass the selected operation and its params
+through the same gateway. The existing handlers and companion WebSocket
+routing remain in place.
 
 ## Crew MCP tools
 
@@ -207,15 +208,7 @@ Auto-registered with Claude Code, Codex, OpenCode, and Google Antigravity CLI as
 ### Browser (companion-only)
 | Tool | Purpose |
 |---|---|
-| `get_current_page` | URL + title of the active tab |
-| `get_page_content(selector?)` | Page text / DOM dump |
-| `get_console_errors` | Recent console errors |
-| `take_screenshot` | Base64 PNG of the active tab |
-| `query_selector(selector)` | DOM queries |
-| `get_open_tabs` | List all tabs |
-| `get_api_requests` | Captured fetch/XHR |
-| `inspect_source(selector)` | Element → source file:line (dev builds); grep fingerprints on production / any framework |
-| `fill_input` / `click_element` / `navigate`, `scroll`, `hover`, `press_key`, `select_option`, `watch_tab`, `evaluate` | Page automation |
+| `browser_action(operation, params?)` | Dispatch one browser operation; call with `operation: "browser_help"` to load operation names and parameter hints on demand |
 
 ## Architecture at a glance
 

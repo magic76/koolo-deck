@@ -297,6 +297,18 @@ pub fn tools() -> Vec<ToolDef> {
             }),
         },
         ToolDef {
+            name: "browser_action",
+            description: "Run one browser operation through the connected Koolo Deck companion. Use operation \"browser_help\" to fetch the supported operations and their parameters only when needed, then pass that operation name and its parameters here. Example: { operation: \"click_element\", params: { selector: \"#save\" } }. All operations remain allowlisted and use the existing browser handlers.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "operation": { "type": "string", "description": "Browser operation name. Call browser_help through this tool for the supported list." },
+                    "params": { "type": "object", "description": "Arguments for the selected browser operation.", "additionalProperties": true }
+                },
+                "required": ["operation"]
+            }),
+        },
+        ToolDef {
             name: "browser_help",
             description: "List all browser-scoped MCP tools available in this session with one-line usage + key params. Call this first if you need a browser op not in your visible tool list, or to refresh memory on params. Returns JSON. All ops require the companion extension to be connected.",
             input_schema: json!({ "type": "object", "properties": {} }),
@@ -375,6 +387,9 @@ pub fn browser_help_ops() -> Value {
         { "name": "highlight_component", "params": ["handle", "durationMs?", "color?", "label?"], "desc": "Red outline overlay on fiber handle DOM node. Visual confirm before mutate." },
         { "name": "mock_api", "params": ["action:\"add\"|\"list\"|\"clear\"", "pattern?", "regex?", "response?", "status?", "method?", "contentType?", "description?", "ttlMinutes?", "id?"], "desc": "Install/list/clear fetch interceptors. Persistent across reloads." },
         { "name": "triage", "params": [], "desc": "One-shot: get_current_page + get_console_errors + get_api_requests(error) + page snippet. Use on first page land." },
-        { "name": "extract_browser_auth", "params": ["extraDomains[]?"], "desc": "Cookies + localStorage → Playwright storageState format. For auth handoff." }
+        { "name": "extract_browser_auth", "params": ["extraDomains[]?"], "desc": "Cookies + localStorage → Playwright storageState format. For auth handoff." },
+        { "name": "debug_origin", "params": [], "desc": "Inspect the active browser origin and companion connection diagnostics." },
+        { "name": "qa_use_headers", "params": ["profile?", "headers?", "replace?"], "desc": "Set or activate a request-header profile for browser QA." },
+        { "name": "companion_guide", "params": [], "desc": "Return the companion usage guide." }
     ])
 }
