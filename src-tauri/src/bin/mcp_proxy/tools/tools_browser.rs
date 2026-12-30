@@ -297,6 +297,18 @@ pub fn tools() -> Vec<ToolDef> {
             }),
         },
         ToolDef {
+            name: "browser_action",
+            description: "Run one browser operation through the connected Koolo Deck companion. Use operation \"browser_help\" to fetch the supported operations and their parameters only when needed, then pass that operation name and its parameters here. Example: { operation: \"click_element\", params: { selector: \"#save\" } }. All operations remain allowlisted and use the existing browser handlers.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "operation": { "type": "string", "description": "Browser operation name. Call browser_help through this tool for the supported list." },
+                    "params": { "type": "object", "description": "Arguments for the selected browser operation.", "additionalProperties": true }
+                },
+                "required": ["operation"]
+            }),
+        },
+        ToolDef {
             name: "browser_help",
             description: "List all browser-scoped MCP tools available in this session with one-line usage + key params. Call this first if you need a browser op not in your visible tool list, or to refresh memory on params. Returns JSON. All ops require the companion extension to be connected.",
             input_schema: json!({ "type": "object", "properties": {} }),
