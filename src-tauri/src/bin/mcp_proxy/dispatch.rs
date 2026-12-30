@@ -426,6 +426,22 @@ pub async fn dispatch_tool(name: &str, args: Value, ws: &WsClient) -> ToolOutput
                 Err(e) => error_out(e),
             }
         }
+        "browser_action" => {
+            let operation = args.get("operation").and_then(|v| v.as_str()).unwrap_or("");
+            if operation.is_empty()
+                || operation == "browser_action"
+                || !crate::tools::BROWSER_TOOLS.contains(&operation)
+            {
+                return error_out(format!("unsupported browser operation: {operation}"));
+            }
+            let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
+            if !params.is_object() {
+                return error_out("browser operation params must be an object".into());
+            }
+            // Reuse each existing handler so image conversion, triage, validation,
+            // and extension routing keep their current behavior.
+            Box::pin(dispatch_tool(operation, params, ws)).await
+        }
         "browser_help" => {
             let ops = crate::tools::tools_browser::browser_help_ops();
             text_out(json!({ "ops": ops, "total": 22, "requiresCompanion": true }))
