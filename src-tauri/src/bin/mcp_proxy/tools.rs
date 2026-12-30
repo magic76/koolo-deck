@@ -1,8 +1,7 @@
 // Tool definitions for tools/list + dispatch scaffolding.
 //
-// 44 tools total, grouped to mirror the TS bridge:
-//   crew-core (6), crew-messaging (3), crew-coord (8),
-//   browser (22), companion (1), crew-consensus (4).
+// Browser operations are exposed through one compact gateway when the
+// companion is connected; detailed operation hints are loaded on demand.
 //
 // inputSchema is hand-written JSON Schema (the TS side used zod; we serialize
 // the equivalent static schema). Descriptions are copied verbatim from the TS
