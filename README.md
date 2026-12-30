@@ -208,15 +208,7 @@ Auto-registered with Claude Code, Codex, OpenCode, and Google Antigravity CLI as
 ### Browser (companion-only)
 | Tool | Purpose |
 |---|---|
-| `get_current_page` | URL + title of the active tab |
-| `get_page_content(selector?)` | Page text / DOM dump |
-| `get_console_errors` | Recent console errors |
-| `take_screenshot` | Base64 PNG of the active tab |
-| `query_selector(selector)` | DOM queries |
-| `get_open_tabs` | List all tabs |
-| `get_api_requests` | Captured fetch/XHR |
-| `inspect_source(selector)` | Element → source file:line (dev builds); grep fingerprints on production / any framework |
-| `fill_input` / `click_element` / `navigate`, `scroll`, `hover`, `press_key`, `select_option`, `watch_tab`, `evaluate` | Page automation |
+| `browser_action(operation, params?)` | Dispatch one browser operation; call with `operation: "browser_help"` to load operation names and parameter hints on demand |
 
 ## Architecture at a glance
 
