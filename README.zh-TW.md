@@ -163,11 +163,11 @@ system context、啟動指令、選配 tags/leader 旗標。
 Message Log 面板重播整個訊息流，支援 markdown、code fence、
 spill-file 展開、team 過濾、搜尋。面板可浮動或停靠。
 
-**瀏覽器 companion（選配）** — 載入後同一個 MCP server 提供
-`get_current_page`、`take_screenshot`、`query_selector`、
-`click_element`、`fill_input`、`get_api_requests` 等。
-`ws_hub` 的 `BROWSER_TOOLS` 路由把瀏覽器工具送到 companion WebSocket，
-所以呼叫者是沒有真 `chrome.tabs` 的 App 終端機也能用。
+**瀏覽器 companion（選配）** — 連線後，MCP server 只把精簡的
+`browser_action` 入口放進模型初始工具清單，不再一次列出所有瀏覽器操作。
+需要操作名稱與參數提示時，呼叫
+`browser_action({ operation: "browser_help" })`，再用同一入口執行。
+既有 browser handler 與 companion WebSocket 路由仍負責實際操作。
 原始碼定位（`inspect_source`）在 dev build 回檔案:行號；
 正式站或任何框架則回 grep 指紋（selector、文字、class、data-* 屬性），
 agent 拿去 codebase 搜一樣找得到。
@@ -214,15 +214,7 @@ agent 拿去 codebase 搜一樣找得到。
 ### 瀏覽器（僅 companion）
 | 工具 | 用途 |
 |---|---|
-| `get_current_page` | 目前分頁 URL＋標題 |
-| `get_page_content(selector?)` | 頁面文字／DOM dump |
-| `get_console_errors` | 最近 console 錯誤 |
-| `take_screenshot` | 目前分頁 Base64 PNG |
-| `query_selector(selector)` | DOM 查詢 |
-| `get_open_tabs` | 列出所有分頁 |
-| `get_api_requests` | 攔截到的 fetch/XHR |
-| `inspect_source(selector)` | 元素→原始碼檔案:行號（dev）；正式站回 grep 指紋 |
-| `fill_input` / `click_element` / `navigate`、`scroll`、`hover`、`press_key`、`select_option`、`watch_tab`、`evaluate` | 頁面自動化 |
+| `browser_action(operation, params?)` | 執行一個既有瀏覽器操作；用 `operation: "browser_help"` 按需查操作名稱與參數提示 |
 
 ## 架構一覽
 
