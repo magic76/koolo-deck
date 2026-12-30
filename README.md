@@ -159,12 +159,13 @@ The Message Log panel replays the whole stream, with markdown, code
 fences, spill-file expansion, team filter, and search. Panel can be
 floated or docked.
 
-**Browser companion (optional)** — when loaded, the same MCP server
-exposes `get_current_page`, `take_screenshot`, `query_selector`,
-`click_element`, `fill_input`, `get_api_requests`, etc.
-The `BROWSER_TOOLS` route in `ws_hub` sends browser-scoped tools to the
-companion WebSocket so they keep working even when the caller is a app
-terminal with no real `chrome.tabs`.
+**Browser companion (optional)** — when connected, the MCP server exposes
+one compact `browser_action` gateway instead of listing every browser
+operation in the model's initial tool context. Call
+`browser_action({ operation: "browser_help" })` when you need the operation
+list and parameter hints; then pass the selected operation and its params
+through the same gateway. The existing handlers and companion WebSocket
+routing remain in place.
 
 ## Crew MCP tools
 
