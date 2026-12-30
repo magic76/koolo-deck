@@ -387,6 +387,9 @@ pub fn browser_help_ops() -> Value {
         { "name": "highlight_component", "params": ["handle", "durationMs?", "color?", "label?"], "desc": "Red outline overlay on fiber handle DOM node. Visual confirm before mutate." },
         { "name": "mock_api", "params": ["action:\"add\"|\"list\"|\"clear\"", "pattern?", "regex?", "response?", "status?", "method?", "contentType?", "description?", "ttlMinutes?", "id?"], "desc": "Install/list/clear fetch interceptors. Persistent across reloads." },
         { "name": "triage", "params": [], "desc": "One-shot: get_current_page + get_console_errors + get_api_requests(error) + page snippet. Use on first page land." },
-        { "name": "extract_browser_auth", "params": ["extraDomains[]?"], "desc": "Cookies + localStorage → Playwright storageState format. For auth handoff." }
+        { "name": "extract_browser_auth", "params": ["extraDomains[]?"], "desc": "Cookies + localStorage → Playwright storageState format. For auth handoff." },
+        { "name": "debug_origin", "params": [], "desc": "Inspect the active browser origin and companion connection diagnostics." },
+        { "name": "qa_use_headers", "params": ["profile?", "headers?", "replace?"], "desc": "Set or activate a request-header profile for browser QA." },
+        { "name": "companion_guide", "params": [], "desc": "Return the companion usage guide." }
     ])
 }
