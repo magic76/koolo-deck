@@ -444,7 +444,7 @@ pub async fn dispatch_tool(name: &str, args: Value, ws: &WsClient) -> ToolOutput
         }
         "browser_help" => {
             let ops = crate::tools::tools_browser::browser_help_ops();
-            text_out(json!({ "ops": ops, "total": 22, "requiresCompanion": true }))
+            text_out(json!({ "ops": ops, "total": 25, "requiresCompanion": true }))
         }
 
         "companion_guide" => text_out_str(crate::tools::tools_companion::guide_text().to_string()),
