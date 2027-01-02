@@ -59,6 +59,8 @@ import {
   withClaudePersonaFile,
   withAgyResume,
   withAgyAgent,
+  sessionMcpCli,
+  withSessionMcp,
 } from "./persona-launch.js";
 // Re-export the public API for callers that used to grab these from
 // terminal.ts (find-bar + grid controls + sidebar).
@@ -911,6 +913,22 @@ export async function syncRolePersonaForLaunch(
   }
 }
 
+/** Attach the shipped MCP only to Deck-launched agent commands. The
+ * browser smoke harness deliberately uses a fake shell and no Tauri IPC. */
+export async function prepareSessionMcpLaunch(cmd: string): Promise<string> {
+  const cli = sessionMcpCli(cmd);
+  if (!cli || (window as any).__crewDeckBrowserTest) return cmd;
+  const api = (window as any).crewDeckAPI;
+  try {
+    const result = await api?.prepareSessionMcp({ cli });
+    if (!result?.bridgePath) throw new Error('MCP bridge unavailable');
+    return withSessionMcp(cmd, result.bridgePath);
+  } catch (e) {
+    console.warn('[mcp] session setup failed:', e);
+    return cmd;
+  }
+}
+
 export async function prepareRoleLaunchCommand(
   role: string | undefined,
   rawCmd: string,
@@ -949,7 +967,7 @@ export async function prepareRoleLaunchCommand(
   if (synced.personaPath) {
     cmd = withClaudePersonaFile(cmd, synced.personaPath);
   }
-  return cmd;
+  return prepareSessionMcpLaunch(cmd);
 }
 
 async function autoLaunchTerminal(inst: TerminalInstance): Promise<void> {

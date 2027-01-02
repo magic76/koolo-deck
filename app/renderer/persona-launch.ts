@@ -3,7 +3,7 @@
 // shell syntax (pipes, redirections, subshells, comments).
 export type PersonaCli = 'claude' | 'codex' | 'opencode' | 'agy';
 type Token = { value: string; start: number; end: number };
-type Launch = { cli: PersonaCli; executable: Token; args: Token[] };
+type Launch = { cli: PersonaCli; executable: Token; args: Token[]; prefix: Token[] };
 
 const cliNames = new Set<string>(['claude', 'codex', 'opencode', 'agy']);
 const valued = new Set([
@@ -55,12 +55,13 @@ export function parsePersonaLaunch(command: string): Launch | undefined {
   let i = 0;
   if (words[i]?.value === 'env') i++;
   while (words[i] && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i].value)) i++;
+  const prefix = words.slice(0, i);
   const executable = words[i++];
   const cli = executable?.value.split('/').pop();
   if (!executable || !cli || !cliNames.has(cli)) return undefined;
   const args = words.slice(i);
   if (args.some(w => /^[0-9]*[<>]/.test(w.value))) return undefined;
-  return { cli: cli as PersonaCli, executable, args };
+  return { cli: cli as PersonaCli, executable, args, prefix };
 }
 
 function flagOf(value: string): string { return value.split('=', 1)[0]; }
@@ -184,4 +185,73 @@ export function withAgyAgent(command: string, agent?: string): string {
   if (launch.args.some(token => flagOf(token.value) === '--agent')) return command;
   if (!isInteractiveCliLaunch(launch, ['-p', '--print', '--prompt'])) return command;
   return insertAfterPersonaExecutable(command, `--agent ${agent}`);
+}
+
+
+/** Only interactive, recognized CLI launch commands are managed. Arbitrary
+ * shell commands and CLI administrative subcommands are left untouched. */
+export function sessionMcpCli(command: string): PersonaCli | undefined {
+  const launch = parsePersonaLaunch(command);
+  if (!launch || !isInteractiveCliLaunch(launch, launch.cli === 'claude' || launch.cli === 'agy' ? ['-p', '--print', '--prompt'] : [])) return undefined;
+  let firstPositional: string | undefined;
+  for (let i = 0; i < launch.args.length; i++) {
+    const value = launch.args[i].value;
+    if (!value.startsWith('-')) { firstPositional = value; break; }
+    if (!value.includes('=') && takesValue(launch.cli, flagOf(value))) i++;
+  }
+  if (launch.cli === 'codex' && firstPositional && ['mcp', 'mcp-server', 'login', 'logout', 'completion', 'app-server', 'exec', 'review', 'features'].includes(firstPositional)) return undefined;
+  if (launch.cli === 'opencode' && firstPositional && ['mcp', 'auth', 'models', 'serve', 'web', 'run', 'upgrade', 'uninstall', 'export', 'import'].includes(firstPositional)) return undefined;
+  return launch.cli;
+}
+
+// Compact JSON with embedded spaces encoded as JSON escapes. This also
+// keeps Deck's command identity detection able to recognize OpenCode when
+// the app bundle path contains spaces.
+function compactMcpJson(value: unknown): string {
+  return JSON.stringify(value).replaceAll(' ', '\\u0020');
+}
+
+/** Add only Deck's MCP server to this invocation, preserving the user's
+ * other MCP settings and role-specific Claude selections. No global writes. */
+export function withSessionMcp(command: string, bridgePath: string): string {
+  const launch = parsePersonaLaunch(command);
+  const cli = sessionMcpCli(command);
+  if (!launch || !cli || !bridgePath || cli === 'agy') return command;
+  if (cli === 'claude') {
+    const config = compactMcpJson({ mcpServers: { crew: { type: 'stdio', command: bridgePath, args: [] } } });
+    if (launch.args.some(t => t.value === config)) return command;
+    // Claude accepts multiple JSON files/strings after --mcp-config.
+    // Preserve an explicit role config instead of replacing it.
+    const index = launch.args.findIndex(t => t.value === '--mcp-config' || t.value.startsWith('--mcp-config='));
+    if (index >= 0) {
+      const flag = launch.args[index];
+      const last = flag.value.includes('=') ? flag : launch.args[index + 1];
+      if (!last || last.value.startsWith('--')) return command;
+      return command.slice(0, last.end) + ' ' + shellQuote(config) + command.slice(last.end);
+    }
+    return command.trimEnd() + ' --mcp-config ' + shellQuote(config);
+  }
+  if (cli === 'codex') {
+    const override = 'mcp_servers.crew={command=' + JSON.stringify(bridgePath) +
+      ',args=[],env_vars=["CREW_DECK_SESSION_ID","CREW_DECK_WS_URL"]}';
+    if (launch.args.some(t => t.value === override)) return command;
+    // Insert before resume/subcommand to preserve global flag parsing.
+    return insertAfterPersonaExecutable(command, '-c ' + shellQuote(override));
+  }
+  const name = 'OPENCODE_CONFIG_CONTENT=';
+  const existing = launch.prefix.find(t => t.value.startsWith(name));
+  let config: Record<string, unknown> = {};
+  if (existing) {
+    try {
+      const parsed = JSON.parse(existing.value.slice(name.length));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return command;
+      config = parsed;
+    } catch { return command; } // Never discard an explicit user config.
+  }
+  const original = config.mcp;
+  if (original !== undefined && (!original || typeof original !== 'object' || Array.isArray(original))) return command;
+  const mcp = { ...(original as Record<string, unknown> | undefined), crew: { type: 'local', command: [bridgePath], enabled: true } };
+  const assignment = name + shellQuote(compactMcpJson({ ...config, mcp }));
+  if (existing) return command.slice(0, existing.start) + assignment + command.slice(existing.end);
+  return command.slice(0, launch.executable.start) + assignment + ' ' + command.slice(launch.executable.start);
 }

@@ -39,13 +39,9 @@ App 沒有公證；如果 macOS 首次開啟仍擋下，對 App 按右鍵選**�
 首次啟動會：
 
 1. 在 `127.0.0.1:18316` 啟動內嵌 WS hub（`ws_hub`）。
-2. 把內附的 `mcp_proxy` 註冊為 `crew` MCP server，寫入
-   `~/.claude.json`、`~/.codex/config.toml`（有裝 Codex 時）、
-   `~/.config/opencode/opencode.jsonc`（有裝 OpenCode 時）、
-   `~/.gemini/config/mcp_config.json`（`~/.gemini` 存在時，給 agy 用）。
-3. 開出終端機側邊欄視窗。
+2. 開出終端機側邊欄視窗。
 
-已在跑的 Claude Code、Codex、OpenCode、agy 請重啟，讓它們讀到新的 MCP 設定。
+Deck 啟動 Claude Code、Codex 或 OpenCode 角色時，才將內附的 `crew` MCP 掛載於當次 CLI。首次安裝不修改這三種 CLI 的全域 MCP 設定。agy 尚無已確認的當次掛載方式，因此只有實際啟動 agy 角色時才準備 `~/.gemini/config/mcp_config.json`。已開啟的角色需透過 Deck 重啟才能套用。
 
 ### 2.（選配）安裝瀏覽器 companion
 
@@ -174,8 +170,7 @@ agent 拿去 codebase 搜一樣找得到。
 
 ## Crew MCP 工具
 
-自動註冊給 Claude Code、Codex、OpenCode、Google Antigravity CLI，
-名稱 `crew`。agy 的設定存在 `~/.gemini/config/mcp_config.json`。依家族分組：
+Deck 啟動 Claude Code、Codex、OpenCode 時掛載 `crew`；agy 啟動時使用設定檔相容方案。依家族分組：
 
 ### 終端機生命週期與 I/O
 | 工具 | 用途 |
@@ -264,7 +259,7 @@ repo 裡的瀏覽器介面是本機開發與驗證用的，不是支援中的 Wi
 |---|---|
 | 右側終端機空白 | `Cmd+Shift+R` 強制重載 xterm |
 | MCP 顯示 "sender identity unknown" | 重啟 AI CLI 讓它重讀 env（尤其 Codex 需要 `env_vars = ["CREW_DECK_SESSION_ID"]`） |
-| Claude 找不到 `crew` MCP | 關閉重開 Claude；用 `claude mcp list` 確認 |
+| Claude 找不到 `crew` MCP | 透過 Deck 重啟角色，並在對話內用 `/mcp` 確認 |
 | Port 18316 被佔 | `lsof -ti:18316 \| xargs kill -9`，重開 App |
 | 瀏覽器 MCP 回 "No active tab" | 先從 companion 面板送一個標註，把 session 綁到分頁。或先裝 companion |
 | Companion ws 不重連 | 在 `chrome://extensions` 停用再啟用 extension，offscreen 文件會重建 |
