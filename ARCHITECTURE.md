@@ -200,7 +200,7 @@ crew-deck/
 
 ## MCP tool surface
 
-All registered as the `crew` MCP server; the full list lives in
+Deck injects the `crew` MCP server per managed Claude, Codex and OpenCode invocation; ordinary shells retain the user's native CLI configuration. agy uses a config-file fallback prepared only at its launch. The full list lives in
 `src-tauri/src/bin/mcp_proxy/tools/*.rs`. Four families plus browser tools:
 
 | Family | Tools |

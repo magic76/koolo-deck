@@ -36,13 +36,9 @@ The one-line installer clears quarantine and ad-hoc signs the app on your Mac. T
 First launch will:
 
 1. Start the embedded WS hub (`ws_hub`) on `127.0.0.1:18316`.
-2. Register the bundled `mcp_proxy` sidecar as the `crew` MCP server in
-   `~/.claude.json`, `~/.codex/config.toml` (if Codex is installed),
-   `~/.config/opencode/opencode.jsonc` (if OpenCode is installed), and
-   `~/.gemini/config/mcp_config.json` (if `~/.gemini` exists; for agy).
-3. Open a window with your terminal sidebar.
+2. Open a window with your terminal sidebar.
 
-Restart any running Claude Code, Codex, OpenCode, or agy CLI so they pick up the new MCP entry.
+When Deck starts Claude Code, Codex or OpenCode, it attaches the bundled `crew` MCP server to that invocation. A fresh installation leaves those CLIs' global MCP settings untouched. For agy, Deck prepares `~/.gemini/config/mcp_config.json` only when an agy agent is launched (config-file fallback). Existing running sessions must be relaunched through Deck to pick up the launch configuration.
 
 ### 2. (Optional) Install the browser companion
 
@@ -168,7 +164,7 @@ terminal with no real `chrome.tabs`.
 
 ## Crew MCP tools
 
-Auto-registered with Claude Code, Codex, OpenCode, and Google Antigravity CLI as `crew`. For agy, the entry is stored in `~/.gemini/config/mcp_config.json`. Grouped by family:
+Attached as `crew` when Deck launches Claude Code, Codex or OpenCode. agy uses its config-file fallback on launch. Grouped by family:
 
 ### Terminal lifecycle & I/O
 | Tool | Purpose |
@@ -260,7 +256,7 @@ release it from your phone with `/press <role> yes`.
 |---|---|
 | Right-side terminal blank | `Cmd+Shift+R` to force-reload xterm |
 | "sender identity unknown" in MCP | Restart the AI CLI so it re-reads env (esp. Codex, which needs `env_vars = ["CREW_DECK_SESSION_ID"]`) |
-| Claude can't find `crew` MCP | Quit and relaunch Claude; verify with `claude mcp list` |
+| Claude can't find `crew` MCP | Relaunch the role from Deck and check `/mcp` inside the session |
 | Port 18316 occupied | `lsof -ti:18316 \| xargs kill -9`, relaunch the app |
 | Browser MCP returns "No active tab" | Send an annotation from the companion panel first — that binds the session to the tab. Or install the companion if you haven't. |
 | Companion ws not reconnecting | Disable + re-enable the extension in `chrome://extensions`. The offscreen doc recreates on load. |

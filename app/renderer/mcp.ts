@@ -1,5 +1,5 @@
 import { activeTabId, getSession } from '../../shared/state.js';
-import { createTerminal, removeTerminal, switchTerminal, setTerminalRole, terminals, deckDebugState, sendToPtyServer, waitForTerminalReady, roleConfigExists, recordLaunchCommand, prepareRoleLaunchCommand, syncRolePersonaForLaunch, ensureRoleWorktree, resolveRoleCwd } from './terminal.js';
+import { createTerminal, removeTerminal, switchTerminal, setTerminalRole, terminals, deckDebugState, sendToPtyServer, waitForTerminalReady, roleConfigExists, recordLaunchCommand, prepareRoleLaunchCommand, prepareSessionMcpLaunch, syncRolePersonaForLaunch, ensureRoleWorktree, resolveRoleCwd } from './terminal.js';
 import { subscribe as subscribeWs } from './stores/ws.js';
 
 interface RoleConfig {
@@ -225,7 +225,7 @@ export async function handleMcpRequest(req: any): Promise<any> {
       // and run EXACTLY this string in the cwd. Lets the caller strip
       // `--continue` (which would otherwise trigger Claude's
       // resume picker and stall the respawn) or swap profile flags per-event.
-      const overrideCommand = typeof req.overrideCommand === 'string'
+      let overrideCommand = typeof req.overrideCommand === 'string'
         ? req.overrideCommand.trim()
         : '';
 
@@ -271,6 +271,7 @@ export async function handleMcpRequest(req: any): Promise<any> {
       const freshStart = !!req.freshStart;
       if (overrideCommand) {
         await syncRolePersonaForLaunch(launchConfig as any, false, launchConfig.cwd);
+        overrideCommand = await prepareSessionMcpLaunch(overrideCommand);
       } else {
         const rawWithFlags = launchConfig.claudeFlags?.trim()
           ? `${baseCmd} ${launchConfig.claudeFlags.trim()}`
@@ -470,7 +471,8 @@ export async function handleMcpRequest(req: any): Promise<any> {
       if (inst.ws?.readyState === WebSocket.OPEN) {
         inst.ws.send('\x03');
         await new Promise((r) => setTimeout(r, 300));
-        const cmd = `cd ${cwd} && ${baseCmd}\r`;
+        const launchCmd = await prepareSessionMcpLaunch(baseCmd);
+        const cmd = `cd ${shellQuote(cwd)} && ${launchCmd}\r`;
         recordLaunchCommand(inst, cmd);
         inst.ws.send(cmd);
       }

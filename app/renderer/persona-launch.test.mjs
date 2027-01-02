@@ -7,6 +7,8 @@ import {
   withClaudePersonaFile,
   withAgyResume,
   withAgyAgent,
+  sessionMcpCli,
+  withSessionMcp,
 } from './persona-launch.ts';
 
 test('parses supported CLIs across shell prefixes and rejects unsafe shell syntax', () => {
@@ -72,4 +74,58 @@ test('shared cwd agy selects only its managed agent without a visible prompt', (
   assert.equal(withAgyAgent('agy','invalid; echo hi'),'agy');
   assert.equal(withAgyResume('agy',undefined),'agy');
   assert.equal(withoutPersonaResume(withAgyResume('agy','conv-123')),'agy');
+});
+
+
+test('session MCP adds the sidecar to Claude and preserves resume and role configuration', () => {
+  const bridge = "/Applications/Koolo Deck.app/Contents/MacOS/mcp_proxy";
+  const command = withSessionMcp("claude --resume abc --model sonnet", bridge);
+  const launch = parsePersonaLaunch(command);
+  assert.equal(launch.cli, 'claude');
+  assert.equal(isPersonaResume(command), true);
+  const config = JSON.parse(launch.args.at(-1).value);
+  assert.equal(config.mcpServers.crew.command, bridge);
+  assert.equal(withSessionMcp(command, bridge), command);
+  const strict = withSessionMcp("claude --mcp-config '/tmp/my config.json' --strict-mcp-config --resume abc", bridge);
+  const args = parsePersonaLaunch(strict).args.map(t => t.value);
+  assert.ok(args.includes('/tmp/my config.json'));
+  assert.ok(args.includes('--strict-mcp-config'));
+  assert.equal(JSON.parse(args[2]).mcpServers.crew.command, bridge);
+});
+
+test('Codex session injection is before resume and forwards the identity and hub environment', () => {
+  const bridge = "/Applications/Koolo Deck.app/Contents/MacOS/mcp_proxy";
+  const command = withSessionMcp("codex resume abc --model gpt-5", bridge);
+  const args = parsePersonaLaunch(command).args.map(t => t.value);
+  assert.equal(args[0], '-c');
+  assert.match(args[1], /^mcp_servers\.crew=/);
+  assert.ok(args[1].includes(JSON.stringify(bridge)));
+  assert.ok(args[1].includes('CREW_DECK_SESSION_ID'));
+  assert.ok(args[1].includes('CREW_DECK_WS_URL'));
+  assert.deepEqual(args.slice(2), ['resume', 'abc', '--model', 'gpt-5']);
+  assert.equal(withSessionMcp(command, bridge), command);
+  assert.equal(sessionMcpCli('codex -p myprofile resume abc'), 'codex');
+});
+
+test('OpenCode session config preserves other inline MCP entries and does not export into the shell', () => {
+  const bridge = "/Applications/Koolo Deck.app/Contents/MacOS/mcp_proxy";
+  const original = "env OPENCODE_CONFIG_CONTENT='{\"mcp\":{\"other\":{\"type\":\"local\",\"command\":[\"other\"]}}}' opencode -s abc";
+  const command = withSessionMcp(original, bridge);
+  const launch = parsePersonaLaunch(command);
+  const config = JSON.parse(launch.prefix.find(t => t.value.startsWith('OPENCODE_CONFIG_CONTENT=')).value.split('OPENCODE_CONFIG_CONTENT=')[1]);
+  assert.equal(config.mcp.other.command[0], 'other');
+  assert.equal(config.mcp.crew.command[0], bridge);
+  assert.deepEqual(launch.args.map(t => t.value), ['-s', 'abc']);
+  assert.equal(withSessionMcp(command, bridge), command);
+  assert.ok(withSessionMcp('source ~/.zshrc && opencode', bridge).startsWith('source ~/.zshrc && OPENCODE_CONFIG_CONTENT='));
+});
+
+test('unmanaged shell commands and help are untouched; agy is the explicit launch fallback', () => {
+  const bridge = '/tmp/bridge';
+  for (const command of ['zsh', 'echo claude', 'claude | tee output', 'codex mcp list', 'opencode -h', 'agy --help']) {
+    assert.equal(sessionMcpCli(command), undefined);
+    assert.equal(withSessionMcp(command, bridge), command);
+  }
+  assert.equal(sessionMcpCli('agy --conversation abc'), 'agy');
+  assert.equal(withSessionMcp('agy --conversation abc', bridge), 'agy --conversation abc');
 });

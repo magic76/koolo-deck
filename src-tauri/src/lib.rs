@@ -39,11 +39,6 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             set_macos_dock_icon();
 
-            // Register the crew MCP into claude / codex / opencode so a fresh
-            // install works without manual setup. Idempotent; self-heals the
-            // mcp_proxy path each launch. Best-effort — never blocks boot.
-            commands_fs::register_all_mcp_on_startup(&app.handle().clone());
-
             // Same idea for the shell-side `crew` CLI: the panes' PATH already
             // points at ~/.koolo-deck/bin, so this is what puts a current binary
             // there. Best-effort too.
@@ -173,6 +168,7 @@ pub fn run() {
             commands_fs::mcp_servers_toggle,
             commands_fs::conversations_list,
             commands_fs::diag_collect,
+            commands_fs::prepare_session_mcp,
             commands_fs::diag_reregister_mcp,
             commands_fs::save_avatar,
             commands_spawn::statusline_status,

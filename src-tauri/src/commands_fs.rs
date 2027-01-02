@@ -4,7 +4,7 @@ use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 use base64::Engine as _;
@@ -160,14 +160,6 @@ struct ConversationThread {
     members: Vec<ConversationMessage>,
 }
 
-#[derive(Clone)]
-struct CrewCodexConfig {
-    config_path: String,
-    command: String,
-    args: Vec<String>,
-    env_vars: Vec<String>,
-    has_crew_session_env_var: bool,
-}
 
 fn home_dir() -> Result<PathBuf, String> {
     dirs::home_dir().ok_or_else(|| "no $HOME".to_string())
@@ -1312,8 +1304,8 @@ fn write_claude_mcp_servers(servers: &BTreeMap<String, Value>) -> Result<(), Str
 }
 
 #[tauri::command]
-pub fn mcp_config_list_user_servers() -> Result<Vec<Value>, String> {
-    Ok(read_claude_mcp_servers()
+pub fn mcp_config_list_user_servers(app: tauri::AppHandle) -> Result<Vec<Value>, String> {
+    Ok(claude_servers_with_deck(&app)?
         .into_iter()
         .map(|(name, config)| json!({ "name": name, "config": config }))
         .collect())
@@ -1341,11 +1333,11 @@ pub fn mcp_config_read_role_config(args: RoleNameArg) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn mcp_config_write_role_config(args: WriteRoleConfigArgs) -> Result<Value, String> {
+pub fn mcp_config_write_role_config(app: tauri::AppHandle, args: WriteRoleConfigArgs) -> Result<Value, String> {
     let Some(filename) = safe_role_filename(&args.role_name) else {
         return Ok(json!({ "error": "invalid-role-name" }));
     };
-    let user_servers = read_claude_mcp_servers();
+    let user_servers = claude_servers_with_deck(&app)?;
     let mut selected = BTreeMap::new();
     let mut missing = Vec::new();
     for name in args.server_names {
@@ -1995,107 +1987,6 @@ pub fn conversations_list(args: Option<ConversationsListArgs>) -> Result<Value, 
     }))
 }
 
-fn parse_quoted_list(raw: &str) -> Vec<String> {
-    let Some(start) = raw.find('[') else {
-        return Vec::new();
-    };
-    let Some(end) = raw[start..].find(']').map(|offset| start + offset) else {
-        return Vec::new();
-    };
-    let mut values = Vec::new();
-    let mut current = String::new();
-    let mut in_string = false;
-    let mut escaped = false;
-    for ch in raw[start + 1..end].chars() {
-        if in_string {
-            if escaped {
-                current.push(ch);
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
-                values.push(current.clone());
-                current.clear();
-                in_string = false;
-            } else {
-                current.push(ch);
-            }
-        } else if ch == '"' {
-            in_string = true;
-        }
-    }
-    values
-}
-
-fn parse_crew_codex_config(path: &Path) -> Option<CrewCodexConfig> {
-    let content = fs::read_to_string(path).ok()?;
-    let mut in_section = false;
-    let mut command = String::new();
-    let mut args = Vec::new();
-    let mut env_vars = Vec::new();
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            if in_section && trimmed != "[mcp_servers.crew]" {
-                break;
-            }
-            in_section = trimmed == "[mcp_servers.crew]";
-            continue;
-        }
-        if !in_section {
-            continue;
-        }
-        if let Some(value) = trimmed
-            .strip_prefix("command")
-            .and_then(|text| text.split_once('=').map(|(_, value)| value.trim()))
-        {
-            command = parse_toml_scalar(value)
-                .as_str()
-                .unwrap_or_default()
-                .to_string();
-        } else if trimmed.starts_with("args") {
-            args = parse_quoted_list(trimmed);
-        } else if trimmed.starts_with("env_vars") {
-            env_vars = parse_quoted_list(trimmed);
-        }
-    }
-    if command.is_empty() {
-        return None;
-    }
-    Some(CrewCodexConfig {
-        config_path: path_string(path),
-        command,
-        args,
-        has_crew_session_env_var: env_vars.iter().any(|value| value == "CREW_DECK_SESSION_ID"),
-        env_vars,
-    })
-}
-
-fn command_exists(command: &str) -> bool {
-    let checker = if cfg!(windows) { "where" } else { "which" };
-    Command::new(checker)
-        .arg(command)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
-}
-
-fn parse_script_cd_target(script: &str) -> Option<String> {
-    let index = script.find("cd ")? + 3;
-    let rest = script[index..].trim_start();
-    if let Some(stripped) = rest.strip_prefix('"') {
-        return stripped.split('"').next().map(str::to_string);
-    }
-    if let Some(stripped) = rest.strip_prefix('\'') {
-        return stripped.split('\'').next().map(str::to_string);
-    }
-    rest.split(|ch: char| ch.is_whitespace() || matches!(ch, ';' | '&' | '|'))
-        .next()
-        .map(str::to_string)
-}
-
 fn lsof_port_owner() -> Option<String> {
     let output = Command::new("lsof")
         .args(["-iTCP:18316", "-sTCP:LISTEN", "-Fcp"])
@@ -2123,121 +2014,6 @@ pub fn diag_collect(app: tauri::AppHandle) -> Result<Value, String> {
     let bridge_path = resolve_mcp_proxy_path(&app)?;
     let bridge_exists = bridge_path.exists();
     let home = home_dir()?;
-    let claude_targets = vec![home.join(".claude.json"), home.join(".claude/.mcp.json")];
-    let claude_files: Vec<Value> = claude_targets
-        .into_iter()
-        .map(|path| {
-            if !path.exists() {
-                return json!({ "path": path_string(&path), "exists": false, "hasEntry": false });
-            }
-            match read_json_file(&path) {
-                Some(cfg) => json!({
-                    "path": path_string(&path),
-                    "exists": true,
-                    "hasEntry": cfg.get("mcpServers").and_then(|v| v.get("crew")).is_some()
-                }),
-                None => json!({ "path": path_string(&path), "exists": true, "hasEntry": false, "parseError": true }),
-            }
-        })
-        .collect();
-
-    let codex_dir = home.join(".codex");
-    let codex_path = codex_dir.join("config.toml");
-    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."));
-    let project_codex_path = repo_root.join(".codex/config.toml");
-    let user_crew = parse_crew_codex_config(&codex_path);
-    let project_crew = parse_crew_codex_config(&project_codex_path);
-    let effective_crew = project_crew.clone().or_else(|| user_crew.clone());
-    let mut warnings = Vec::new();
-    if let (Some(project), Some(user)) = (&project_crew, &user_crew) {
-        if project.command != user.command || project.args != user.args {
-            warnings.push(
-                "Project .codex/config.toml overrides ~/.codex/config.toml for this repo"
-                    .to_string(),
-            );
-        }
-    }
-    if project_crew
-        .as_ref()
-        .map(|cfg| !cfg.has_crew_session_env_var)
-        .unwrap_or(false)
-    {
-        warnings.push("Project .codex/config.toml has [mcp_servers.crew] but is missing env_vars = [\"CREW_DECK_SESSION_ID\"]; it overrides the user Codex config in this repo and will break crew MCP identity".to_string());
-    }
-    if user_crew
-        .as_ref()
-        .map(|cfg| !cfg.has_crew_session_env_var)
-        .unwrap_or(false)
-    {
-        warnings.push("~/.codex/config.toml [mcp_servers.crew] is missing env_vars = [\"CREW_DECK_SESSION_ID\"]; click Re-register MCP to repair it".to_string());
-    }
-
-    let mut launchable = false;
-    let mut launch_error: Option<String> = None;
-    if codex_dir.exists() {
-        if let Some(config) = &effective_crew {
-            if !config.has_crew_session_env_var {
-                launch_error = Some(format!(
-                    "{} [mcp_servers.crew] is missing env_vars = [\"CREW_DECK_SESSION_ID\"]",
-                    config.config_path
-                ));
-            } else if !command_exists(&config.command) {
-                launch_error = Some(format!("Command not found: {}", config.command));
-            } else if let Some(first_arg) = config.args.first() {
-                if (config.command == "node" || config.command.ends_with("/node"))
-                    && first_arg.starts_with('/')
-                    && !Path::new(first_arg).exists()
-                {
-                    launch_error = Some(format!("Bridge file not found: {first_arg}"));
-                }
-            }
-            if launch_error.is_none()
-                && (config.command == "bash" || config.command.ends_with("/bash"))
-                && matches!(config.args.first().map(String::as_str), Some("-c" | "-lc"))
-            {
-                if let Some(script) = config.args.get(1) {
-                    if let Some(target) = parse_script_cd_target(script) {
-                        if target.starts_with('/') && !Path::new(&target).exists() {
-                            launch_error =
-                                Some(format!("Startup script cd target not found: {target}"));
-                        }
-                    }
-                }
-            }
-            if launch_error.is_none() {
-                launchable = true;
-            }
-        } else {
-            launch_error =
-                Some("No [mcp_servers.crew] entry found in user/project Codex config".to_string());
-        }
-    }
-
-    let source = if project_crew.is_some() {
-        "project"
-    } else if user_crew.is_some() {
-        "user"
-    } else {
-        "none"
-    };
-    let codex = json!({
-        "installed": codex_dir.exists(),
-        "registered": effective_crew.is_some(),
-        "path": path_string(&codex_path),
-        "projectPath": path_string(&project_codex_path),
-        "source": source,
-        "command": effective_crew.as_ref().map(|cfg| cfg.command.clone()).unwrap_or_default(),
-        "args": effective_crew.as_ref().map(|cfg| cfg.args.clone()).unwrap_or_default(),
-        "envVars": effective_crew.as_ref().map(|cfg| cfg.env_vars.clone()).unwrap_or_default(),
-        "hasCrewSessionEnvVar": effective_crew.as_ref().map(|cfg| cfg.has_crew_session_env_var).unwrap_or(false),
-        "launchable": launchable,
-        "launchError": launch_error,
-        "warnings": warnings,
-    });
-
     Ok(json!({
         "timestamp": iso_timestamp(),
         "hookWarnings": crate::hook_migration::diagnostics(&home),
@@ -2257,8 +2033,7 @@ pub fn diag_collect(app: tauri::AppHandle) -> Result<Value, String> {
         "mcp": {
             "bridgePath": path_string(&bridge_path),
             "bridgeExists": bridge_exists,
-            "claude": { "files": claude_files, "registered": claude_files.iter().any(|file| file.get("hasEntry").and_then(Value::as_bool) == Some(true)) },
-            "codex": codex
+            "mode": "session"
         }
     }))
 }
@@ -2305,118 +2080,47 @@ fn repo_root_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-fn deploy_mcp_bridge(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    // mcp_proxy is a sidecar binary, no longer copied from app/dist/.
-    // Just resolve the path and return — register_*_mcp writes that path
-    // into ~/.claude.json and ~/.codex/config.toml.
-    resolve_mcp_proxy_path(app)
+/// The Deck server is virtual in the Claude role picker; it is not added
+/// to the user's Claude configuration. The selected role file is explicit.
+fn claude_servers_with_deck(app: &tauri::AppHandle) -> Result<BTreeMap<String, Value>, String> {
+    let bridge = resolve_mcp_proxy_path(app)?;
+    let mut servers = read_claude_mcp_servers();
+    servers.insert("crew".into(), json!({
+        "type": "stdio", "command": path_string(&bridge), "args": [],
+        "env": { "PATH": CHILD_PATH, "CREW_DECK_WS_URL": "ws://127.0.0.1:18316" }
+    }));
+    Ok(servers)
 }
 
-fn register_claude_mcp(bridge_path: &Path) -> Result<(), String> {
-    let home = home_dir()?;
-    let proxy_path = path_string(bridge_path);
-    for target in [home.join(".claude.json"), home.join(".claude/.mcp.json")] {
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        }
-        let mut cfg = read_json_file(&target).unwrap_or_else(|| json!({}));
-        let object = cfg
-            .as_object_mut()
-            .ok_or_else(|| format!("{} is not an object", path_string(&target)))?;
-        let servers = ensure_json_object_value(object, "mcpServers")?;
-        servers.remove("browser");
-        servers.insert(
-            "crew".to_string(),
-            json!({ "type": "stdio", "command": proxy_path, "args": [], "env": { "PATH": CHILD_PATH, "CREW_DECK_WS_URL": "ws://127.0.0.1:18316" } }),
-        );
-        fs::write(
-            target,
-            serde_json::to_string_pretty(&cfg).map_err(|error| error.to_string())? + "\n",
-        )
-        .map_err(|error| error.to_string())?;
+/// Resolve the shipped binary at the point of a managed CLI launch.
+/// agy currently has no documented per-invocation MCP config flag, so only
+/// that CLI uses the existing config-file fallback, when actually launched.
+#[tauri::command]
+pub fn prepare_session_mcp(app: tauri::AppHandle, args: Value) -> Result<Value, String> {
+    let cli = args.get("cli").and_then(Value::as_str).unwrap_or("");
+    let bridge = resolve_mcp_proxy_path(&app)?;
+    match cli {
+        "claude" | "codex" | "opencode" => {},
+        "agy" => register_gemini_mcp(&bridge)?,
+        _ => return Err("Unsupported MCP session CLI".into()),
     }
-    Ok(())
-}
-
-fn register_codex_mcp(bridge_path: &Path) -> Result<(), String> {
-    let path = codex_config_path()?;
-    if !path.parent().map(Path::exists).unwrap_or(false) {
-        return Ok(());
-    }
-    let proxy = path_string(bridge_path).replace('\\', "/");
-    let mut content = match fs::read_to_string(&path) {
-        Ok(raw) => {
-            if toml::from_str::<toml::Value>(&raw).is_err() {
-                return Err("Codex config is malformed; left unchanged".into());
-            }
-            raw
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(_) => return Err("Cannot read Codex config; left unchanged".into()),
-    };
-    content = remove_codex_crew_sections(&content).trim_end().to_string();
-    content.push_str(&format!(
-        "\n\n[mcp_servers.crew]\ncommand = {}\nargs = []\nenv = {{ PATH = {}, CREW_DECK_WS_URL = \"ws://127.0.0.1:18316\" }}\nenv_vars = [\"CREW_DECK_SESSION_ID\"]\n",
-        quote_toml(&proxy),
-        quote_toml(CHILD_PATH)
-    ));
-    fs::write(path, content).map_err(|error| error.to_string())
-}
-
-fn remove_codex_crew_sections(content: &str) -> String {
-    let mut out = Vec::new();
-    let mut skipping = false;
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("[mcp_servers.crew")
-            || trimmed.starts_with("[mcp_servers.browser")
-            || trimmed.contains("mcp_proxy")
-        {
-            skipping = true;
-            continue;
-        }
-        if skipping && trimmed.starts_with('[') && trimmed.ends_with(']') {
-            skipping = false;
-        }
-        if !skipping {
-            out.push(line);
-        }
-    }
-    out.join("\n")
-}
-
-fn register_opencode_mcp(bridge_path: &Path) -> Result<(), String> {
-    // Only register if opencode is actually set up — don't create a config for a
-    // tool the user doesn't use (mirrors register_codex_mcp's dir guard).
-    let path = opencode_config_path()?;
-    if !path.parent().map(Path::exists).unwrap_or(false) {
-        return Ok(());
-    }
-    let mut servers = read_opencode_mcp();
-    servers.insert(
-        "crew".to_string(),
-        json!({
-            "type": "local",
-            "command": [path_string(bridge_path)],
-            "enabled": true,
-            "environment": { "PATH": CHILD_PATH, "CREW_DECK_WS_URL": "ws://127.0.0.1:18316" }
-        }),
-    );
-    write_opencode_mcp(&servers)
+    Ok(json!({ "bridgePath": path_string(&bridge) }))
 }
 
 /// Register the crew MCP in `~/.gemini/config/mcp_config.json` (used by `agy`)
 /// when `~/.gemini` exists. Strips any hardcoded `CREW_DECK_SESSION_ID` so
 /// each terminal pane inherits its own live `CREW_DECK_SESSION_ID`.
 fn register_gemini_mcp_at(gemini_dir: &Path, bridge_path: &Path) -> Result<(), String> {
-    if !gemini_dir.exists() {
-        return Ok(());
-    }
     let path = gemini_dir.join("config/mcp_config.json");
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let mut cfg = read_json_file(&path).unwrap_or_else(|| json!({}));
+    let mut cfg = match fs::read_to_string(&path) {
+        Ok(raw) => serde_json::from_str(&raw)
+            .map_err(|error| format!("Invalid agy MCP configuration: {error}"))?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(error) => return Err(error.to_string()),
+    };
     let object = cfg
         .as_object_mut()
         .ok_or_else(|| format!("{} is not an object", path_string(&path)))?;
@@ -2448,137 +2152,11 @@ fn register_gemini_mcp(bridge_path: &Path) -> Result<(), String> {
     register_gemini_mcp_at(&gemini_dir, bridge_path)
 }
 
-/// Register the crew MCP (mcp_proxy sidecar) into every CLI the user might run:
-/// claude, codex, opencode, gemini/agy. Best-effort — a failure for one CLI
-/// doesn't block the others. Idempotent: overwrites the `crew` entry, so it
-/// also self-heals the mcp_proxy path if the app moved.
-fn register_all_mcp(app: &tauri::AppHandle) -> Result<Value, String> {
-    let bridge = deploy_mcp_bridge(app)?;
-    let claude = register_claude_mcp(&bridge);
-    let codex = register_codex_mcp(&bridge);
-    let opencode = register_opencode_mcp(&bridge);
-    let gemini = register_gemini_mcp(&bridge);
-    let role_configs = register_role_config_mcp(&bridge);
-    if let Err(e) = &role_configs {
-        log::warn!("[mcp] role-config register failed: {e}");
-    }
-    if let Err(e) = &claude {
-        log::warn!("[mcp] claude register failed: {e}");
-    }
-    if let Err(e) = &codex {
-        log::warn!("[mcp] codex register failed: {e}");
-    }
-    if let Err(e) = &opencode {
-        log::warn!("[mcp] opencode register failed: {e}");
-    }
-    if let Err(e) = &gemini {
-        log::warn!("[mcp] gemini register failed: {e}");
-    }
-    Ok(json!({
-        "ok": claude.is_ok(),
-        "claude": claude.is_ok(),
-        "codex": codex.is_ok(),
-        "opencode": opencode.is_ok(),
-        "gemini": gemini.is_ok(),
-        "roleConfigs": role_configs.unwrap_or(0),
-        "error": claude.err(),
-    }))
-}
-
-/// Repoint the `crew` server inside `~/.claude/role-configs/*.json`.
-///
-/// A role whose startCommand carries `--mcp-config <file> --strict-mcp-config`
-/// gets exactly the servers in that file — the global config the app just wrote
-/// is ignored for it. Those files were authored against the Electron bridge this
-/// app replaced, so a role could keep talking to a retired .cjs for months while
-/// every other role used the sidecar: its tool calls time out (the hub never
-/// answers the old protocol), and because the hub handles a connection's
-/// requests inline, every later call from that role queues behind the stuck one.
-///
-/// Only entries that still name the old bridge are touched — node as the
-/// command, an `mcp-bridge.cjs` argument, or a path under Electron — so a
-/// deliberate custom command is left alone.
-fn register_role_config_mcp(bridge: &Path) -> Result<usize, String> {
-    let dir = home_dir()?.join(".claude").join("role-configs");
-    let Ok(entries) = fs::read_dir(&dir) else {
-        return Ok(0);
-    };
-    let proxy = path_string(bridge);
-    let mut fixed = 0usize;
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("json") {
-            continue;
-        }
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-        if name.contains(".bak") {
-            continue;
-        }
-        let Some(mut cfg) = read_json_file(&path) else { continue };
-        let Some(crew) = cfg
-            .get_mut("mcpServers")
-            .and_then(|m| m.as_object_mut())
-            .and_then(|m| m.get_mut("crew"))
-            .and_then(|c| c.as_object_mut())
-        else {
-            continue;
-        };
-
-        let command = crew
-            .get("command")
-            .and_then(|c| c.as_str())
-            .unwrap_or("")
-            .to_string();
-        let legacy_arg = crew
-            .get("args")
-            .and_then(|a| a.as_array())
-            .map(|args| {
-                args.iter().any(|v| {
-                    v.as_str()
-                        .map(|s| s.contains("mcp-bridge.cjs"))
-                        .unwrap_or(false)
-                })
-            })
-            .unwrap_or(false);
-        let is_node = Path::new(&command).file_name().and_then(|n| n.to_str()) == Some("node");
-        let is_ours = command == proxy && !legacy_arg;
-        if is_ours || !(legacy_arg || is_node || command.contains("Electron")) {
-            continue;
-        }
-
-        crew.insert("type".to_string(), json!("stdio"));
-        crew.insert("command".to_string(), json!(proxy));
-        crew.insert("args".to_string(), json!([]));
-        let env = crew.entry("env".to_string()).or_insert_with(|| json!({}));
-        if let Some(env) = env.as_object_mut() {
-            env.entry("PATH".to_string()).or_insert_with(|| json!(CHILD_PATH));
-            env.insert(
-                "CREW_DECK_WS_URL".to_string(),
-                json!("ws://127.0.0.1:18316"),
-            );
-        }
-        let Ok(text) = serde_json::to_string_pretty(&cfg) else {
-            continue;
-        };
-        if fs::write(&path, format!("{text}\n")).is_ok() {
-            fixed += 1;
-            log::info!("[mcp] role-config {name}: crew → {proxy}");
-        }
-    }
-    Ok(fixed)
-}
-
-/// Called at startup so a fresh install wires up crew MCP without the user
-/// having to touch anything.
-pub fn register_all_mcp_on_startup(app: &tauri::AppHandle) {
-    if let Err(e) = register_all_mcp(app) {
-        log::warn!("[mcp] startup register failed: {e}");
-    }
-}
-
+/// Diagnostics checks the sidecar; it never registers a global server.
 #[tauri::command]
 pub fn diag_reregister_mcp(app: tauri::AppHandle) -> Result<Value, String> {
-    register_all_mcp(&app)
+    let bridge = resolve_mcp_proxy_path(&app)?;
+    Ok(json!({ "ok": true, "bridgePath": path_string(&bridge) }))
 }
 
 #[tauri::command]
@@ -2634,6 +2212,26 @@ mod tests {
     fn agy_conversation_returns_empty_to_fall_back_to_terminal_screen() {
         let entries = role_conversation_entries("agy", "confirmed-agy-session", 30).unwrap();
         assert!(entries.is_empty());
+    }
+
+    #[test]
+    fn register_gemini_mcp_creates_config_on_first_agy_launch() {
+        let dir = std::env::temp_dir().join(format!(
+            "koolo_agy_first_launch_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let bridge = Path::new("/Applications/Koolo Deck.app/Contents/MacOS/mcp_proxy");
+        register_gemini_mcp_at(&dir, bridge).unwrap();
+        let config_path = dir.join("config/mcp_config.json");
+        let config: Value = serde_json::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+        assert_eq!(config["mcpServers"]["crew"]["command"], bridge.to_string_lossy().as_ref());
+        fs::write(&config_path, "{invalid").unwrap();
+        assert!(register_gemini_mcp_at(&dir, bridge).is_err());
+        assert_eq!(fs::read_to_string(&config_path).unwrap(), "{invalid");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

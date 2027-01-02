@@ -1,8 +1,7 @@
 // Diagnostics panel: shows app-level health info gathered via the
 // crewDeckAPI.diagCollect IPC (defined in app/preload.ts). Lets the user:
 //   * see if pty-server is reachable + port ownership
-//   * verify MCP is registered in ~/.claude.json and ~/.codex/config.toml
-//   * re-register MCP on demand
+//   * check the session-scoped MCP bridge
 //   * copy a JSON report for bug triage
 
 import { terminals } from './terminal.js';
@@ -17,21 +16,7 @@ interface DiagResult {
   mcp: {
     bridgePath: string;
     bridgeExists: boolean;
-    claude: { files: Array<{ path: string; exists: boolean; hasEntry: boolean; parseError?: boolean }>; registered: boolean };
-    codex: {
-      installed: boolean;
-      registered: boolean;
-      path: string;
-      projectPath: string;
-      source: 'project' | 'user' | 'none';
-      command: string;
-      args: string[];
-      envVars: string[];
-      hasCrewSessionEnvVar: boolean;
-      launchable: boolean;
-      launchError: string | null;
-      warnings: string[];
-    };
+    mode?: 'session';
   };
 }
 
@@ -62,23 +47,10 @@ function renderSummary(d: DiagResult): string {
   rows.push(row('pty-server', !!d.ptyServer.portOwner || d.ptyServer.hostedInProcess,
     d.ptyServer.portOwner ? `listening on :${d.ptyServer.port} — ${d.ptyServer.portOwner}` : 'embedded in app'));
   rows.push(row('MCP bridge file', d.mcp.bridgeExists, d.mcp.bridgePath));
-  rows.push(row('Claude Code MCP', d.mcp.claude.registered,
-    d.mcp.claude.registered
-      ? `registered (${d.mcp.claude.files.filter((f) => f.hasEntry).length} of ${d.mcp.claude.files.length} files)`
-      : 'not registered — click Re-register MCP'));
-  const codex = d.mcp.codex;
-  const codexOk = !codex.installed || (codex.registered && codex.launchable);
-  let codexDetail = 'Codex not installed (skipped)';
-  if (codex.installed && !codex.registered) {
-    codexDetail = 'Codex installed but MCP not registered';
-  } else if (codex.installed && codex.registered) {
-    const sourceLabel = codex.source === 'project' ? `project (${codex.projectPath})` : `user (${codex.path})`;
-    codexDetail = codex.launchable
-      ? `registered via ${sourceLabel}`
-      : `registered via ${sourceLabel}, but startup check failed: ${codex.launchError || 'unknown error'}`;
-    if (codex.warnings?.length) codexDetail += ` · ${codex.warnings.join(' · ')}`;
-  }
-  rows.push(row('Codex MCP', codexOk, codexDetail));
+  rows.push(row('Claude / Codex / OpenCode MCP', d.mcp.bridgeExists,
+    'Attached when a Deck agent starts'));
+  rows.push(row('agy MCP', d.mcp.bridgeExists,
+    'Config-file fallback, prepared when agy starts'));
   const hookWarnings = d.hookWarnings || [];
   const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   rows.push(row('Legacy hook references', hookWarnings.length === 0,
@@ -156,11 +128,13 @@ export function initDiagnostics(): void {
       setActionStatus(`Copy failed: ${(e as Error).message}`, false);
     }
   });
-  document.getElementById('btn-diag-rereg')?.addEventListener('click', async () => {
+  const bridgeCheck = document.getElementById('btn-diag-rereg');
+  if (bridgeCheck) bridgeCheck.textContent = 'Check MCP bridge';
+  bridgeCheck?.addEventListener('click', async () => {
     const a = api();
     if (!a?.diagReregisterMcp) { setActionStatus('Not available', false); return; }
     const res = await a.diagReregisterMcp();
-    if (res.ok) { setActionStatus('Re-registered'); refresh(); }
+    if (res.ok) { setActionStatus('Bridge available'); refresh(); }
     else setActionStatus(res.error || 'Failed', false);
   });
 
